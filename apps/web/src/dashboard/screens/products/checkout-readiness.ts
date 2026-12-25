@@ -12,8 +12,8 @@ function blocked(issue: ReadinessIssue): CheckoutReadiness {
   return { state: "blocked", issue };
 }
 
-function planBlock(plan: Plan, connection: Connection): string | null {
-  const mapping = plan.provider_prices.find(
+function checkoutPrice(plan: Plan, connection: Connection) {
+  return plan.provider_prices.find(
     (price) =>
       price.connection_id === connection.id &&
       price.kind === "new" &&
@@ -21,7 +21,35 @@ function planBlock(plan: Plan, connection: Connection): string | null {
         ? price.external_product_id
         : price.external_price_id) !== null,
   );
-  if (!mapping) return "has no price on the brand's checkout connection";
+}
+
+// An import adds its own plan next to the one on sale, and its licenses renew through that one.
+// Matches the equivalent plans in docs/licensing.md#upgrades.
+function soldAsEquivalent(plan: Plan, own: readonly Plan[], connection: Connection) {
+  const name = (value: Plan) =>
+    value.name.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return (
+    plan.provider_prices.some(
+      (price) => price.connection_id !== connection.id && price.kind === "new",
+    ) &&
+    own.some(
+      (other) =>
+        name(other) === name(plan) &&
+        other.kind === plan.kind &&
+        other.interval === plan.interval &&
+        other.interval_count === plan.interval_count &&
+        checkoutPrice(other, connection),
+    )
+  );
+}
+
+function planBlock(plan: Plan, own: readonly Plan[], connection: Connection): string | null {
+  const mapping = checkoutPrice(plan, connection);
+  if (!mapping) {
+    return soldAsEquivalent(plan, own, connection)
+      ? null
+      : "has no price on the brand's checkout connection";
+  }
   if (!connection.capabilities.new_payments) return null;
   if (
     plan.price_amount !== null &&
@@ -79,7 +107,7 @@ export function checkoutReadiness(
     });
   }
   const reasons = own.flatMap((plan) => {
-    const reason = planBlock(plan, connection);
+    const reason = planBlock(plan, own, connection);
     return reason ? [`${plan.name} ${reason}.`] : [];
   });
   if (reasons.length === 0) return { state: "ready" };

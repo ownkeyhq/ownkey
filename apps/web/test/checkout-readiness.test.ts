@@ -40,7 +40,9 @@ function plan(extra: Partial<Plan> = {}): Plan {
     id: "pln_a",
     product_id: "prd_a",
     name: "Personal",
+    kind: "single",
     interval: "year",
+    interval_count: 1,
     price_amount: 4900,
     renewal_amount: 4900,
     currency: "USD",
@@ -118,6 +120,40 @@ test("names each blocked plan with its reason", () => {
   const result = readiness([plan({ price_amount: 2900 }), plan({ id: "pln_b", name: "Agency" })]);
   expect(result).toMatchObject({
     state: "blocked",
+    issue: { text: "Personal has a first price that differs from its renewal price." },
+  });
+});
+
+const imported = plan({ id: "pln_old", provider_prices: [price("con_lemon")] });
+
+test("an imported plan is no blocker when its equivalent sells on the checkout connection", () => {
+  expect(readiness([plan({ name: " personal " }), imported])).toEqual({ state: "ready" });
+});
+
+test.each([
+  { name: "another name", plans: [plan({ name: "Agency" }), imported] },
+  {
+    name: "a name that differs in a non-ASCII letter's case",
+    plans: [plan({ name: "Personal É" }), { ...imported, name: "Personal é" }],
+  },
+  { name: "another billing interval", plans: [plan({ interval: "month" }), imported] },
+  { name: "another interval count", plans: [plan({ interval_count: 2 }), imported] },
+  { name: "another kind", plans: [plan({ kind: "bundle" }), imported] },
+  {
+    name: "another product",
+    plans: [plan({ product_id: "prd_b" }), imported],
+  },
+  { name: "no price anywhere", plans: [plan(), { ...imported, provider_prices: [] }] },
+  { name: "no equivalent with a price here", plans: [imported, { ...imported, id: "pln_b" }] },
+])("an imported plan with $name still blocks checkout", ({ plans }) => {
+  expect(readiness(plans)).toMatchObject({
+    state: "blocked",
+    issue: { text: expect.stringMatching(/^Personal( é)? has no price/) },
+  });
+});
+
+test("a blocked equivalent is reported once", () => {
+  expect(readiness([plan({ price_amount: 2900 }), imported])).toMatchObject({
     issue: { text: "Personal has a first price that differs from its renewal price." },
   });
 });
