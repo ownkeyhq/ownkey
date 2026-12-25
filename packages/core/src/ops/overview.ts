@@ -17,20 +17,37 @@ import { paymentProviderName } from "../providers/payment-provider";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
+import {
+  bucketNumber,
+  chartBucket,
+  reportBuckets,
+  sampleCounts,
+  sparklineBucket,
+  splitDays,
+} from "./report-buckets";
+import {
+  dashboardPeriod,
+  dashboardWindow,
+  firstDay,
+  reportDates,
+  reportPeriod,
+  shiftDays,
+  wholeRange,
+  wholeRangeMessage,
+} from "./report-period";
 import { type ReportBasis, reportBasis, revenueScope } from "./seller-revenue";
 import { currency as currencyCode, id, isoTime, nowIso, withProductFields } from "./shared";
 
-const periods = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
 const brandFilter = { brand: id("brand").optional() };
 const summaryInput = z.object({
-  period: z.enum(["7d", "30d", "90d", "12m"]).default("30d"),
+  period: reportPeriod.default("30d"),
   ...brandFilter,
   provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
 });
 const tier = z.enum([...hostedTierIds, "custom"]);
 
 const summaryOutput = z.object({
-  period: summaryInput.shape.period.unwrap(),
+  period: reportPeriod,
   from: isoTime,
   to: isoTime,
   previous_from: isoTime,
@@ -66,7 +83,11 @@ const summaryOutput = z.object({
   ),
 });
 
+/** Null for chosen dates, and `ongoing` when the report includes today. */
+const reportSpan = { period: reportPeriod.nullable(), ongoing: z.boolean() };
+
 const dashboardSummaryOutput = summaryOutput.extend({
+  ...reportSpan,
   revenue: z.array(
     summaryOutput.shape.revenue.element.extend({
       missing_count: z.int(),
@@ -104,17 +125,25 @@ const attentionOutput = z.object({
   past_due_licenses: z.int(),
 });
 
-const dashboardReportInput = summaryInput.extend({
+const reportFields = summaryInput.extend({
+  period: dashboardPeriod,
+  ...reportDates,
   provider: paymentProviderName.optional(),
   basis: reportBasis.default("net"),
   currency: currencyCode.optional(),
 });
+const dashboardReportInput = reportFields.refine(wholeRange, wholeRangeMessage);
+const chartInput = reportFields
+  .extend({ bucket: z.enum(reportBuckets).optional() })
+  .refine(wholeRange, wholeRangeMessage);
 const amountCount = z.object({ amount: z.int(), count: z.int(), missing_count: z.int() });
 const chartOutput = z.object({
-  period: summaryInput.shape.period.unwrap(),
+  ...reportSpan,
   from: isoTime,
   to: isoTime,
-  bucket: z.enum(["day", "week"]),
+  previous_from: isoTime,
+  previous_to: isoTime,
+  bucket: z.enum(reportBuckets),
   currencies: z.array(z.string()),
   currency: z.string().nullable(),
   amount: z.int(),
@@ -145,25 +174,19 @@ const chartOutput = z.object({
       products: z.array(amountCount),
       product_refunds: z.array(z.int()),
       other: amountCount,
+      /** The days of the earlier period this point compares with. */
+      previous: z.object({ from: z.iso.date(), to: z.iso.date(), amount: z.int() }).nullable(),
     }),
   ),
 });
 
-const dayMs = 86_400_000;
-
+/** Without a first day the history covers all time. */
 const historyInput = z
-  .object({ from: z.iso.date(), to: z.iso.date(), ...brandFilter })
-  .refine(({ from, to }) => {
-    const span = Date.parse(to) - Date.parse(from);
-    return span >= 0 && span < periods["12m"] * dayMs;
-  }, "Select up to 365 days of usage history.");
+  .object({ from: z.iso.date().optional(), to: z.iso.date(), ...brandFilter })
+  .refine(({ from, to }) => from === undefined || wholeRange({ from, to }), wholeRangeMessage);
 const historyOutput = z.object({
   daily: z.array(z.object({ date: z.iso.date(), count: z.int() })),
 });
-
-export function shiftDays(time: string, days: number): string {
-  return new Date(Date.parse(time) + days * dayMs).toISOString();
-}
 
 export const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
 export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
@@ -191,10 +214,10 @@ export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
 async function summarize(
   ctx: OpContext,
   {
-    period,
     brand,
     provider,
-  }: Pick<z.output<typeof dashboardReportInput>, "period" | "brand" | "provider">,
+    ...chosen
+  }: Pick<z.output<typeof dashboardReportInput>, "period" | "from" | "to" | "brand" | "provider">,
   basis: ReportBasis | "legacy" = "legacy",
   wanted?: string,
 ): Promise<z.output<typeof dashboardSummaryOutput>> {
@@ -202,12 +225,13 @@ async function summarize(
     db,
     auth: { sellerId },
   } = ctx;
-  const days = periods[period];
-  const to = nowIso(ctx);
-  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
-  const previousFrom = shiftDays(from, -days);
-  const previousTo = shiftDays(to, -days);
-  const dates = Array.from({ length: days }, (_, day) => shiftDays(from, day).slice(0, 10));
+  const now = nowIso(ctx);
+  const window = await dashboardWindow(ctx, brand, chosen);
+  const { period, from, to, previousFrom, previousTo, ongoing } = window;
+  const unit = sparklineBucket(from, to);
+  const points = splitDays(from, to, unit);
+  const pointOf = (day: string) =>
+    points[bucketNumber(day, unit) - bucketNumber(from, unit)]?.date ?? day;
 
   const {
     adjustments,
@@ -288,7 +312,7 @@ async function summarize(
         and(
           eq(licenses.sellerId, sellerId),
           isNull(licenses.disabledAt),
-          or(isNull(licenses.paidUntil), gt(licenses.paidUntil, to)),
+          or(isNull(licenses.paidUntil), gt(licenses.paidUntil, now)),
         ),
       ),
     db
@@ -373,11 +397,12 @@ async function summarize(
         totals.amount += amount;
         totals.missing += missing;
         totals.known += known;
-        const day = totals.daily.get(date) ?? { amount: 0, missing_count: 0, known_count: 0 };
+        const point = pointOf(date);
+        const day = totals.daily.get(point) ?? { amount: 0, missing_count: 0, known_count: 0 };
         day.amount += amount;
         day.missing_count += missing;
         day.known_count += known;
-        totals.daily.set(date, day);
+        totals.daily.set(point, day);
       }
       money.set(currency, totals);
     }
@@ -411,7 +436,7 @@ async function summarize(
         known_count: known,
         previous_missing_count: previousMissing,
         has_transactions: hasTransactions,
-        daily: dates.map((date) => ({
+        daily: points.map(({ date }) => ({
           date,
           ...(daily.get(date) ?? { amount: 0, missing_count: 0, known_count: 0 }),
         })),
@@ -420,7 +445,8 @@ async function summarize(
 
   const newByDay = new Map<string, number>();
   for (const row of currentPayments) {
-    newByDay.set(row.date, (newByDay.get(row.date) ?? 0) + row.newLicenses);
+    const point = pointOf(row.date);
+    newByDay.set(point, (newByDay.get(point) ?? 0) + row.newLicenses);
   }
 
   const currency = revenue[0]?.currency ?? null;
@@ -461,6 +487,7 @@ async function summarize(
   const sellerCount = valid?.sellerCount ?? 0;
   return {
     period,
+    ongoing,
     from,
     to,
     previous_from: previousFrom,
@@ -469,7 +496,7 @@ async function summarize(
     new_licenses: {
       count: currentPayments.reduce((sum, row) => sum + row.newLicenses, 0),
       previous_count: previousPayments.reduce((sum, row) => sum + row.newLicenses, 0),
-      daily: dates.map((date) => ({ date, count: newByDay.get(date) ?? 0 })),
+      daily: points.map(({ date }) => ({ date, count: newByDay.get(date) ?? 0 })),
     },
     valid_licenses: {
       count: valid?.count ?? 0,
@@ -480,6 +507,18 @@ async function summarize(
     production_sites: sites?.count ?? 0,
     top_products: topProducts,
   };
+}
+
+/** The days of a history, up to today. */
+async function historyDays(
+  ctx: OpContext,
+  brand: string | undefined,
+  from: string | undefined,
+  to: string,
+) {
+  const now = nowIso(ctx);
+  const today = now.slice(0, 10);
+  return { from: from ?? (await firstDay(ctx, brand)), to: to < today ? to : today, now };
 }
 
 async function attention(
@@ -599,17 +638,22 @@ type ChartBucket = z.output<typeof chartOutput>["buckets"][number];
 
 async function chart(
   ctx: OpContext,
-  { period, brand, provider, basis, currency: wanted }: z.output<typeof dashboardReportInput>,
+  {
+    brand,
+    provider,
+    basis,
+    currency: wanted,
+    bucket: chosenBucket,
+    ...dates
+  }: z.output<typeof chartInput>,
 ): Promise<z.output<typeof chartOutput>> {
   const {
     db,
     auth: { sellerId },
   } = ctx;
-  const days = periods[period];
-  const to = nowIso(ctx);
-  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
-  const previousFrom = shiftDays(from, -days);
-  const previousTo = shiftDays(to, -days);
+  const window = await dashboardWindow(ctx, brand, dates);
+  const { period, from, to, previousFrom, previousTo, ongoing } = window;
+  const unit = chartBucket(from, to, chosenBucket);
 
   const {
     adjustments,
@@ -678,18 +722,18 @@ async function chart(
       .where(paymentWindow(from, to))
       .groupBy(paidDay, payments.currency, products.id),
     db
-      .select({ currency: payments.currency, ...paymentTotals })
+      .select({ date: paidDay, currency: payments.currency, ...paymentTotals })
       .from(payments)
       .innerJoin(connections, paymentConnection)
       .where(paymentWindow(previousFrom, previousTo))
-      .groupBy(payments.currency),
+      .groupBy(paidDay, payments.currency),
     db
       .with(adjustments)
-      .select({ currency: adjustments.currency, ...refundTotals })
+      .select({ date: refundedDay, currency: adjustments.currency, ...refundTotals })
       .from(adjustments)
       .innerJoin(connections, refundConnection)
       .where(refundWindow(previousFrom, previousTo))
-      .groupBy(adjustments.currency),
+      .groupBy(refundedDay, adjustments.currency),
   ]);
 
   const money = new Map<
@@ -821,20 +865,11 @@ async function chart(
     for (const row of rows) logos.set(row.id, row.logoUrl);
   }
 
-  const startDay = Date.parse(from);
-  const weekly = period === "12m";
-  const offset = weekly ? (new Date(startDay).getUTCDay() + 6) % 7 : 0;
-  const bucketOf = (date: string) => {
-    const day = Math.round((Date.parse(date) - startDay) / dayMs);
-    return weekly ? Math.floor((day + offset) / 7) : day;
-  };
+  const bucketOf = (date: string) => bucketNumber(date, unit) - bucketNumber(from, unit);
   const empty = (): AmountCount => ({ amount: 0, count: 0, missing_count: 0 });
-  const buckets: ChartBucket[] = [];
-  for (let day = 0; day < days; ) {
-    const end = weekly ? Math.min(days, day + 7 - ((day + offset) % 7)) : day + 1;
-    buckets.push({
-      date: shiftDays(from, day).slice(0, 10),
-      days: end - day,
+  const buckets = splitDays(from, to, unit).map(
+    (part): ChartBucket => ({
+      ...part,
       new: empty(),
       renewal: empty(),
       upgrade: empty(),
@@ -842,8 +877,20 @@ async function chart(
       products: top.map(empty),
       product_refunds: top.map(() => 0),
       other: empty(),
-    });
-    day = end;
+      previous: null,
+    }),
+  );
+  const comparedWith = (day: string) => {
+    const compared = window.comparedDay(day, unit);
+    return compared === undefined ? undefined : buckets[bucketOf(compared)];
+  };
+  for (const { date } of splitDays(previousFrom, previousTo, "day")) {
+    const point = comparedWith(date);
+    if (point) point.previous = { from: point.previous?.from ?? date, to: date, amount: 0 };
+  }
+  for (const row of [...previousPayments, ...previousRefunds]) {
+    const previous = row.currency === currency ? comparedWith(row.date)?.previous : undefined;
+    if (previous) previous.amount += row.amount;
   }
   const add = (target: AmountCount, amount: number, count: number, missing: number) => {
     target.amount += amount;
@@ -897,9 +944,12 @@ async function chart(
 
   return {
     period,
+    ongoing,
     from,
     to,
-    bucket: weekly ? "week" : "day",
+    previous_from: previousFrom,
+    previous_to: previousTo,
+    bucket: unit,
     currencies: ranked.filter((entry) => entry.hasTransactions).map((entry) => entry.currency),
     currency,
     amount: chosen?.amount ?? 0,
@@ -937,7 +987,7 @@ export const overviewOps = [
     input: summaryInput,
     output: summaryOutput,
     http: { method: "GET", path: "/v1/overview" },
-    handler: (ctx, input) => summarize(ctx, input),
+    handler: async (ctx, input) => ({ ...(await summarize(ctx, input)), period: input.period }),
   }),
   defineOp({
     name: "overview.attention",
@@ -968,13 +1018,13 @@ export const dashboardOverviewOps = [
     output: historyOutput,
     http: { method: "POST", path: "/app/ops/overview.validLicenseHistory" },
     handler: async (ctx, { from, to, brand }) => ({
-      daily: await validLicenseCounts(ctx, {
-        sellerId: ctx.auth.sellerId,
-        brand,
-        from,
-        to,
-        now: nowIso(ctx),
-      }),
+      daily: sampleCounts(
+        await validLicenseCounts(ctx, {
+          sellerId: ctx.auth.sellerId,
+          brand,
+          ...(await historyDays(ctx, brand, from, to)),
+        }),
+      ),
     }),
   }),
   defineOp({
@@ -985,20 +1035,21 @@ export const dashboardOverviewOps = [
     output: historyOutput,
     http: { method: "POST", path: "/app/ops/overview.productionSiteHistory" },
     handler: async (ctx, { from, to, brand }) => ({
-      daily: await productionSiteCounts(ctx, {
-        sellerId: ctx.auth.sellerId,
-        brand,
-        from,
-        to,
-        now: nowIso(ctx),
-      }),
+      daily: sampleCounts(
+        await productionSiteCounts(ctx, {
+          sellerId: ctx.auth.sellerId,
+          brand,
+          ...(await historyDays(ctx, brand, from, to)),
+        }),
+      ),
     }),
   }),
   defineOp({
     name: "overview.chart",
-    summary: "Chart the seller's revenue per day or week by payment kind and by top product.",
+    summary:
+      "Chart the seller's revenue per day, week or month by payment kind and by top product, beside the period before.",
     scope: "read",
-    input: dashboardReportInput,
+    input: chartInput,
     output: chartOutput,
     http: { method: "POST", path: "/app/ops/overview.chart" },
     handler: chart,

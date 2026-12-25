@@ -1,10 +1,19 @@
+import { reportBuckets } from "@ownkey/core/report-buckets";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
-import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
+import {
+  Page,
+  PeriodFilter,
+  providerFilterOption,
+  Section,
+  Select,
+  Table,
+  Truncate,
+} from "../../kit/index.ts";
 import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Sparkline } from "../../kit/sparkline.tsx";
 import { trailingAverage } from "../../kit/sparkline-math.ts";
@@ -13,19 +22,22 @@ import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
+import { paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart } from "./chart.tsx";
 import { useChartColor } from "./chart-color.ts";
-import { historyInput, reportInput } from "./reports.ts";
+import { chartInput, historyInput, reportInput } from "./reports.ts";
 import { Setup } from "./setup.tsx";
 import { OverviewLoading, OverviewStats } from "./stats.tsx";
 
 export function Overview() {
-  const { period, provider, by, currency } = useSearch({ from: "/overview" });
+  const { period, from, to, provider, by, points, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const choice = useSearchChoice();
   const currencyChoice = choice((value: string) => ({ currency: value }));
+  const pointsChoice = choice((value: string) => ({
+    points: reportBuckets.find((bucket) => bucket === value),
+  }));
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "\u00a0";
   const { filter: brand, filterReady, selected, brands } = useBrandSelection();
@@ -36,7 +48,7 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const request = reportInput(brand, { period, provider, currency });
+  const request = reportInput(brand, { period, from, to, provider, currency });
   const options = {
     enabled: filterReady,
     placeholderData<T>(
@@ -47,9 +59,9 @@ export function Overview() {
     },
   };
   const summary = useOp("overview.summaryForDashboard", request, options);
-  const chart = useOp("overview.chart", request, options);
+  const chart = useOp("overview.chart", chartInput(request, points), options);
   const covered = summary.isPlaceholderData ? undefined : summary.data;
-  const history = historyInput(brand, request.period, covered);
+  const history = historyInput(brand, request, covered);
   const validHistory = useOp("overview.validLicenseHistory", history, options);
   const siteHistory = useOp("overview.productionSiteHistory", history, options);
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
@@ -69,8 +81,9 @@ export function Overview() {
     hasProvider: provider !== undefined,
     summary: summary.data,
     chart: chart.data,
-    validHistory: validHistory.data?.daily,
-    siteHistory: siteHistory.data?.daily,
+    // One that failed still holds the days of the previous period.
+    validHistory: validHistory.isPlaceholderData ? undefined : validHistory.data?.daily,
+    siteHistory: siteHistory.isPlaceholderData ? undefined : siteHistory.data?.daily,
   };
   const settled = useRef<typeof current>(undefined);
   useEffect(() => {
@@ -113,15 +126,7 @@ export function Overview() {
     >
       {setup ? null : (
         <div className="mb-4 flex flex-wrap gap-2">
-          <Select
-            label="Period"
-            options={paymentPeriods}
-            value={period ?? "30d"}
-            {...choice((value: string) => {
-              const next = paymentPeriods.find((option) => option.value === value)?.value;
-              return { period: next === "30d" ? undefined : next };
-            })}
-          />
+          <PeriodFilter report period={period} from={from} to={to} />
           <Select
             label="Provider"
             options={[
@@ -160,20 +165,24 @@ export function Overview() {
                 <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
               ) : shown.chart ? (
                 <OverviewChart
-                  key={shown.chart.period}
+                  key={`${shown.chart.from.slice(0, 10)}/${shown.chart.to.slice(0, 10)}`}
                   chart={shown.chart}
                   pendingCurrency={updating ? currency : undefined}
-                  breakdown={by ?? "kind"}
+                  breakdown={by ?? "total"}
                   onBreakdown={(breakdown) =>
                     void navigate({
                       search: (previous) => ({
                         ...previous,
-                        by: breakdown === "product" ? breakdown : undefined,
+                        by: breakdown === "total" ? undefined : breakdown,
                       }),
                     })
                   }
                   onCurrency={currencyChoice.onChange}
                   onCurrencyIntent={currencyChoice.onIntent}
+                  pendingPoints={updating ? points : undefined}
+                  onPoints={pointsChoice.onChange}
+                  onPointsIntent={pointsChoice.onIntent}
+                  color={chartColor}
                 />
               ) : null}
             </Updating>
@@ -188,14 +197,16 @@ export function Overview() {
             <Attention items={items} />
           ) : null}
           {!loadingBelow && shown.summary?.top_products.length ? (
-            <TopProducts
-              products={shown.summary.top_products}
-              chart={shown.chart}
-              color={chartColor}
-              logos={
-                new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
-              }
-            />
+            <Updating active={updating}>
+              <TopProducts
+                products={shown.summary.top_products}
+                chart={shown.chart}
+                color={chartColor}
+                logos={
+                  new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
+                }
+              />
+            </Updating>
           ) : null}
         </>
       )}
@@ -227,7 +238,7 @@ function TopProducts({
     if (points.every(({ value }) => value === 0)) return null;
     return (
       <Sparkline
-        points={charted.bucket === "week" ? points : trailingAverage(points)}
+        points={charted.bucket === "day" ? trailingAverage(points) : points}
         color={color}
         className="h-6 w-24 max-[760px]:hidden"
       />

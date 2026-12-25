@@ -1,12 +1,13 @@
 import { hostedTiers } from "@ownkey/core/billing/tiers";
+import { sparklineBucket } from "@ownkey/core/report-buckets";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
-import type { OverviewSummary } from "../../api.ts";
+import type { OverviewChart, OverviewSummary } from "../../api.ts";
 import { loadingStat, Stats, Truncate } from "../../kit/index.ts";
+import { formatDates, formatDay, rollingPeriods } from "../../kit/period.ts";
 import { StatSparkline } from "../../kit/sparkline.tsx";
 import { cn } from "../../lib/utils.ts";
-import { paymentPeriods } from "../payments/filters.ts";
 
 type Summary = OverviewSummary;
 type Trend = { text: string; delta?: number; suffix?: string };
@@ -14,18 +15,15 @@ type Trend = { text: string; delta?: number; suffix?: string };
 type Tier = Summary["valid_licenses"]["tier"];
 
 const signedCount = new Intl.NumberFormat("en", { signDisplay: "always" });
-const shortDate = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
-export function formatShortDate(date: string) {
-  return shortDate.format(new Date(date));
-}
-
-export function periodWords(period: Summary["period"]) {
-  return paymentPeriods.find(({ value }) => value === period)?.label.slice(5) ?? "30 days";
+/** What a report covers and compares with, in words for a rolling period, else in dates. */
+export function spanWords(report: OverviewChart) {
+  const rolling = rollingPeriods.find(({ value }) => value === report.period)?.label;
+  return rolling
+    ? { span: rolling, prior: rolling.replace("Last", "prior") }
+    : {
+        span: formatDates(report.from, report.to),
+        prior: formatDates(report.previous_from, report.previous_to),
+      };
 }
 
 function statHint(trend: Trend | undefined, details: string[] = [], scope?: string) {
@@ -36,7 +34,7 @@ function statHint(trend: Trend | undefined, details: string[] = [], scope?: stri
     ? `${signedCount.format(delta).replace("-", "−")}${trend?.suffix ?? ""}`
     : "";
   const words = [trend?.text, ...details].filter(Boolean).join(" · ");
-  const prefix = scope ? `${scope} · ` : "";
+  const prefix = scope && (change || words) ? `${scope} · ` : (scope ?? "");
   const title = `${prefix}${change ? `${change} ` : ""}${words}`;
   return (
     <Truncate title={title} className="line-clamp-2 whitespace-normal">
@@ -103,8 +101,8 @@ type History = { date: string; count: number }[] | undefined;
 
 export function OverviewStats({
   summary,
-  validHistory: validDays,
-  siteHistory: siteDays,
+  validHistory,
+  siteHistory,
   brand,
   hasProvider,
   color,
@@ -116,11 +114,7 @@ export function OverviewStats({
   hasProvider: boolean;
   color: string;
 }) {
-  // The histories load beside the summary, so one of them can still cover the previous period.
-  const ofPeriod = (days: History) =>
-    days?.[0]?.date === summary.from.slice(0, 10) ? days : undefined;
-  const validHistory = ofPeriod(validDays);
-  const siteHistory = ofPeriod(siteDays);
+  const bucket = sparklineBucket(summary.from, summary.to);
   const [main, ...others] = summary.revenue;
   const othersWithTransactions = others.filter(({ has_transactions }) => has_transactions);
   const revenueChange =
@@ -129,16 +123,25 @@ export function OverviewStats({
       : undefined;
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
-  const valid = licenses.count.toLocaleString("en");
-  const scope = hasProvider ? "All providers" : undefined;
-  const atStart = validHistory?.[0]?.count;
-  const validDelta = atStart === undefined ? undefined : licenses.count - atStart;
+  // The summary counts licenses and sites as of now, and a past period ends on its last day.
+  const { ongoing } = summary;
+  const validCount = ongoing ? licenses.count : validHistory?.at(-1)?.count;
+  const siteCount = ongoing ? summary.production_sites : siteHistory?.at(-1)?.count;
+  const valid = validCount?.toLocaleString("en") ?? "—";
+  const scope =
+    [hasProvider ? "All providers" : "", ongoing ? "" : `On ${formatDay(summary.to)}`]
+      .filter(Boolean)
+      .join(" · ") || undefined;
+  // A single day has no earlier one to count from.
+  const atStart = validHistory && validHistory.length > 1 ? validHistory[0]?.count : undefined;
+  const validDelta =
+    atStart === undefined || validCount === undefined ? undefined : validCount - atStart;
   const validChange =
     validDelta === undefined
       ? undefined
       : {
           delta: validDelta,
-          text: `${validDelta === 0 ? "0 " : ""}since ${formatShortDate(summary.from)}`,
+          text: `${validDelta === 0 ? "0 " : ""}since ${formatDay(summary.from)}`,
         };
   const items = [
     {
@@ -158,6 +161,7 @@ export function OverviewStats({
       trend: main && (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="Revenue"
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
           format={(value) => formatMoney(value, main.currency)}
@@ -171,6 +175,7 @@ export function OverviewStats({
       trend: (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="New licenses"
           points={newLicenses.daily.map(({ date, count }) => ({ date, value: count }))}
         />
@@ -178,7 +183,10 @@ export function OverviewStats({
     },
     {
       label: "Valid licenses",
-      value: (
+      // The Licenses page lists today's.
+      value: !ongoing ? (
+        valid
+      ) : (
         <Link
           to="/licenses"
           search={{ status: "valid" }}
@@ -188,10 +196,15 @@ export function OverviewStats({
           {valid}
         </Link>
       ),
-      hint: statHint(validChange, [tierHint(licenses.tier, brand !== undefined)], scope),
+      hint: statHint(
+        validChange,
+        ongoing ? [tierHint(licenses.tier, brand !== undefined)] : [],
+        scope,
+      ),
       trend: validHistory && (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="Valid licenses"
           points={validHistory.map(({ date, count }) => ({ date, value: count }))}
         />
@@ -199,11 +212,12 @@ export function OverviewStats({
     },
     {
       label: "Production sites",
-      value: summary.production_sites.toLocaleString("en"),
+      value: siteCount?.toLocaleString("en") ?? "—",
       hint: scope,
       trend: siteHistory && (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="Production sites"
           points={siteHistory.map(({ date, count }) => ({ date, value: count }))}
         />

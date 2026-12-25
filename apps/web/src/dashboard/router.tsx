@@ -27,6 +27,7 @@ import { identifier, legacyDetailHref, withDetailPath } from "./detail-url.ts";
 import { joinList, maxProducts, parseList } from "./kit/filter-values.ts";
 import { Page } from "./kit/index.ts";
 import { dateSortOptions } from "./kit/list-filters.tsx";
+import { periodSearch } from "./kit/period.ts";
 import {
   preloadCatalog,
   preloadLicense,
@@ -44,7 +45,7 @@ import { type LicenseState, parseLicenseState } from "./screens/licenses/status.
 import { Notifications } from "./screens/notifications/index.tsx";
 import { Overview } from "./screens/overview/index.tsx";
 import { currencySearch, overviewSearch } from "./screens/overview/search.ts";
-import { paymentPeriods, paymentProviders, paymentTypes } from "./screens/payments/filters.ts";
+import { paymentProviders, paymentTypes } from "./screens/payments/filters.ts";
 import { Payments } from "./screens/payments/index.tsx";
 import type { PaymentSearch } from "./screens/payments/list-query.ts";
 import { Products } from "./screens/products/index.tsx";
@@ -126,19 +127,9 @@ function licenseSearch(search: Search): LicenseSearch {
   return { q, product, status, sort };
 }
 
-function dateSearch(value: unknown) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-  const time = Date.parse(value);
-  if (Number.isFinite(time) && new Date(time).toISOString().startsWith(`${value}T`)) return value;
-}
-
 function paymentSearch(search: Search): PaymentSearch {
   const q = querySearch(search.q);
   const provider = joinList(parseList(search.provider, (item) => oneOf(item, paymentProviders)));
-  const from = dateSearch(search.from);
-  const to = dateSearch(search.to);
-  const period =
-    from || to ? undefined : paymentPeriods.find(({ value }) => value === search.period);
   const product = joinList(parseList(search.product, identifier).slice(0, maxProducts));
   const type = joinList(parseList(search.type, (item) => oneOf(item, paymentTypes)));
   const currency = currencySearch(search.currency);
@@ -149,9 +140,7 @@ function paymentSearch(search: Search): PaymentSearch {
   return {
     q,
     provider,
-    period: period?.value,
-    from,
-    to,
+    ...periodSearch(search, false),
     product,
     type,
     sort,

@@ -1,18 +1,28 @@
+import { bucketFits, type ReportBucket } from "@ownkey/core/report-buckets";
 import { Chart } from "@reuse-sh/charts/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import type { OverviewChart as ChartData } from "../../api.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
+import { FilterMenu } from "../../kit/filter-menu.tsx";
 import { Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
-import { type Breakdown, revenueBars, seriesOf, showMoney } from "./bars.ts";
-import { periodWords } from "./stats.tsx";
+import { type Breakdown, revenueBars, revenueLine, seriesOf, showMoney } from "./bars.ts";
+import { spanWords } from "./stats.tsx";
 
+const points = [
+  { value: "day", label: "Daily" },
+  { value: "week", label: "Weekly" },
+  { value: "month", label: "Monthly" },
+] as const;
 const breakdowns = [
+  { value: "total", label: "Total" },
   { value: "kind", label: "Kind" },
   { value: "product", label: "Product" },
 ] as const;
 const plotHeight = "h-[240px] max-[760px]:h-[200px]";
+// Leaves room for a line of names, so the card keeps its height in every breakdown.
+const namedPlotHeight = "h-[210px] max-[760px]:h-[170px]";
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
 
 export function OverviewChart({
@@ -22,6 +32,10 @@ export function OverviewChart({
   onBreakdown,
   onCurrency,
   onCurrencyIntent,
+  pendingPoints,
+  onPoints,
+  onPointsIntent,
+  color,
 }: {
   chart: ChartData;
   pendingCurrency: string | undefined;
@@ -29,6 +43,10 @@ export function OverviewChart({
   onBreakdown: (breakdown: Breakdown) => void;
   onCurrency: (currency: string) => void;
   onCurrencyIntent: (currency: string) => void;
+  pendingPoints: ReportBucket | undefined;
+  onPoints: (points: string) => void;
+  onPointsIntent: (points: string) => void;
+  color: string;
 }) {
   const captionId = useId();
   const metric = "Revenue";
@@ -38,7 +56,7 @@ export function OverviewChart({
     chart.currency && !chart.currencies.includes(chart.currency)
       ? [chart.currency, ...chart.currencies]
       : chart.currencies;
-  const period = periodWords(chart.period);
+  const { span, prior } = spanWords(chart);
   const series = useMemo(() => seriesOf(chart, breakdown), [chart, breakdown]);
   const positive = series.reduce(
     (sum, entry) => (entry.key === "refund" ? sum : sum + Math.max(0, entry.amount)),
@@ -53,18 +71,28 @@ export function OverviewChart({
       : Math.sign(change) * Math.round(Math.abs(change));
 
   const empty = series.every(({ count }) => count === 0);
-  const bars = useMemo(() => revenueBars(chart, series), [chart, series]);
+  const compare = breakdown === "total";
+  const drawn = useMemo(
+    () => (compare ? revenueLine(chart, color) : revenueBars(chart, series)),
+    [chart, series, compare, color],
+  );
+  const named = compare && (drawn.legend?.length ?? 0) > 1;
+  const pointOptions = points.map((option) => ({
+    ...option,
+    disabled: !bucketFits(chart.from, chart.to, option.value),
+  }));
   const legend = series.filter((entry) => entry.key !== "refund" || entry.count > 0);
-  const hovered = legend.some((entry) => entry.key === focus) ? focus : null;
+  const hovered = !compare && legend.some((entry) => entry.key === focus) ? focus : null;
 
   return (
     <section>
       <div className="rounded-frame border border-border p-5 max-[760px]:p-4">
         <figure className="m-0">
           <figcaption id={captionId} className="sr-only">
-            {metric} in {currency} by {breakdown}, last {period}: {total} in total.{" "}
+            {metric} in {currency}
+            {compare ? "" : ` by ${breakdown}`}, {span}: {total} in total.{" "}
             {legend.map((entry) => `${entry.name} ${show(entry.amount)}`).join(", ")}.
-            {empty ? "" : " Use the left and right arrow keys to read each day's values."}
+            {empty ? "" : " Use the left and right arrow keys to read each point's values."}
           </figcaption>
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
@@ -75,7 +103,7 @@ export function OverviewChart({
                 {total}
               </p>
               <p className="mt-1 text-[13px] text-muted">
-                Last {period}
+                {span}
                 {delta ? (
                   <>
                     {" · "}
@@ -93,10 +121,12 @@ export function OverviewChart({
                           aria-hidden="true"
                         />
                       )}
-                      {Math.abs(delta)}%
+                      {Math.abs(delta).toLocaleString("en")}%
                     </span>{" "}
-                    vs prior {period}
+                    vs {prior}
                   </>
+                ) : chart.previous_amount !== 0 ? (
+                  ` · ${show(chart.previous_amount)} ${chart.buckets.length === 1 ? "on" : "in"} ${prior}`
                 ) : null}
               </p>
             </div>
@@ -114,6 +144,16 @@ export function OverviewChart({
                   onIntent={onCurrencyIntent}
                 />
               ) : null}
+              {pointOptions.filter(({ disabled }) => !disabled).length > 1 ? (
+                <FilterMenu
+                  label="Points"
+                  showLabel={false}
+                  options={pointOptions}
+                  value={pendingPoints ?? chart.bucket}
+                  onChange={onPoints}
+                  onIntent={onPointsIntent}
+                />
+              ) : null}
               <Segmented
                 label="Breakdown"
                 options={breakdowns}
@@ -124,12 +164,13 @@ export function OverviewChart({
           </div>
           <div className="mt-5">
             <Chart
-              key={currency}
-              chart={bars}
+              key={`${currency} ${compare}`}
+              chart={drawn}
+              {...(named && { legend: "inline" })}
               focus={hovered}
               aria-describedby={captionId}
               // Product names need more room than the library's 280px beside a count and an amount.
-              className={`${plotHeight} focus-visible:outline-primary [&_.re-chart-tip]:max-w-[min(440px,calc(100vw-16px))]`}
+              className={`${named ? namedPlotHeight : plotHeight} focus-visible:outline-primary [&_.re-chart-tip]:max-w-[min(440px,calc(100vw-16px))]`}
             />
           </div>
         </figure>
@@ -138,7 +179,7 @@ export function OverviewChart({
         <ShareTable
           rows={legend.map((entry) => ({
             key: entry.key,
-            color: entry.color,
+            color: compare ? undefined : entry.color,
             name: entry.logo ? (
               <span className="flex min-w-0 items-center gap-2">
                 <BrandLogoTile brand={entry.logo} />
@@ -170,7 +211,7 @@ export function OverviewChart({
 
 type ShareRow = {
   key: string;
-  color: string;
+  color: string | undefined;
   name: ReactNode;
   share: number | undefined;
   value: string;
@@ -218,11 +259,13 @@ function ShareTable({
             >
               <td className={`${cell} max-w-0 pr-4`}>
                 <span className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className="inline-block size-2.5 shrink-0 rounded-[3px]"
-                    style={{ background: row.color }}
-                  />
+                  {row.color ? (
+                    <span
+                      aria-hidden="true"
+                      className="inline-block size-2.5 shrink-0 rounded-[3px]"
+                      style={{ background: row.color }}
+                    />
+                  ) : null}
                   {row.name}
                 </span>
               </td>

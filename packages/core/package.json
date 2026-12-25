@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./billing/tiers": "./src/billing/tiers.ts",
+    "./report-buckets": "./src/ops/report-buckets.ts",
     "./db/schema": "./src/db/schema.ts",
     "./instruction-text": "./src/instruction-text.ts",
     "./log": "./src/log.ts",

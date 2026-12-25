@@ -1,16 +1,14 @@
 import type { DashboardInput } from "../../api.ts";
 import { parseList } from "../../kit/filter-values.ts";
+import { dayOf, type PeriodSearch, periodDates, shiftDays } from "../../kit/period.ts";
 import { listQuery } from "../../query.ts";
-import { paymentPeriods, paymentProviders, paymentTypes, shiftDays } from "./filters.ts";
+import { paymentProviders, paymentTypes } from "./filters.ts";
 
 export const paymentPageSize = 50;
 
-export type PaymentSearch = {
+export type PaymentSearch = PeriodSearch & {
   q?: string | undefined;
   provider?: string | undefined;
-  period?: (typeof paymentPeriods)[number]["value"] | undefined;
-  from?: string | undefined;
-  to?: string | undefined;
   product?: string | undefined;
   type?: string | undefined;
   sort?: "newest" | "oldest" | "amount" | undefined;
@@ -26,7 +24,8 @@ export function paymentFilters({ provider, product, type }: PaymentSearch) {
 }
 
 export function paymentList(brand: string | undefined, search: PaymentSearch) {
-  const { q, period, from, to, sort, currency } = search;
+  const { q, sort, currency } = search;
+  const { from, to } = periodDates(search);
   const { providers, products, types } = paymentFilters(search);
   const filters: DashboardInput<"payments.listDashboard"> = {
     ...(brand && { brand }),
@@ -37,18 +36,16 @@ export function paymentList(brand: string | undefined, search: PaymentSearch) {
     ...(sort && { sort }),
     ...(currency && { currency }),
   };
-  const preset = paymentPeriods.find(({ value }) => value === period);
-  // A whole minute, so the next page loaded ahead is the page the button asks for.
-  const now = Math.floor(Date.now() / 60_000) * 60_000;
   return listQuery({
     name: "payments.listDashboard",
     key: ["payments.listDashboard", "pages"],
     brand,
-    filters: { ...filters, period, from, to },
+    filters: { ...filters, from, to },
     input: (before: string | undefined) => ({
       ...filters,
-      ...(preset ? { from: preset.from(now) } : from && { from: `${from}T00:00:00.000Z` }),
-      ...(to && { to: shiftDays(Date.parse(to), 1) }),
+      ...(from && { from: `${from}T00:00:00.000Z` }),
+      // Today has no end yet, whatever this clock says.
+      ...(to && to !== dayOf(Date.now()) && { to: shiftDays(Date.parse(to), 1) }),
       limit: paymentPageSize + 1,
       ...(before === undefined ? {} : { before }),
     }),

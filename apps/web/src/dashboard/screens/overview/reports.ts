@@ -1,22 +1,27 @@
 import type { DashboardInput } from "../../api.ts";
-import { shiftDays } from "../payments/filters.ts";
+import { dayOf, reportPeriod, rollingPeriods } from "../../kit/period.ts";
 import type { overviewSearch } from "./search.ts";
 
-type OverviewSearch = Omit<ReturnType<typeof overviewSearch>, "by">;
-
-const periodDays = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
+type OverviewSearch = ReturnType<typeof overviewSearch>;
 
 export function reportInput(
   brand: string | undefined,
-  { period, provider, currency }: OverviewSearch,
+  { provider, currency, period, from, to }: Omit<OverviewSearch, "by" | "points">,
 ) {
   return {
     ...(brand && { brand }),
-    period: period ?? "30d",
+    ...reportPeriod({ period, from, to }),
     basis: "revenue",
     ...(provider && { provider }),
     ...(currency && { currency }),
-  } satisfies DashboardInput<"overview.chart">;
+  } satisfies DashboardInput<"overview.summaryForDashboard">;
+}
+
+export function chartInput(
+  request: ReturnType<typeof reportInput>,
+  points: OverviewSearch["points"],
+): DashboardInput<"overview.chart"> {
+  return { ...request, ...(points && { bucket: points }) };
 }
 
 /**
@@ -25,13 +30,15 @@ export function reportInput(
  */
 export function historyInput(
   brand: string | undefined,
-  period: keyof typeof periodDays,
+  request: ReturnType<typeof reportInput>,
   report?: { from: string; to: string },
 ) {
   const now = Date.now();
+  const days = rollingPeriods.find(({ value }) => value === request.period)?.days ?? 1;
+  const from = (report?.from ?? request.from ?? dayOf(now, 1 - days)).slice(0, 10);
   return {
-    from: (report?.from ?? shiftDays(now, 1 - periodDays[period])).slice(0, 10),
-    to: (report?.to ?? shiftDays(now, 0)).slice(0, 10),
+    ...(request.period !== "all" && { from }),
+    to: (report?.to ?? request.to ?? dayOf(now)).slice(0, 10),
     ...(brand && { brand }),
   };
 }

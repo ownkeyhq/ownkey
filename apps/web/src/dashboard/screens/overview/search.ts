@@ -1,9 +1,12 @@
+import { type ReportBucket, reportBuckets } from "@ownkey/core/report-buckets";
+import { type PeriodSearch, periodSearch } from "../../kit/period.ts";
 import { paymentProviders } from "../payments/filters.ts";
 
-type OverviewSearch = {
+type OverviewSearch = PeriodSearch & {
   provider?: (typeof paymentProviders)[number] | undefined;
-  period?: "7d" | "90d" | "12m" | undefined;
-  by?: "product" | undefined;
+  by?: "kind" | "product" | undefined;
+  /** How much time one point of the chart covers, when the period does not decide. */
+  points?: ReportBucket | undefined;
   currency?: string | undefined;
 };
 
@@ -17,8 +20,8 @@ export function currencySearch(value: unknown) {
 
 export function overviewSearch(search: Record<string, unknown>): OverviewSearch {
   const provider = oneOf(search.provider, paymentProviders);
-  const period = oneOf(search.period, ["7d", "90d", "12m"]);
-  const by = oneOf(search.by, ["product"]);
+  const by = oneOf(search.by, ["kind", "product"]);
+  const points = oneOf(search.points, reportBuckets);
   const currency = currencySearch(search.currency);
-  return { provider, period, by, currency };
+  return { ...periodSearch(search, true), provider, by, points, currency };
 }

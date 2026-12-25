@@ -1,4 +1,5 @@
 import type { HostedTierId } from "@ownkey/core/billing/tiers";
+import type { ReportBucket } from "@ownkey/core/report-buckets";
 import type { OpName, Output } from "@ownkeyhq/sdk";
 // The SDK's Input type keeps an empty body's Record<string, never>, which rejects the path
 // fields of body-less operations; this mirrors it without that until packages/sdk fixes it.
@@ -79,7 +80,10 @@ export type NotificationSettings = {
 type ReportBasis = "sales" | "net" | "revenue";
 type PaymentFilters = NonNullable<operations["payments.list"]["parameters"]["query"]>;
 type OverviewQuery = NonNullable<operations["overview.summary"]["parameters"]["query"]>;
-type ReportInput = Omit<OverviewQuery, "provider"> & {
+type ReportInput = Omit<OverviewQuery, "provider" | "period"> & {
+  period?: NonNullable<OverviewQuery["period"]> | "all";
+  from?: string;
+  to?: string;
   basis?: ReportBasis;
   currency?: string;
   provider?: PaymentFilters["provider"];
@@ -187,15 +191,17 @@ interface DashboardOps {
     output: OverviewSummary;
   };
   "overview.chart": {
-    input: ReportInput;
+    input: ReportInput & { bucket?: ReportBucket };
     output: OverviewChart;
   };
   "overview.validLicenseHistory": {
-    input: { from: string; to: string; brand?: string };
+    /** Without a first day, all time. */
+    input: { from?: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
   };
   "overview.productionSiteHistory": {
-    input: { from: string; to: string; brand?: string };
+    /** Without a first day, all time. */
+    input: { from?: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
   };
   "products.statsForDashboard": {
@@ -248,29 +254,40 @@ export type DashboardOutput<N extends DashboardOpName> = N extends keyof Dashboa
 type PaymentProduct = { id: string; name: string; logo_url: string | null };
 
 type PublicOverviewSummary = Output<"overview.summary">;
-export type OverviewSummary = Omit<PublicOverviewSummary, "revenue" | "top_products"> & {
-  revenue: (Omit<PublicOverviewSummary["revenue"][number], "daily"> & {
-    missing_count: number;
-    known_count: number;
-    previous_missing_count: number;
-    has_transactions: boolean;
-    daily: (PublicOverviewSummary["revenue"][number]["daily"][number] & {
+type ReportSpan = {
+  /** Null for chosen dates. */
+  period: PublicOverviewSummary["period"] | null;
+  /** Whether the report includes today. */
+  ongoing: boolean;
+  from: string;
+  to: string;
+  previous_from: string;
+  previous_to: string;
+};
+export type OverviewSummary = Omit<
+  PublicOverviewSummary,
+  keyof ReportSpan | "revenue" | "top_products"
+> &
+  ReportSpan & {
+    revenue: (Omit<PublicOverviewSummary["revenue"][number], "daily"> & {
+      missing_count: number;
+      known_count: number;
+      previous_missing_count: number;
+      has_transactions: boolean;
+      daily: (PublicOverviewSummary["revenue"][number]["daily"][number] & {
+        missing_count: number;
+        known_count: number;
+      })[];
+    })[];
+    top_products: (PublicOverviewSummary["top_products"][number] & {
       missing_count: number;
       known_count: number;
     })[];
-  })[];
-  top_products: (PublicOverviewSummary["top_products"][number] & {
-    missing_count: number;
-    known_count: number;
-  })[];
-};
+  };
 
 type AmountCount = { amount: number; count: number; missing_count: number };
-export type OverviewChart = {
-  period: Output<"overview.summary">["period"];
-  from: string;
-  to: string;
-  bucket: "day" | "week";
+export type OverviewChart = ReportSpan & {
+  bucket: ReportBucket;
   currencies: string[];
   currency: string | null;
   amount: number;
@@ -298,6 +315,8 @@ export type OverviewChart = {
     products: AmountCount[];
     product_refunds?: number[];
     other: AmountCount;
+    /** The days of the earlier period this point compares with. */
+    previous: { from: string; to: string; amount: number } | null;
   }[];
 };
 

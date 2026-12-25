@@ -4,9 +4,11 @@ import { customerList } from "./screens/customers/list-query.ts";
 import { licenseFilters, licenseHistoryInput, licenseList } from "./screens/licenses/list-query.ts";
 import { loadedLicense } from "./screens/licenses/loaded.ts";
 import { notificationList } from "./screens/notifications/list-query.ts";
-import { historyInput, reportInput } from "./screens/overview/reports.ts";
+import { chartInput, historyInput, reportInput } from "./screens/overview/reports.ts";
+import type { overviewSearch } from "./screens/overview/search.ts";
 import { paymentList } from "./screens/payments/list-query.ts";
 import { loadedPayment } from "./screens/payments/loaded.ts";
+import { productStatsInput } from "./screens/products/search.ts";
 import { parseBrand } from "./shell/brand.ts";
 
 /** What the details of any record name: small lists that most screens share. */
@@ -73,14 +75,14 @@ const inBrand = (brand: string | undefined) => (brand ? { brand } : {});
 
 /** What each screen asks for first, started before the screen itself renders. */
 export const preloadScreen = {
-  overview: forBrand<Parameters<typeof reportInput>[1]>((brand, search) => {
+  overview: forBrand<ReturnType<typeof overviewSearch>>((brand, search) => {
     const report = reportInput(brand, search);
     preloadCatalog();
     void prefetchOp("overview.summaryForDashboard", report);
-    void prefetchOp("overview.chart", report);
+    void prefetchOp("overview.chart", chartInput(report, search.points));
     void prefetchOp("overview.attention", inBrand(brand));
-    void prefetchOp("overview.validLicenseHistory", historyInput(brand, report.period));
-    void prefetchOp("overview.productionSiteHistory", historyInput(brand, report.period));
+    void prefetchOp("overview.validLicenseHistory", historyInput(brand, report));
+    void prefetchOp("overview.productionSiteHistory", historyInput(brand, report));
   }),
   customers: forBrand<Parameters<typeof customerList>[1]>((brand, search) => {
     void prefetchList(customerList(brand, search));
@@ -102,14 +104,10 @@ export const preloadScreen = {
     void prefetchOp("connections.list", {});
     void prefetchOp("imports.edd.listSources", {});
   }),
-  products: forBrand<{ currency?: string | undefined }>((brand, { currency }) => {
+  products: forBrand<Parameters<typeof productStatsInput>[1]>((brand, search) => {
     preloadCatalog();
     void prefetchOp("products.list", inBrand(brand));
-    void prefetchOp("products.statsForDashboard", {
-      basis: "revenue",
-      ...inBrand(brand),
-      ...(currency && { currency }),
-    });
+    void prefetchOp("products.statsForDashboard", productStatsInput(brand, search));
   }),
   events: forBrand<Parameters<typeof eventList>[1]>((brand, search) => {
     preloadCatalog();

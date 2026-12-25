@@ -128,6 +128,14 @@ uses the kit and adds no parallel component.
   several ("Product · 2"). Its menu holds checkbox items with their logo or provider mark,
   toggles without closing, and ends with a Clear item once something is selected. Below 760px
   search takes its own row and the buttons wrap under it.
+- Every screen with a period uses `PeriodFilter`, after the picker in Rounds. Its button names the
+  days ("26 Nov – 25 Dec 2026", or "All time") without a label. Its panel holds the presets beside
+  two months of calendar, and one month under the presets below 760px. The first click on a day
+  starts a range, the pointed day shows where it would end, and the second click applies it. Arrows
+  move by days and weeks, Page Up and Page Down by months. There is no Apply button and no date
+  field. Column headings do not repeat the period.
+- A period in the past ends on its last day: current values, such as Valid licenses, show that
+  day's value and say so ("On 30 Nov", or a column "Valid on 30 Nov"), and nothing reads "today" or "so far".
 - License and payment rows show the product's 14px logo before the product line.
 - In customer lists, country flags match the avatar diameter and overlap its right side by 25%,
   with a 1.25px cutout. Reserve the flag space so customer names line up even without a flag.
@@ -148,10 +156,14 @@ uses the kit and adds no parallel component.
   tooltip, and a pill that names the point on the axis. `dashboard/styles.css` maps its colors to
   the dashboard theme. Do not restyle a chart here; change the library. The one exception is the
   wider tooltip of the overview chart, which keeps long product names apart.
-- Sparklines show daily values in UTC, with a dot on the last day. The overview chart stacks
-  revenue per day (per week at 12 months), refunds below zero. Its series use the `--series-*`
-  tokens, its tooltip adds the number of payments to each amount, and a share table under it dims
-  the other series on hover. Draw the
+- Sparklines show daily values in UTC, with a dot on the last day. The overview chart opens on
+  Total: revenue after refunds as a line, over a dashed grey line of the period it compares with.
+  A single day is a bar beside a paler bar of the day it compares with.
+  Kind and Product stack the same revenue in bars, refunds below zero. Their series use the
+  `--series-*` tokens, the tooltip adds the number of payments to each amount, and the share table
+  under the chart dims the other series on hover. A menu picks Daily, Weekly or Monthly points; until
+  then points are daily to three months, weekly to 80 weeks and monthly beyond. A choice that would
+  draw fewer than 2 or more than 400 points is off. Draw the
   selected period's data in summary sparklines. Show a count when history is unavailable. A
   group of stat sparklines shares one selected day: hovering, dragging across, or arrowing over
   one sparkline marks that day on all of them, and one tooltip lists its date and every value.
@@ -162,9 +174,9 @@ uses the kit and adds no parallel component.
   readiness, no slug) where the Name column holds both; where it does not, the readiness badge wraps under the name instead of truncating it. It draws one revenue sparkline per row in its own fixed-width column, narrower
   below 1150px, so the line never moves with the width of a number. A product with no revenue
   draws a flat grey line there. Revenue, New, Valid licenses and Plans are right-aligned
-  columns of fixed width, Valid licenses sized to content below 1100px, and the Revenue header wraps after its comma when the table is too narrow for it; Valid licenses carries its 30-day change beside the count (+55 green,
+  columns of fixed width, Valid licenses sized to content below 1100px; Valid licenses carries its change over the period beside the count (+55 green,
   −2 red, 0 muted). New and Plans hide below 1045px, so the table fits beside the sidebar, and Valid licenses hides below 480px. Below 760px the Name column may take 176px, so a short name and its badge fit; from 760px to 1045px it is capped at the room the other columns leave with amounts up to five digits, so a long name truncates instead of pushing the table sideways. A product row's revenue sparkline draws the trailing
-  7-day average of daily values; weekly buckets at 12 months draw as they are. A sparkline uses `--chart`, or the selected brand's
+  7-day average of daily values; weekly buckets draw as they are. A sparkline uses `--chart`, or the selected brand's
   primary color when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
