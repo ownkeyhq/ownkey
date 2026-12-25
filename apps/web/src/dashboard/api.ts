@@ -1,4 +1,5 @@
 import type { HostedTierId } from "@ownkey/core/billing/tiers";
+import type { ReportBucket } from "@ownkey/core/report-buckets";
 import type { OpName, Output } from "@ownkeyhq/sdk";
 // The SDK's Input type keeps an empty body's Record<string, never>, which rejects the path
 // fields of body-less operations; this mirrors it without that until packages/sdk fixes it.
@@ -79,7 +80,8 @@ export type NotificationSettings = {
 type ReportBasis = "sales" | "net" | "revenue";
 type PaymentFilters = NonNullable<operations["payments.list"]["parameters"]["query"]>;
 type OverviewQuery = NonNullable<operations["overview.summary"]["parameters"]["query"]>;
-type ReportInput = Omit<OverviewQuery, "provider"> & {
+type ReportInput = Omit<OverviewQuery, "provider" | "period"> & {
+  period?: NonNullable<OverviewQuery["period"]> | "all";
   from?: string;
   to?: string;
   basis?: ReportBasis;
@@ -189,15 +191,17 @@ interface DashboardOps {
     output: OverviewSummary;
   };
   "overview.chart": {
-    input: ReportInput;
+    input: ReportInput & { bucket?: ReportBucket };
     output: OverviewChart;
   };
   "overview.validLicenseHistory": {
-    input: { from: string; to: string; brand?: string };
+    /** Without a first day, all time. */
+    input: { from?: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
   };
   "overview.productionSiteHistory": {
-    input: { from: string; to: string; brand?: string };
+    /** Without a first day, all time. */
+    input: { from?: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
   };
   "products.statsForDashboard": {
@@ -283,7 +287,7 @@ export type OverviewSummary = Omit<
 
 type AmountCount = { amount: number; count: number; missing_count: number };
 export type OverviewChart = ReportSpan & {
-  bucket: "day" | "week";
+  bucket: ReportBucket;
   currencies: string[];
   currency: string | null;
   amount: number;
@@ -311,6 +315,8 @@ export type OverviewChart = ReportSpan & {
     products: AmountCount[];
     product_refunds?: number[];
     other: AmountCount;
+    /** The days of the earlier period this point compares with. */
+    previous: { from: string; to: string; amount: number } | null;
   }[];
 };
 

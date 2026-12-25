@@ -41,9 +41,12 @@ brand filter and, in the dashboard, under the provider filter. The public overvi
 provider filter to the adjustment's own connection. The Overview chart and Top products use the
 selected currency, and Products can show each available currency.
 
-A dashboard report covers a rolling period or chosen UTC days, at most 366. A range that starts on
-the 1st compares with the same days of the months before it, so November compares with October and
-1 to 25 December with 1 to 25 November. Any other range compares with as many days right before it.
+A dashboard report covers a rolling period, chosen UTC days from 1 January 2000 on, or all time,
+which starts at the first payment or license of the seller or of the chosen brand. A range that
+starts on the 1st compares with the same days of the months before it, so November compares with
+October and 1 to 25 December with 1 to 25 November. Any other range compares with as many days right
+before it. The Overview chart draws both. A day that the shorter month lacks, such as 31 October
+beside November, is missing from a daily chart and counts in the total, the last week and the month.
 
 Payment rows and payment details show verified net proceeds when available. If net proceeds are
 unavailable, they show the recorded sale amount. Rows identify the basis in a tooltip. Payment

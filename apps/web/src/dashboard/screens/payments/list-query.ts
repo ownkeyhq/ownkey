@@ -1,6 +1,6 @@
 import type { DashboardInput } from "../../api.ts";
 import { parseList } from "../../kit/filter-values.ts";
-import { type PeriodSearch, periodDates, rollingStart, shiftDays } from "../../kit/period.ts";
+import { dayOf, type PeriodSearch, periodDates, shiftDays } from "../../kit/period.ts";
 import { listQuery } from "../../query.ts";
 import { paymentProviders, paymentTypes } from "./filters.ts";
 
@@ -24,7 +24,7 @@ export function paymentFilters({ provider, product, type }: PaymentSearch) {
 }
 
 export function paymentList(brand: string | undefined, search: PaymentSearch) {
-  const { q, period, sort, currency } = search;
+  const { q, sort, currency } = search;
   const { from, to } = periodDates(search);
   const { providers, products, types } = paymentFilters(search);
   const filters: DashboardInput<"payments.listDashboard"> = {
@@ -36,17 +36,16 @@ export function paymentList(brand: string | undefined, search: PaymentSearch) {
     ...(sort && { sort }),
     ...(currency && { currency }),
   };
-  // A whole minute, so the next page loaded ahead is the page the button asks for.
-  const start = rollingStart(period, Math.floor(Date.now() / 60_000) * 60_000);
   return listQuery({
     name: "payments.listDashboard",
     key: ["payments.listDashboard", "pages"],
     brand,
-    filters: { ...filters, period, from, to },
+    filters: { ...filters, from, to },
     input: (before: string | undefined) => ({
       ...filters,
-      ...(start ? { from: start } : from && { from: `${from}T00:00:00.000Z` }),
-      ...(to && { to: shiftDays(Date.parse(to), 1) }),
+      ...(from && { from: `${from}T00:00:00.000Z` }),
+      // Today has no end yet, whatever this clock says.
+      ...(to && to !== dayOf(Date.now()) && { to: shiftDays(Date.parse(to), 1) }),
       limit: paymentPageSize + 1,
       ...(before === undefined ? {} : { before }),
     }),

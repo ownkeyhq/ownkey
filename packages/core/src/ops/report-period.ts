@@ -1,29 +1,81 @@
+import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { connections, licenses, payments, products } from "../db/schema";
 import { addInterval } from "../licenses/dates";
 import type { OpContext } from "./context";
+import { oldestReportDay, type ReportBucket } from "./report-buckets";
+import { paymentOfBrand } from "./seller-revenue";
 import { nowIso } from "./shared";
 
 const dayMs = 86_400_000;
 const periodDays = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
-/** A leap year. */
-const maxDays = 366;
 
 export const reportPeriod = z.enum(["7d", "30d", "90d", "12m"]);
+type RollingPeriod = z.output<typeof reportPeriod>;
+
+/** What a dashboard report can cover. All time starts at the seller's first payment or license. */
+export const dashboardPeriod = z.enum([...reportPeriod.options, "all"]).default("30d");
 
 /** The first and last UTC day of a report, in place of its period. */
 export const reportDates = { from: z.iso.date().optional(), to: z.iso.date().optional() };
 
 type ReportDates = { from?: string | undefined; to?: string | undefined };
 
-export function withinYear({ from, to }: ReportDates) {
+export function wholeRange({ from, to }: ReportDates) {
   if (from === undefined || to === undefined) return from === to;
-  const span = Date.parse(to) - Date.parse(from);
-  return span >= 0 && span < maxDays * dayMs;
+  return from >= oldestReportDay && from <= to;
 }
-export const withinYearMessage = "Give a first and a last day, at most 366 days in all.";
+export const wholeRangeMessage = `Give a first and a last day, from ${oldestReportDay} on.`;
+
+/** The day of the first payment or license, or today without any. */
+export async function firstDay(ctx: OpContext, brand: string | undefined) {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const [[payment], [license]] = await db.batch([
+    db
+      .select({ at: payments.paidAt })
+      .from(payments)
+      .innerJoin(
+        connections,
+        and(eq(connections.id, payments.connectionId), eq(connections.sellerId, sellerId)),
+      )
+      .where(and(eq(payments.sellerId, sellerId), brand ? paymentOfBrand(brand) : undefined))
+      .orderBy(asc(payments.paidAt))
+      .limit(1),
+    db
+      .select({ at: licenses.createdAt })
+      .from(licenses)
+      .innerJoin(
+        products,
+        and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)),
+      )
+      .where(and(eq(licenses.sellerId, sellerId), brand ? eq(products.brandId, brand) : undefined))
+      .orderBy(asc(licenses.createdAt))
+      .limit(1),
+  ]);
+  const [first = ""] = [payment?.at, license?.at, nowIso(ctx)]
+    .flatMap((at) => (at ? [at.slice(0, 10)] : []))
+    .sort();
+  if (first < oldestReportDay) return oldestReportDay;
+  return first;
+}
 
 export function shiftDays(time: string, days: number): string {
   return new Date(Date.parse(time) + days * dayMs).toISOString();
+}
+
+/** The window of a dashboard report, which can also cover all time. */
+export async function dashboardWindow(
+  ctx: OpContext,
+  brand: string | undefined,
+  { period, ...dates }: ReportDates & { period: z.output<typeof dashboardPeriod> },
+) {
+  if (period !== "all" || dates.from !== undefined)
+    return reportWindow(ctx, { period: period === "all" ? "30d" : period, ...dates });
+  const chosen = { from: await firstDay(ctx, brand), to: nowIso(ctx).slice(0, 10) };
+  return reportWindow(ctx, { period: "30d", ...chosen });
 }
 
 /**
@@ -32,7 +84,7 @@ export function shiftDays(time: string, days: number): string {
  */
 export function reportWindow(
   ctx: OpContext,
-  { period, ...dates }: ReportDates & { period: z.output<typeof reportPeriod> },
+  { period, ...dates }: ReportDates & { period: RollingPeriod },
 ) {
   const now = nowIso(ctx);
   const today = now.slice(0, 10);
@@ -47,6 +99,7 @@ export function reportWindow(
       previousFrom: shiftDays(from, -days),
       previousTo: shiftDays(now, -days),
       ongoing: true,
+      comparedDay: (day: string) => shiftDays(day, days).slice(0, 10),
     };
   }
   // A browser whose clock runs ahead can already ask for tomorrow.
@@ -62,8 +115,9 @@ export function reportWindow(
     (end.getUTCMonth() - start.getUTCMonth()) +
     1;
   const nextDay = shiftDays(to, 1);
+  const byMonth = start.getUTCDate() === 1;
   const before = (time: string) =>
-    start.getUTCDate() === 1 ? addInterval(time, "month", -months) : shiftDays(time, -days);
+    byMonth ? addInterval(time, "month", -months) : shiftDays(time, -days);
   return {
     period: null,
     days,
@@ -72,9 +126,18 @@ export function reportWindow(
     previousFrom: before(from),
     // The end of a whole month compares with the end of another, whatever their lengths.
     previousTo:
-      !ongoing && start.getUTCDate() === 1 && nextDay.slice(8, 10) === "01"
+      !ongoing && byMonth && nextDay.slice(8, 10) === "01"
         ? shiftDays(before(nextDay), -1)
         : before(to),
     ongoing,
+    /**
+     * The day of this report that a day of the earlier period is drawn over. 31 October has none in
+     * November: it goes with the last week or month, and a daily chart leaves it out.
+     */
+    comparedDay: (day: string, bucket: ReportBucket) => {
+      if (!byMonth) return shiftDays(day, days).slice(0, 10);
+      const compared = addInterval(day, "month", months).slice(0, 10);
+      return bucket === "day" && compared.slice(8) !== day.slice(8, 10) ? undefined : compared;
+    },
   };
 }

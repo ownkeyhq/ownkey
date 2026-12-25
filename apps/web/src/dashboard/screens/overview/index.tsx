@@ -1,3 +1,4 @@
+import { reportBuckets } from "@ownkey/core/report-buckets";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { formatMoney } from "../../../shared/format.ts";
@@ -25,15 +26,18 @@ import { paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart } from "./chart.tsx";
 import { useChartColor } from "./chart-color.ts";
-import { historyInput, reportInput } from "./reports.ts";
+import { chartInput, historyInput, reportInput } from "./reports.ts";
 import { Setup } from "./setup.tsx";
 import { OverviewLoading, OverviewStats } from "./stats.tsx";
 
 export function Overview() {
-  const { period, from, to, provider, by, currency } = useSearch({ from: "/overview" });
+  const { period, from, to, provider, by, points, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const choice = useSearchChoice();
   const currencyChoice = choice((value: string) => ({ currency: value }));
+  const pointsChoice = choice((value: string) => ({
+    points: reportBuckets.find((bucket) => bucket === value),
+  }));
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "\u00a0";
   const { filter: brand, filterReady, selected, brands } = useBrandSelection();
@@ -55,7 +59,7 @@ export function Overview() {
     },
   };
   const summary = useOp("overview.summaryForDashboard", request, options);
-  const chart = useOp("overview.chart", request, options);
+  const chart = useOp("overview.chart", chartInput(request, points), options);
   const covered = summary.isPlaceholderData ? undefined : summary.data;
   const history = historyInput(brand, request, covered);
   const validHistory = useOp("overview.validLicenseHistory", history, options);
@@ -77,8 +81,9 @@ export function Overview() {
     hasProvider: provider !== undefined,
     summary: summary.data,
     chart: chart.data,
-    validHistory: validHistory.data?.daily,
-    siteHistory: siteHistory.data?.daily,
+    // One that failed still holds the days of the previous period.
+    validHistory: validHistory.isPlaceholderData ? undefined : validHistory.data?.daily,
+    siteHistory: siteHistory.isPlaceholderData ? undefined : siteHistory.data?.daily,
   };
   const settled = useRef<typeof current>(undefined);
   useEffect(() => {
@@ -163,17 +168,21 @@ export function Overview() {
                   key={`${shown.chart.from.slice(0, 10)}/${shown.chart.to.slice(0, 10)}`}
                   chart={shown.chart}
                   pendingCurrency={updating ? currency : undefined}
-                  breakdown={by ?? "kind"}
+                  breakdown={by ?? "total"}
                   onBreakdown={(breakdown) =>
                     void navigate({
                       search: (previous) => ({
                         ...previous,
-                        by: breakdown === "product" ? breakdown : undefined,
+                        by: breakdown === "total" ? undefined : breakdown,
                       }),
                     })
                   }
                   onCurrency={currencyChoice.onChange}
                   onCurrencyIntent={currencyChoice.onIntent}
+                  pendingPoints={updating ? points : undefined}
+                  onPoints={pointsChoice.onChange}
+                  onPointsIntent={pointsChoice.onIntent}
+                  color={chartColor}
                 />
               ) : null}
             </Updating>
@@ -227,7 +236,7 @@ function TopProducts({
     if (points.every(({ value }) => value === 0)) return null;
     return (
       <Sparkline
-        points={charted.bucket === "week" ? points : trailingAverage(points)}
+        points={charted.bucket === "day" ? trailingAverage(points) : points}
         color={color}
         className="h-6 w-24 max-[760px]:hidden"
       />

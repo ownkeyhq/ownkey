@@ -1,6 +1,8 @@
+import type { ReportBucket } from "@ownkey/core/report-buckets";
 import { sparkline } from "@reuse-sh/charts";
 import { Chart } from "@reuse-sh/charts/react";
 import { cn } from "../lib/utils.ts";
+import { formatDates } from "./period.ts";
 import type { Point } from "./sparkline-math.ts";
 
 const dayLabel = new Intl.DateTimeFormat("en-GB", {
@@ -19,10 +21,13 @@ export function StatSparkline({
   label,
   points,
   color,
+  bucket = "day",
   format,
 }: {
   label: string;
   points: Point[];
+  /** How much time a point covers. */
+  bucket?: ReportBucket;
   color: string;
   format?: (value: number) => string;
 }) {
@@ -32,7 +37,11 @@ export function StatSparkline({
       className={cn("focus-visible:outline-primary", systemColor)}
       chart={sparkline({
         label,
-        labels: points.map(({ date }) => dayLabel.format(new Date(date))),
+        labels: points.map(({ date }) =>
+          bucket === "day"
+            ? dayLabel.format(new Date(date))
+            : `${bucket === "week" ? "Week" : "Month"} from ${formatDates(date, date)}`,
+        ),
         values: points.map(({ value }) => value),
         height: 32,
         color: lineColor(color),

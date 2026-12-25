@@ -1,10 +1,11 @@
 import { hostedTiers } from "@ownkey/core/billing/tiers";
+import { sparklineBucket } from "@ownkey/core/report-buckets";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewChart, OverviewSummary } from "../../api.ts";
 import { loadingStat, Stats, Truncate } from "../../kit/index.ts";
-import { formatDates, rollingPeriods } from "../../kit/period.ts";
+import { formatDates, formatDay, rollingPeriods } from "../../kit/period.ts";
 import { StatSparkline } from "../../kit/sparkline.tsx";
 import { cn } from "../../lib/utils.ts";
 
@@ -14,16 +15,6 @@ type Trend = { text: string; delta?: number; suffix?: string };
 type Tier = Summary["valid_licenses"]["tier"];
 
 const signedCount = new Intl.NumberFormat("en", { signDisplay: "always" });
-const shortDate = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
-export function formatShortDate(date: string) {
-  return shortDate.format(new Date(date));
-}
-
 /** What a report covers and compares with, in words for a rolling period, else in dates. */
 export function spanWords(report: OverviewChart) {
   const rolling = rollingPeriods.find(({ value }) => value === report.period)?.label;
@@ -110,8 +101,8 @@ type History = { date: string; count: number }[] | undefined;
 
 export function OverviewStats({
   summary,
-  validHistory: validDays,
-  siteHistory: siteDays,
+  validHistory,
+  siteHistory,
   brand,
   hasProvider,
   color,
@@ -123,13 +114,7 @@ export function OverviewStats({
   hasProvider: boolean;
   color: string;
 }) {
-  // The histories load beside the summary, so one of them can still cover the previous period.
-  const ofPeriod = (days: History) =>
-    days?.[0]?.date === summary.from.slice(0, 10) && days.at(-1)?.date === summary.to.slice(0, 10)
-      ? days
-      : undefined;
-  const validHistory = ofPeriod(validDays);
-  const siteHistory = ofPeriod(siteDays);
+  const bucket = sparklineBucket(summary.from, summary.to);
   const [main, ...others] = summary.revenue;
   const othersWithTransactions = others.filter(({ has_transactions }) => has_transactions);
   const revenueChange =
@@ -144,7 +129,7 @@ export function OverviewStats({
   const siteCount = ongoing ? summary.production_sites : siteHistory?.at(-1)?.count;
   const valid = validCount?.toLocaleString("en") ?? "—";
   const scope =
-    [hasProvider ? "All providers" : "", ongoing ? "" : `On ${formatShortDate(summary.to)}`]
+    [hasProvider ? "All providers" : "", ongoing ? "" : `On ${formatDay(summary.to)}`]
       .filter(Boolean)
       .join(" · ") || undefined;
   const atStart = validHistory?.[0]?.count;
@@ -155,7 +140,7 @@ export function OverviewStats({
       ? undefined
       : {
           delta: validDelta,
-          text: `${validDelta === 0 ? "0 " : ""}since ${formatShortDate(summary.from)}`,
+          text: `${validDelta === 0 ? "0 " : ""}since ${formatDay(summary.from)}`,
         };
   const items = [
     {
@@ -175,6 +160,7 @@ export function OverviewStats({
       trend: main && (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="Revenue"
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
           format={(value) => formatMoney(value, main.currency)}
@@ -188,6 +174,7 @@ export function OverviewStats({
       trend: (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="New licenses"
           points={newLicenses.daily.map(({ date, count }) => ({ date, value: count }))}
         />
@@ -216,6 +203,7 @@ export function OverviewStats({
       trend: validHistory && (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="Valid licenses"
           points={validHistory.map(({ date, count }) => ({ date, value: count }))}
         />
@@ -228,6 +216,7 @@ export function OverviewStats({
       trend: siteHistory && (
         <StatSparkline
           color={color}
+          bucket={bucket}
           label="Production sites"
           points={siteHistory.map(({ date, count }) => ({ date, value: count }))}
         />

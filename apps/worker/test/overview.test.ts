@@ -331,10 +331,10 @@ describe("overview.validLicenseHistory", () => {
     expect(daily.map(({ date }) => date)).toEqual(dates.slice(0, 5));
   });
 
-  it("requires a dashboard session and a date range no wider than a leap year", async () => {
+  it("requires a dashboard session and a day a store could have started on", async () => {
     expect((await dashboard(path, { body })).status).toBe(401);
     const cookie = await signIn({ sellerId: seller.sellerId, userId: supportId });
-    expect((await dashboard(path, { cookie, body: { ...body, from: "2025-11-28" } })).status).toBe(
+    expect((await dashboard(path, { cookie, body: { ...body, from: "1999-12-31" } })).status).toBe(
       400,
     );
     const days = await dashboard(path, { cookie, body: { from: "2026-11-01", to: "2026-11-23" } });
@@ -940,6 +940,7 @@ describe("overview.chart", () => {
       buckets: {
         date: string;
         days: number;
+        previous: { from: string; to: string; amount: number } | null;
         new: { amount: number; count: number; missing_count: number };
         renewal: { amount: number; count: number; missing_count: number };
         upgrade: { amount: number; count: number; missing_count: number };
@@ -1126,11 +1127,70 @@ describe("overview.chart", () => {
     expect((await chartOf({ from: "2026-09-01", to: "2026-11-30" })).bucket).toBe("day");
   });
 
+  it("draws the earlier period under the days, weeks and months it compares with", async () => {
+    const week = await chartOf({ period: "7d" });
+    expect(week.buckets.map(({ previous }) => previous)).toEqual(
+      ["18", "19", "20", "21", "22", "23", "24"].map((day) => ({
+        from: `2026-11-${day}`,
+        to: `2026-11-${day}`,
+        amount: day === "20" ? 1000 : 0,
+      })),
+    );
+
+    // October, which November is compared with, has a day more.
+    const month = { from: "2026-12-01", to: "2026-12-01" };
+    const daily = await chartOf(month);
+    expect(daily.buckets.map(({ previous }) => previous?.from)).toEqual(["2026-11-01"]);
+    const november = await chartOf({ from: "2026-11-01", to: "2026-11-30" });
+    expect(november.buckets.at(-1)?.previous).toMatchObject({ from: "2026-10-30" });
+    const weekly = await chartOf({ from: "2026-11-01", to: "2026-11-30", bucket: "week" });
+    expect(weekly.buckets.map(({ date, days, previous }) => [date, days, previous?.to])).toEqual([
+      ["2026-11-01", 1, "2026-10-01"],
+      ["2026-11-02", 7, "2026-10-08"],
+      ["2026-11-09", 7, "2026-10-15"],
+      ["2026-11-16", 7, "2026-10-22"],
+      ["2026-11-23", 7, "2026-10-29"],
+      ["2026-11-30", 1, "2026-10-31"],
+    ]);
+  });
+
+  it("adds up to the same totals in days, weeks and months", async () => {
+    const dates = { from: "2025-12-02", to: "2026-11-30" };
+    for (const bucket of ["day", "week", "month"]) {
+      const chart = await chartOf({ ...dates, bucket });
+      expect(chart).toMatchObject({ bucket, amount: 5050, previous_amount: 7000 });
+      const sum = (pick: (point: (typeof chart.buckets)[number]) => number) =>
+        chart.buckets.reduce((total, point) => total + pick(point), 0);
+      expect(
+        sum((point) => point.new.amount + point.renewal.amount) +
+          sum((point) => point.upgrade.amount + point.refunds.amount),
+      ).toBe(5050);
+      expect(sum((point) => point.previous?.amount ?? 0)).toBe(7000);
+      expect(sum((point) => point.days)).toBe(364);
+    }
+    // One point is no chart, so a week does not draw as a month.
+    expect((await chartOf({ from: "2026-11-02", to: "2026-11-08", bucket: "month" })).bucket).toBe(
+      "day",
+    );
+  });
+
+  it("starts all time at the first payment, of the brand when one is chosen", async () => {
+    const all = await chartOf({ period: "all" });
+    expect(all).toMatchObject({
+      from: "2025-12-01T00:00:00.000Z",
+      to: now,
+      amount: 11_250,
+      previous_amount: 0,
+    });
+    const brand = await chartOf({ period: "all", brand: "brd_chart_b" });
+    expect(brand).toMatchObject({ from: "2026-11-29T00:00:00.000Z", amount: 100 });
+  });
+
   it.each([
     { from: "2026-11-01" },
     { to: "2026-11-01" },
     { from: "2026-11-02", to: "2026-11-01" },
-    { from: "2025-11-01", to: "2026-11-02" },
+    { from: "1999-12-31", to: "2026-11-02" },
   ])("refuses the dates %o", async (dates) => {
     for (const op of [
       "overview.chart",

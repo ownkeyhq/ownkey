@@ -7,12 +7,13 @@ import { licenseHistory } from "../licenses/history";
 import type { OpContext } from "./context";
 import { moneyOrder, newLicenseCount, paidDay } from "./overview";
 import { defineOp, Refusal } from "./registry";
+import { sampleCounts, sparklineBucket, splitDays } from "./report-buckets";
 import {
+  dashboardPeriod,
+  dashboardWindow,
   reportDates,
-  reportPeriod,
-  reportWindow,
-  withinYear,
-  withinYearMessage,
+  wholeRange,
+  wholeRangeMessage,
 } from "./report-period";
 import { reportBasis, revenueScope } from "./seller-revenue";
 import {
@@ -266,13 +267,13 @@ export const productOps = [
 
 const statsInput = z
   .object({
-    period: reportPeriod.default("30d"),
+    period: dashboardPeriod,
     ...reportDates,
     brand: id("brand").optional(),
     basis: reportBasis.default("net"),
     currency: currencyCode.optional(),
   })
-  .refine(withinYear, withinYearMessage);
+  .refine(wholeRange, wholeRangeMessage);
 const statsOutput = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -300,7 +301,7 @@ async function productStats(
     auth: { sellerId },
   } = ctx;
   const now = nowIso(ctx);
-  const { from, to, previousFrom, previousTo } = reportWindow(ctx, chosen);
+  const { from, to, previousFrom, previousTo } = await dashboardWindow(ctx, brand, chosen);
   const {
     adjustments,
     paymentTotals,
@@ -460,6 +461,7 @@ async function productStats(
     product.revenue[position] = (product.revenue[position] ?? 0) + row.amount;
   }
 
+  const points = splitDays(from, to, sparklineBucket(from, to));
   return {
     from: history.days[0] ?? from.slice(0, 10),
     to: to.slice(0, 10),
@@ -467,6 +469,9 @@ async function productStats(
     currencies,
     products: [...rows].map(([productId, { revenue, missing, known, newLicenses }]) => {
       const valid = history.byProduct.get(productId)?.valid ?? history.days.map(() => 0);
+      const counts = sampleCounts(
+        history.days.map((date, position) => ({ date, count: valid[position] ?? 0 })),
+      );
       return {
         id: productId,
         revenue: revenue.reduce((sum, amount) => sum + amount, 0),
@@ -474,11 +479,14 @@ async function productStats(
         known_count: known,
         new_licenses: newLicenses,
         valid_licenses: valid.at(-1) ?? 0,
-        daily: history.days.map((date, position) => ({
-          date,
-          revenue: revenue[position] ?? 0,
-          valid: valid[position] ?? 0,
-        })),
+        daily: points.map(({ date, days }, position) => {
+          const start = index.get(date) ?? 0;
+          return {
+            date,
+            revenue: revenue.slice(start, start + days).reduce((sum, amount) => sum + amount, 0),
+            valid: counts[position]?.count ?? 0,
+          };
+        }),
       };
     }),
   };

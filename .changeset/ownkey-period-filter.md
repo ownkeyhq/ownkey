@@ -2,4 +2,4 @@
 "ownkey": minor
 ---
 
-Overview, Products and Payments share one Period filter with This month, Last month and custom dates, where a click or two picks whole months. Products follows the chosen period, and a past period shows licenses and sites as of its last day.
+Overview, Products and Payments share one period picker with a calendar and presets from Last 7 days to Last year and All time. Overview draws revenue over the period before it, by day, week or month. A past period shows licenses and sites as of its last day.

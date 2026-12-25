@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import type { OverviewChart } from "../src/dashboard/api.ts";
-import { revenueBars, seriesOf } from "../src/dashboard/screens/overview/bars.ts";
+import { revenueBars, revenueLine, seriesOf } from "../src/dashboard/screens/overview/bars.ts";
 
+/** Intl puts thin spaces around the dash of a range. */
+const plain = (text: string | undefined) => text?.replaceAll("\u2009", " ");
 const none = { amount: 0, count: 0, missing_count: 0 };
 const paid = (amount: number, count: number) => ({ amount, count, missing_count: 0 });
 const bucket = (date: string, values: Partial<OverviewChart["buckets"][number]>) => ({
@@ -13,6 +15,7 @@ const bucket = (date: string, values: Partial<OverviewChart["buckets"][number]>)
   refunds: none,
   products: [none, none],
   other: none,
+  previous: null,
   ...values,
 });
 const product = { logo_url: null, missing_count: 0, new_licenses: 0 };
@@ -74,4 +77,44 @@ test("keeps two products of one name apart in the bars and by name in the readin
 test("calls the last day today only while the period includes it", () => {
   const past = revenueBars({ ...chart, period: null, ongoing: false }, seriesOf(chart, "kind"));
   expect(past.read(2).title).toBe("Tue 3 Nov");
+});
+
+test("draws revenue after refunds over the period before, and names both in the reading", () => {
+  const compared = {
+    ...chart,
+    previous_amount: 5000,
+    buckets: chart.buckets.map((point, index) => ({
+      ...point,
+      // The last day has no earlier one, as 31 December has none in November.
+      previous:
+        index === 2 ? null : { from: "2026-10-29", to: "2026-10-30", amount: index ? 5000 : 0 },
+    })),
+  };
+  const line = revenueLine(compared, "blue");
+  expect(line.legend?.map(({ name }) => plain(name))).toEqual([
+    "1 – 3 Nov 2026",
+    "29 – 31 Oct 2026",
+  ]);
+  const reading = line.read(0);
+  expect(reading.title).toBe("Sun 1 Nov");
+  expect(reading.rows.map(({ name, value }) => [plain(name), value])).toEqual([
+    ["Revenue", "$81.00"],
+    ["29 – 30 Oct 2026", "$0.00"],
+  ]);
+  expect(line.read(2).rows).toHaveLength(1);
+  expect(revenueLine(chart, "blue").legend).toHaveLength(1);
+});
+
+test("calls a month by its name only when the period covers all of it", () => {
+  const points = [
+    { ...bucket("2026-09-15", {}), days: 16 },
+    { ...bucket("2026-10-01", {}), days: 31 },
+    { ...bucket("2026-11-01", {}), days: 3 },
+  ];
+  const { read } = revenueLine({ ...chart, bucket: "month", buckets: points }, "blue");
+  expect([0, 1, 2].map((index) => plain(read(index).title))).toEqual([
+    "15 – 30 Sept 2026",
+    "Oct 2026",
+    "1 – 3 Nov 2026 · so far",
+  ]);
 });

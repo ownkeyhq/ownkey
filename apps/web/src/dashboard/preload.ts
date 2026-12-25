@@ -4,7 +4,8 @@ import { customerList } from "./screens/customers/list-query.ts";
 import { licenseFilters, licenseHistoryInput, licenseList } from "./screens/licenses/list-query.ts";
 import { loadedLicense } from "./screens/licenses/loaded.ts";
 import { notificationList } from "./screens/notifications/list-query.ts";
-import { historyInput, reportInput } from "./screens/overview/reports.ts";
+import { chartInput, historyInput, reportInput } from "./screens/overview/reports.ts";
+import type { overviewSearch } from "./screens/overview/search.ts";
 import { paymentList } from "./screens/payments/list-query.ts";
 import { loadedPayment } from "./screens/payments/loaded.ts";
 import { productStatsInput } from "./screens/products/search.ts";
@@ -74,11 +75,11 @@ const inBrand = (brand: string | undefined) => (brand ? { brand } : {});
 
 /** What each screen asks for first, started before the screen itself renders. */
 export const preloadScreen = {
-  overview: forBrand<Parameters<typeof reportInput>[1]>((brand, search) => {
+  overview: forBrand<ReturnType<typeof overviewSearch>>((brand, search) => {
     const report = reportInput(brand, search);
     preloadCatalog();
     void prefetchOp("overview.summaryForDashboard", report);
-    void prefetchOp("overview.chart", report);
+    void prefetchOp("overview.chart", chartInput(report, search.points));
     void prefetchOp("overview.attention", inBrand(brand));
     void prefetchOp("overview.validLicenseHistory", historyInput(brand, report));
     void prefetchOp("overview.productionSiteHistory", historyInput(brand, report));

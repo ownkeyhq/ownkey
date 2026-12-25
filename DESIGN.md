@@ -128,9 +128,12 @@ uses the kit and adds no parallel component.
   several ("Product · 2"). Its menu holds checkbox items with their logo or provider mark,
   toggles without closing, and ends with a Clear item once something is selected. Below 760px
   search takes its own row and the buttons wrap under it.
-- Every screen with a period uses `PeriodFilter`: rolling periods, This month, Last month and
-  Custom dates, whose panel picks whole months above exact From and To dates. The button names the
-  chosen dates; no date field sits in the toolbar. Column headings do not repeat the period.
+- Every screen with a period uses `PeriodFilter`, after the picker in Rounds. Its button names the
+  days ("26 Nov – 25 Dec 2026", or "All time") without a label. Its panel holds the presets beside
+  two months of calendar, and one month under the presets below 760px. The first click on a day
+  starts a range, the pointed day shows where it would end, and the second click applies it. Arrows
+  move by days and weeks, Page Up and Page Down by months. There is no Apply button and no date
+  field. Column headings do not repeat the period.
 - A period in the past ends on its last day: current values, such as Valid licenses, show that
   day's value and say so ("On 30 Nov", or a column "Valid on 30 Nov"), and nothing reads "today" or "so far".
 - License and payment rows show the product's 14px logo before the product line.
@@ -153,10 +156,13 @@ uses the kit and adds no parallel component.
   tooltip, and a pill that names the point on the axis. `dashboard/styles.css` maps its colors to
   the dashboard theme. Do not restyle a chart here; change the library. The one exception is the
   wider tooltip of the overview chart, which keeps long product names apart.
-- Sparklines show daily values in UTC, with a dot on the last day. The overview chart stacks
-  revenue per day (per week beyond three months), refunds below zero. Its series use the `--series-*`
-  tokens, its tooltip adds the number of payments to each amount, and a share table under it dims
-  the other series on hover. Draw the
+- Sparklines show daily values in UTC, with a dot on the last day. The overview chart opens on
+  Total: revenue after refunds as a line, over a dashed grey line of the period it compares with.
+  Kind and Product stack the same revenue in bars, refunds below zero. Their series use the
+  `--series-*` tokens, the tooltip adds the number of payments to each amount, and the share table
+  under the chart dims the other series on hover. A menu picks Daily, Weekly or Monthly points; until
+  then points are daily to three months, weekly to 80 weeks and monthly beyond. A choice that would
+  draw fewer than 2 or more than 400 points is off. Draw the
   selected period's data in summary sparklines. Show a count when history is unavailable. A
   group of stat sparklines shares one selected day: hovering, dragging across, or arrowing over
   one sparkline marks that day on all of them, and one tooltip lists its date and every value.

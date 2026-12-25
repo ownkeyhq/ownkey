@@ -14,7 +14,7 @@ import {
   WriteButton,
 } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
-import { dayOf } from "../../kit/period.ts";
+import { dayOf, formatDay } from "../../kit/period.ts";
 import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { Sparkline } from "../../kit/sparkline.tsx";
@@ -27,7 +27,6 @@ import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { useChartColor } from "../overview/chart-color.ts";
-import { formatShortDate } from "../overview/stats.tsx";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
@@ -274,7 +273,7 @@ export function Products() {
                 },
                 {
                   key: "valid",
-                  label: pastDay ? `Valid on ${formatShortDate(pastDay)}` : "Valid licenses",
+                  label: pastDay ? `Valid on ${formatDay(pastDay)}` : "Valid licenses",
                   className:
                     "w-[120px] text-right tabular-nums max-[1100px]:w-auto max-[480px]:hidden",
                 },
