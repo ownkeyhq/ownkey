@@ -30,7 +30,9 @@ function soldAsEquivalent(plan: Plan, own: readonly Plan[], connection: Connecti
     value.name.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   return (
     plan.provider_prices.some(
-      (price) => price.connection_id !== connection.id && price.kind === "new",
+      (price) =>
+        price.connection_id !== connection.id &&
+        (price.external_product_id ?? price.external_price_id) !== null,
     ) &&
     own.some(
       (other) =>
