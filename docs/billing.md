@@ -41,6 +41,10 @@ brand filter and, in the dashboard, under the provider filter. The public overvi
 provider filter to the adjustment's own connection. The Overview chart and Top products use the
 selected currency, and Products can show each available currency.
 
+A dashboard report covers a rolling period or chosen UTC days, at most 366. A range that starts on
+the 1st compares with the same days of the months before it, so November compares with October and
+1 to 25 December with 1 to 25 November. Any other range compares with as many days right before it.
+
 Payment rows and payment details show verified net proceeds when available. If net proceeds are
 unavailable, they show the recorded sale amount. Rows identify the basis in a tooltip. Payment
 details label the headline as Net proceeds or Sale amount and keep the tax, fee and net

@@ -331,10 +331,10 @@ describe("overview.validLicenseHistory", () => {
     expect(daily.map(({ date }) => date)).toEqual(dates.slice(0, 5));
   });
 
-  it("requires a dashboard session and a date range no wider than an overview period", async () => {
+  it("requires a dashboard session and a date range no wider than a leap year", async () => {
     expect((await dashboard(path, { body })).status).toBe(401);
     const cookie = await signIn({ sellerId: seller.sellerId, userId: supportId });
-    expect((await dashboard(path, { cookie, body: { ...body, from: "2025-11-29" } })).status).toBe(
+    expect((await dashboard(path, { cookie, body: { ...body, from: "2025-11-28" } })).status).toBe(
       400,
     );
     const days = await dashboard(path, { cookie, body: { from: "2026-11-01", to: "2026-11-23" } });
@@ -1101,6 +1101,43 @@ describe("overview.chart", () => {
       days: 2,
       refunds: pair(-1000, 2),
     });
+  });
+
+  it("covers chosen days to their last millisecond and compares them with the days before", async () => {
+    const day = await chartOf({ from: "2026-11-26", to: "2026-11-26" });
+    expect(day).toMatchObject({
+      period: null,
+      ongoing: false,
+      from: "2026-11-26T00:00:00.000Z",
+      to: "2026-11-26T23:59:59.999Z",
+      previous_from: "2026-11-25T00:00:00.000Z",
+      previous_to: "2026-11-25T23:59:59.999Z",
+      amount: 800,
+      previous_amount: 1800,
+      buckets: [{ date: "2026-11-26", renewal: pair(500, 1), upgrade: pair(300, 1) }],
+    });
+    expect(day.buckets).toHaveLength(1);
+  });
+
+  it("ends a range that includes today now, and draws more than three months as weeks", async () => {
+    const all = await chartOf({ period: "12m" });
+    const range = await chartOf({ from: "2026-08-01", to: "2026-12-31" });
+    expect(range).toMatchObject({ ongoing: true, to: now, bucket: "week", amount: all.amount });
+    expect((await chartOf({ from: "2026-09-01", to: "2026-11-30" })).bucket).toBe("day");
+  });
+
+  it.each([
+    { from: "2026-11-01" },
+    { to: "2026-11-01" },
+    { from: "2026-11-02", to: "2026-11-01" },
+    { from: "2025-11-01", to: "2026-11-02" },
+  ])("refuses the dates %o", async (dates) => {
+    for (const op of [
+      "overview.chart",
+      "overview.summaryForDashboard",
+      "products.statsForDashboard",
+    ])
+      expect((await dashboard(`/app/ops/${op}`, { cookie, body: dates })).status, op).toBe(400);
   });
 
   it("ranks the same products as Top products when refunds and other currencies decide", async () => {

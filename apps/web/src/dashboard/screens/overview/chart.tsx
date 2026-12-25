@@ -6,7 +6,7 @@ import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { type Breakdown, revenueBars, seriesOf, showMoney } from "./bars.ts";
-import { periodWords } from "./stats.tsx";
+import { spanWords } from "./stats.tsx";
 
 const breakdowns = [
   { value: "kind", label: "Kind" },
@@ -38,7 +38,7 @@ export function OverviewChart({
     chart.currency && !chart.currencies.includes(chart.currency)
       ? [chart.currency, ...chart.currencies]
       : chart.currencies;
-  const period = periodWords(chart.period);
+  const { span, prior } = spanWords(chart);
   const series = useMemo(() => seriesOf(chart, breakdown), [chart, breakdown]);
   const positive = series.reduce(
     (sum, entry) => (entry.key === "refund" ? sum : sum + Math.max(0, entry.amount)),
@@ -62,7 +62,7 @@ export function OverviewChart({
       <div className="rounded-frame border border-border p-5 max-[760px]:p-4">
         <figure className="m-0">
           <figcaption id={captionId} className="sr-only">
-            {metric} in {currency} by {breakdown}, last {period}: {total} in total.{" "}
+            {metric} in {currency} by {breakdown}, {span}: {total} in total.{" "}
             {legend.map((entry) => `${entry.name} ${show(entry.amount)}`).join(", ")}.
             {empty ? "" : " Use the left and right arrow keys to read each day's values."}
           </figcaption>
@@ -75,7 +75,7 @@ export function OverviewChart({
                 {total}
               </p>
               <p className="mt-1 text-[13px] text-muted">
-                Last {period}
+                {span}
                 {delta ? (
                   <>
                     {" · "}
@@ -95,7 +95,7 @@ export function OverviewChart({
                       )}
                       {Math.abs(delta)}%
                     </span>{" "}
-                    vs prior {period}
+                    vs {prior}
                   </>
                 ) : null}
               </p>

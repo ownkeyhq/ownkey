@@ -5,8 +5,15 @@ import { connections, licenses, payments, products } from "../db/schema";
 import { newId } from "../ids";
 import { licenseHistory } from "../licenses/history";
 import type { OpContext } from "./context";
-import { moneyOrder, newLicenseCount, paidDay, shiftDays } from "./overview";
+import { moneyOrder, newLicenseCount, paidDay } from "./overview";
 import { defineOp, Refusal } from "./registry";
+import {
+  reportDates,
+  reportPeriod,
+  reportWindow,
+  withinYear,
+  withinYearMessage,
+} from "./report-period";
 import { reportBasis, revenueScope } from "./seller-revenue";
 import {
   currency as currencyCode,
@@ -257,11 +264,15 @@ export const productOps = [
   }),
 ];
 
-const statsInput = z.object({
-  brand: id("brand").optional(),
-  basis: reportBasis.default("net"),
-  currency: currencyCode.optional(),
-});
+const statsInput = z
+  .object({
+    period: reportPeriod.default("30d"),
+    ...reportDates,
+    brand: id("brand").optional(),
+    basis: reportBasis.default("net"),
+    currency: currencyCode.optional(),
+  })
+  .refine(withinYear, withinYearMessage);
 const statsOutput = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -282,16 +293,14 @@ const statsOutput = z.object({
 
 async function productStats(
   ctx: OpContext,
-  { brand, basis, currency: wanted }: z.output<typeof statsInput>,
+  { brand, basis, currency: wanted, ...chosen }: z.output<typeof statsInput>,
 ): Promise<z.output<typeof statsOutput>> {
   const {
     db,
     auth: { sellerId },
   } = ctx;
   const now = nowIso(ctx);
-  const from = shiftDays(`${now.slice(0, 10)}T00:00:00.000Z`, -29);
-  const previousFrom = shiftDays(from, -30);
-  const previousTo = shiftDays(now, -30);
+  const { from, to, previousFrom, previousTo } = reportWindow(ctx, chosen);
   const {
     adjustments,
     paymentTotals,
@@ -346,8 +355,8 @@ async function productStats(
           ),
         )
         .orderBy(asc(products.id)),
-      currencyPayments(from, now),
-      currencyRefunds(from, now),
+      currencyPayments(from, to),
+      currencyRefunds(from, to),
       currencyPayments(previousFrom, previousTo),
       currencyRefunds(previousFrom, previousTo),
       db
@@ -362,7 +371,7 @@ async function productStats(
         .innerJoin(connections, paymentConnection)
         .innerJoin(licenses, licenseOfPayment)
         .innerJoin(products, productOfLicense)
-        .where(paymentWindow(from, now))
+        .where(paymentWindow(from, to))
         .groupBy(products.id, paidDay, payments.currency),
       db
         .with(adjustments)
@@ -380,7 +389,7 @@ async function productStats(
         )
         .innerJoin(licenses, licenseOfPayment)
         .innerJoin(products, productOfLicense)
-        .where(refundWindow(from, now))
+        .where(refundWindow(from, to))
         .groupBy(products.id, refundedDay, adjustments.currency),
     ]);
 
@@ -427,7 +436,7 @@ async function productStats(
 
   const history = await licenseHistory(
     db,
-    { sellerId, brand, from: from.slice(0, 10), to: now.slice(0, 10), now },
+    { sellerId, brand, from: from.slice(0, 10), to: to.slice(0, 10), now },
     { series: ["valid"] },
   );
   const index = new Map(history.days.map((date, position) => [date, position]));
@@ -453,7 +462,7 @@ async function productStats(
 
   return {
     from: history.days[0] ?? from.slice(0, 10),
-    to: now.slice(0, 10),
+    to: to.slice(0, 10),
     currency,
     currencies,
     products: [...rows].map(([productId, { revenue, missing, known, newLicenses }]) => {
@@ -478,8 +487,7 @@ async function productStats(
 export const dashboardProductOps = [
   defineOp({
     name: "products.statsForDashboard",
-    summary:
-      "Sum each product's revenue, new licenses and valid licenses over the last 30 days, per day.",
+    summary: "Sum each product's revenue, new licenses and valid licenses over a period, per day.",
     scope: "read",
     input: statsInput,
     output: statsOutput,

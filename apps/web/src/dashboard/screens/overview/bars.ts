@@ -2,7 +2,7 @@ import { barChart } from "@reuse-sh/charts";
 import { formatMoney, fractionDigits } from "../../../shared/format.ts";
 import type { OverviewChart } from "../../api.ts";
 import { count } from "../../kit/index.ts";
-import { formatShortDate, periodWords } from "./stats.tsx";
+import { formatShortDate } from "./stats.tsx";
 
 export type Breakdown = "kind" | "product";
 type Bucket = OverviewChart["buckets"][number];
@@ -76,17 +76,17 @@ export function revenueBars(chart: OverviewChart, series: Series[]) {
   const currency = chart.currency ?? "USD";
   const unit = 10 ** fractionDigits(currency);
   const weekly = chart.bucket === "week";
-  const last = chart.buckets.length - 1;
+  const current = chart.ongoing ? chart.buckets.length - 1 : undefined;
   const labels = chart.buckets.map(({ date }, index) => {
     const start = tipDate.format(new Date(date));
     const label = weekly ? `Week of ${start.replace(/^\w+ /, "")}` : start;
-    return index === last ? `${label} · ${weekly ? "so far" : "today so far"}` : label;
+    return index === current ? `${label} · ${weekly ? "so far" : "today so far"}` : label;
   });
   const bars = barChart({
     label: `Revenue in ${currency}`,
     labels,
     ticks: chart.buckets.map(({ date }, index) =>
-      index === last ? (weekly ? "This week" : "Today") : formatShortDate(date),
+      index === current ? (weekly ? "This week" : "Today") : formatShortDate(date),
     ),
     // The key stands for the name, because two products can share one.
     series: series.every((entry) => entry.count === 0)
@@ -97,8 +97,8 @@ export function revenueBars(chart: OverviewChart, series: Series[]) {
           values: chart.buckets.map((bucket) => (pick(bucket)?.amount ?? 0) / unit),
         })),
     // A lone series would fade every bar but the last, and refunds are never background.
-    highlight: series.length === 1 ? "none" : "last",
-    empty: `No payments or refunds in the last ${periodWords(chart.period)}.`,
+    highlight: series.length === 1 || !chart.ongoing ? "none" : "last",
+    empty: "No payments or refunds in this period.",
   });
   return {
     ...bars,

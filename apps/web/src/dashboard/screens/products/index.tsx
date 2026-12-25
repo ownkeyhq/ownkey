@@ -3,7 +3,16 @@ import { useState } from "react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
-import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
+import {
+  count,
+  Empty,
+  Page,
+  PeriodFilter,
+  Select,
+  Table,
+  Truncate,
+  WriteButton,
+} from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
@@ -20,7 +29,7 @@ import { useChartColor } from "../overview/chart-color.ts";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
-import { productSorts } from "./search.ts";
+import { productSorts, productStatsInput } from "./search.ts";
 
 type ProductStats = DashboardOutput<"products.statsForDashboard">;
 
@@ -28,7 +37,7 @@ const signedCount = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
 
 export function Products() {
   const { id } = useParams({ strict: false });
-  const { tab, sort, currency } = useSearch({ from: "/products" });
+  const { tab, sort, currency, period, from, to } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
   const choice = useSearchChoice();
@@ -44,7 +53,7 @@ export function Products() {
   const readiness = useCheckoutReadiness(hasProducts);
   const stats = useOp(
     "products.statsForDashboard",
-    { basis: "revenue", ...(brand && { brand }), ...(currency && { currency }) },
+    productStatsInput(brand, { period, from, to, currency }),
     {
       enabled: filterReady && hasProducts,
       placeholderData: (previous, previousQuery) =>
@@ -177,6 +186,7 @@ export function Products() {
             />
           }
         >
+          <PeriodFilter report period={period} from={from} to={to} />
           {stats.data?.currency && stats.data.currencies.length > 1 ? (
             <Select
               label="Currency"
@@ -244,14 +254,14 @@ export function Products() {
                 },
                 {
                   key: "trend",
-                  label: <span className="sr-only">Revenue trend, 30 days</span>,
+                  label: <span className="sr-only">Revenue trend</span>,
                   className:
                     "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3 max-[480px]:w-12 max-[480px]:px-1",
                 },
                 {
                   key: "revenue",
-                  label: <span className="whitespace-normal">{`Revenue, 30\u00a0days`}</span>,
-                  className: "w-[120px] whitespace-normal text-right tabular-nums max-[480px]:pr-0",
+                  label: "Revenue",
+                  className: "w-[120px] text-right tabular-nums max-[480px]:pr-0",
                 },
                 {
                   key: "new",
@@ -332,7 +342,7 @@ function productStatCells(
           change > 0 ? "text-ok" : change < 0 ? "text-danger" : "text-muted",
         )}
       >
-        <span className="sr-only">Change, 30 days: </span>
+        <span className="sr-only">Change in this period: </span>
         {signedCount.format(change).replace("-", "−")}
       </span>
     </span>,

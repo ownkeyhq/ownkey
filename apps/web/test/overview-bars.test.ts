@@ -18,8 +18,11 @@ const bucket = (date: string, values: Partial<OverviewChart["buckets"][number]>)
 const product = { logo_url: null, missing_count: 0, new_licenses: 0 };
 const chart: OverviewChart = {
   period: "7d",
+  ongoing: true,
   from: "2026-11-01T00:00:00.000Z",
   to: "2026-11-03T12:00:00.000Z",
+  previous_from: "2026-10-29T00:00:00.000Z",
+  previous_to: "2026-10-31T12:00:00.000Z",
   bucket: "day",
   currencies: ["USD"],
   currency: "USD",
@@ -66,4 +69,9 @@ test("keeps two products of one name apart in the bars and by name in the readin
   const bars = revenueBars(chart, series);
   expect(new Set(bars.legend?.map(({ name }) => name)).size).toBe(series.length);
   expect(bars.read(0).rows.map(({ name }) => name)).toEqual(["Pro", "Pro", "Refunds", "Total"]);
+});
+
+test("calls the last day today only while the period includes it", () => {
+  const past = revenueBars({ ...chart, period: null, ongoing: false }, seriesOf(chart, "kind"));
+  expect(past.read(2).title).toBe("Tue 3 Nov");
 });

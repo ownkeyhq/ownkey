@@ -293,6 +293,24 @@ describe("products.statsForDashboard", () => {
     expect(top_products).toHaveLength(3);
   });
 
+  it("counts chosen days alone, with the licenses that were valid on the last one", async () => {
+    const result = await stats({ from: "2026-11-01", to: "2026-11-15" });
+    expect({ from: result.from, to: result.to }).toEqual({ from: "2026-11-01", to: "2026-11-15" });
+    const byId = new Map(result.products.map((product) => [product.id, product]));
+    expect(byId.get("prd_stats_alpha")).toMatchObject({
+      revenue: 900,
+      new_licenses: 1,
+      valid_licenses: 2,
+    });
+    expect(byId.get("prd_stats_alpha")?.daily).toHaveLength(15);
+    // Its sales came on 25 and 28 November.
+    expect(byId.get("prd_stats_beta")).toMatchObject({
+      revenue: 0,
+      new_licenses: 0,
+      valid_licenses: 0,
+    });
+  });
+
   it("scopes products and revenue to a brand", async () => {
     const result = await stats({ brand: "brd_stats_other" });
     expect(result.products.map(({ id, revenue }) => ({ id, revenue }))).toEqual([

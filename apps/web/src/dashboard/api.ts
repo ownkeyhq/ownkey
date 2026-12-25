@@ -80,6 +80,8 @@ type ReportBasis = "sales" | "net" | "revenue";
 type PaymentFilters = NonNullable<operations["payments.list"]["parameters"]["query"]>;
 type OverviewQuery = NonNullable<operations["overview.summary"]["parameters"]["query"]>;
 type ReportInput = Omit<OverviewQuery, "provider"> & {
+  from?: string;
+  to?: string;
   basis?: ReportBasis;
   currency?: string;
   provider?: PaymentFilters["provider"];
@@ -248,28 +250,39 @@ export type DashboardOutput<N extends DashboardOpName> = N extends keyof Dashboa
 type PaymentProduct = { id: string; name: string; logo_url: string | null };
 
 type PublicOverviewSummary = Output<"overview.summary">;
-export type OverviewSummary = Omit<PublicOverviewSummary, "revenue" | "top_products"> & {
-  revenue: (Omit<PublicOverviewSummary["revenue"][number], "daily"> & {
-    missing_count: number;
-    known_count: number;
-    previous_missing_count: number;
-    has_transactions: boolean;
-    daily: (PublicOverviewSummary["revenue"][number]["daily"][number] & {
+type ReportSpan = {
+  /** Null for chosen dates. */
+  period: PublicOverviewSummary["period"] | null;
+  /** Whether the report includes today. */
+  ongoing: boolean;
+  from: string;
+  to: string;
+  previous_from: string;
+  previous_to: string;
+};
+export type OverviewSummary = Omit<
+  PublicOverviewSummary,
+  keyof ReportSpan | "revenue" | "top_products"
+> &
+  ReportSpan & {
+    revenue: (Omit<PublicOverviewSummary["revenue"][number], "daily"> & {
+      missing_count: number;
+      known_count: number;
+      previous_missing_count: number;
+      has_transactions: boolean;
+      daily: (PublicOverviewSummary["revenue"][number]["daily"][number] & {
+        missing_count: number;
+        known_count: number;
+      })[];
+    })[];
+    top_products: (PublicOverviewSummary["top_products"][number] & {
       missing_count: number;
       known_count: number;
     })[];
-  })[];
-  top_products: (PublicOverviewSummary["top_products"][number] & {
-    missing_count: number;
-    known_count: number;
-  })[];
-};
+  };
 
 type AmountCount = { amount: number; count: number; missing_count: number };
-export type OverviewChart = {
-  period: Output<"overview.summary">["period"];
-  from: string;
-  to: string;
+export type OverviewChart = ReportSpan & {
   bucket: "day" | "week";
   currencies: string[];
   currency: string | null;

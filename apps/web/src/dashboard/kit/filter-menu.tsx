@@ -38,18 +38,24 @@ type Selection =
 export function FilterMenu({
   label,
   options,
+  text,
   showLabel = true,
   portal,
   id,
   disabled,
+  onClosed,
   ...selection
 }: Selection & {
   label: string;
   options: readonly FilterOption[];
+  /** What the closed button reads in place of the chosen option's label. */
+  text?: string | undefined;
   showLabel?: boolean;
   portal?: HTMLElement | null | undefined;
   id?: string | undefined;
   disabled?: boolean | undefined;
+  /** Runs once the menu has closed and settled the focus. */
+  onClosed?: (() => void) | undefined;
 }) {
   const { value, values } = selection;
   const trigger = useRef<HTMLButtonElement>(null);
@@ -64,6 +70,7 @@ export function FilterMenu({
   const chosen = values ?? (value === undefined ? [] : [value]);
   const selected =
     chosen.length === 1 ? options.find((option) => option.value === chosen[0]) : undefined;
+  const chosenText = text ?? selected?.label;
   const iconSlots = options.some((option) => option.icon);
 
   useLayoutEffect(() => {
@@ -110,6 +117,8 @@ export function FilterMenu({
         className={cn(
           "inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-(--radius-pill) border border-border px-3 enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40",
           showLabel ? "min-[760px]:max-w-[240px]" : "max-w-[min(240px,calc(100%-36px))] shrink-0",
+          // Dates of two years stay whole.
+          text && "min-[760px]:max-w-[280px]",
         )}
         aria-label={
           values
@@ -122,7 +131,7 @@ export function FilterMenu({
                   : "All"
               }`
             : selected
-              ? `${label}: ${selected.accessibleLabel ?? selected.label}`
+              ? `${label}: ${text ?? selected.accessibleLabel ?? selected.label}`
               : label
         }
         onPointerDown={(event) => {
@@ -144,10 +153,8 @@ export function FilterMenu({
       >
         {showLabel ? <span className="shrink-0 text-muted">{label}</span> : null}
         {selected?.icon}
-        <Tooltip content={open ? undefined : selected?.label} overflowOnly>
-          <span className="truncate">
-            {values ? selectionText(options, values) : selected?.label}
-          </span>
+        <Tooltip content={open ? undefined : chosenText} overflowOnly>
+          <span className="truncate">{values ? selectionText(options, values) : chosenText}</span>
         </Tooltip>
         <ChevronDown size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
       </DropdownMenu.Trigger>
@@ -200,6 +207,7 @@ export function FilterMenu({
               trigger.current?.focus({ preventScroll: true });
             }
             restoreFocus.current = false;
+            onClosed?.();
           }}
           onKeyDownCapture={(event) => {
             if (event.key !== "Tab") return;

@@ -1,8 +1,8 @@
+import { type PeriodSearch, periodSearch } from "../../kit/period.ts";
 import { paymentProviders } from "../payments/filters.ts";
 
-type OverviewSearch = {
+type OverviewSearch = PeriodSearch & {
   provider?: (typeof paymentProviders)[number] | undefined;
-  period?: "7d" | "90d" | "12m" | undefined;
   by?: "product" | undefined;
   currency?: string | undefined;
 };
@@ -17,8 +17,7 @@ export function currencySearch(value: unknown) {
 
 export function overviewSearch(search: Record<string, unknown>): OverviewSearch {
   const provider = oneOf(search.provider, paymentProviders);
-  const period = oneOf(search.period, ["7d", "90d", "12m"]);
   const by = oneOf(search.by, ["product"]);
   const currency = currencySearch(search.currency);
-  return { provider, period, by, currency };
+  return { ...periodSearch(search, true), provider, by, currency };
 }

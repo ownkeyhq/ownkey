@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
-import { useCallback, useId } from "react";
+import { useCallback } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import type { DashboardOutput } from "../../api.ts";
 import { BrandLogoTile, productFilterOptions, rowLogo } from "../../kit/brand-logo.tsx";
@@ -9,6 +9,7 @@ import {
   Empty,
   ListPages,
   Page,
+  PeriodFilter,
   providerFilterOption,
   SearchField,
   Select,
@@ -25,18 +26,13 @@ import { preloadPayment } from "../../preload.ts";
 import { useList, useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { paymentPeriods, paymentProviders, paymentTypes, shiftDays } from "./filters.ts";
+import { paymentProviders, paymentTypes } from "./filters.ts";
 import { paymentFilters, paymentList, paymentPageSize } from "./list-query.ts";
 import { PaymentDrawer } from "./payment-drawer.tsx";
 import { PaymentProductNames, paymentKind } from "./payment-summary.tsx";
 import { PaymentAmount } from "./refund-list.tsx";
 
 type Payment = DashboardOutput<"payments.listDashboard">["payments"][number];
-const periods = [
-  { value: "all", label: "All time" },
-  ...paymentPeriods,
-  { value: "custom", label: "Custom dates" },
-];
 const typeLabels = { ...paymentKind, refunded: "Refunded" };
 const typeOptions = paymentTypes.map((value) => ({ value, label: typeLabels[value] }));
 
@@ -79,9 +75,6 @@ export function Payments() {
     (value) => connected.has(value) || chosenProviders.includes(value),
   );
   const catalog = products.data?.products ?? [];
-  const custom = from !== undefined || to !== undefined;
-  const dateError = from && to && to < from ? "The end date must be on or after the start." : null;
-  const dateErrorId = useId();
   const list = useList(
     paymentList(brand, {
       q: query,
@@ -94,27 +87,17 @@ export function Payments() {
       sort,
       currency,
     }),
-    { enabled: filterReady && !dateError },
+    { enabled: filterReady },
   );
   const rows = list.data?.pages.flatMap(({ payments }) => payments.slice(0, paymentPageSize));
   usePublishedSearch(q, search, true, writeQuery);
   const currencies = new Set(list.data?.pages[0]?.currencies);
   if (currency) currencies.add(currency);
 
-  function periodSearch(value: string) {
-    const next = paymentPeriods.find((period) => period.value === value);
-    const now = Date.now();
-    return {
-      period: next?.value,
-      from: value === "custom" ? shiftDays(now, -30).slice(0, 10) : undefined,
-      to: value === "custom" ? shiftDays(now, 0).slice(0, 10) : undefined,
-    };
-  }
-
   return (
     <Page title="Payments">
       <ListFilters
-        className={dateError || search.hint ? `mb-2 ${wrapSearch}` : wrapSearch}
+        className={search.hint ? `mb-2 ${wrapSearch}` : wrapSearch}
         sort={
           <Select
             label="Sort"
@@ -143,12 +126,7 @@ export function Payments() {
           values={chosenProviders}
           {...choice((next: string[]) => ({ provider: joinList(next) }))}
         />
-        <Select
-          label="Period"
-          options={periods}
-          value={custom ? "custom" : (period ?? "all")}
-          {...choice(periodSearch)}
-        />
+        <PeriodFilter report={false} period={period} from={from} to={to} />
         {productIds.length || catalog.length > 0 ? (
           <FilterMenu
             label="Product"
@@ -163,46 +141,12 @@ export function Payments() {
           values={types}
           {...choice((next: string[]) => ({ type: joinList(next) }))}
         />
-        {custom
-          ? (["from", "to"] as const).map((key) => (
-              <label
-                key={key}
-                className="inline-flex h-9 items-center gap-2 rounded-input border border-border pr-2 pl-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary aria-invalid:border-danger"
-                aria-invalid={key === "to" && dateError ? true : undefined}
-              >
-                <span className="text-muted">{key === "from" ? "From" : "To"}</span>
-                <input
-                  type="date"
-                  className="bg-transparent tabular-nums outline-none"
-                  aria-invalid={key === "to" && dateError ? true : undefined}
-                  aria-describedby={key === "to" && dateError ? dateErrorId : undefined}
-                  value={(key === "from" ? from : to) ?? ""}
-                  onChange={(event) => {
-                    const value = event.target.value || undefined;
-                    void navigate({
-                      search: (previous) => ({
-                        ...previous,
-                        period: undefined,
-                        [key]: value,
-                      }),
-                      replace: true,
-                    });
-                  }}
-                />
-              </label>
-            ))
-          : null}
       </ListFilters>
-      {dateError ? (
-        <p id={dateErrorId} role="alert" className="ok-error mb-4">
-          {dateError}
-        </p>
-      ) : null}
       {search.hint ? <p className="mb-4 text-[13px] text-muted">{search.hint}</p> : null}
       {filtersFailed?.error ? (
         <LoadFailure error={filtersFailed.error} retry={() => void filtersFailed.refetch()} />
       ) : null}
-      {dateError ? null : !rows || (list.isPlaceholderData && rows.length === 0) ? (
+      {!rows || (list.isPlaceholderData && rows.length === 0) ? (
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
@@ -216,7 +160,8 @@ export function Payments() {
         types.length ||
         currency ||
         period ||
-        custom ? (
+        from ||
+        to ? (
           <Empty title="No payments match" text="Change the search or remove a filter." />
         ) : (
           <Empty

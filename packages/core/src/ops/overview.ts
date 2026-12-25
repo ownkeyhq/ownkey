@@ -17,20 +17,27 @@ import { paymentProviderName } from "../providers/payment-provider";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
+import {
+  reportDates,
+  reportPeriod,
+  reportWindow,
+  shiftDays,
+  withinYear,
+  withinYearMessage,
+} from "./report-period";
 import { type ReportBasis, reportBasis, revenueScope } from "./seller-revenue";
 import { currency as currencyCode, id, isoTime, nowIso, withProductFields } from "./shared";
 
-const periods = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
 const brandFilter = { brand: id("brand").optional() };
 const summaryInput = z.object({
-  period: z.enum(["7d", "30d", "90d", "12m"]).default("30d"),
+  period: reportPeriod.default("30d"),
   ...brandFilter,
   provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
 });
 const tier = z.enum([...hostedTierIds, "custom"]);
 
 const summaryOutput = z.object({
-  period: summaryInput.shape.period.unwrap(),
+  period: reportPeriod,
   from: isoTime,
   to: isoTime,
   previous_from: isoTime,
@@ -66,7 +73,11 @@ const summaryOutput = z.object({
   ),
 });
 
+/** Null for chosen dates, and `ongoing` when the report includes today. */
+const reportSpan = { period: reportPeriod.nullable(), ongoing: z.boolean() };
+
 const dashboardSummaryOutput = summaryOutput.extend({
+  ...reportSpan,
   revenue: z.array(
     summaryOutput.shape.revenue.element.extend({
       missing_count: z.int(),
@@ -104,16 +115,21 @@ const attentionOutput = z.object({
   past_due_licenses: z.int(),
 });
 
-const dashboardReportInput = summaryInput.extend({
-  provider: paymentProviderName.optional(),
-  basis: reportBasis.default("net"),
-  currency: currencyCode.optional(),
-});
+const dashboardReportInput = summaryInput
+  .extend({
+    ...reportDates,
+    provider: paymentProviderName.optional(),
+    basis: reportBasis.default("net"),
+    currency: currencyCode.optional(),
+  })
+  .refine(withinYear, withinYearMessage);
 const amountCount = z.object({ amount: z.int(), count: z.int(), missing_count: z.int() });
 const chartOutput = z.object({
-  period: summaryInput.shape.period.unwrap(),
+  ...reportSpan,
   from: isoTime,
   to: isoTime,
+  previous_from: isoTime,
+  previous_to: isoTime,
   bucket: z.enum(["day", "week"]),
   currencies: z.array(z.string()),
   currency: z.string().nullable(),
@@ -153,17 +169,10 @@ const dayMs = 86_400_000;
 
 const historyInput = z
   .object({ from: z.iso.date(), to: z.iso.date(), ...brandFilter })
-  .refine(({ from, to }) => {
-    const span = Date.parse(to) - Date.parse(from);
-    return span >= 0 && span < periods["12m"] * dayMs;
-  }, "Select up to 365 days of usage history.");
+  .refine(withinYear, withinYearMessage);
 const historyOutput = z.object({
   daily: z.array(z.object({ date: z.iso.date(), count: z.int() })),
 });
-
-export function shiftDays(time: string, days: number): string {
-  return new Date(Date.parse(time) + days * dayMs).toISOString();
-}
 
 export const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
 export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
@@ -191,10 +200,10 @@ export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
 async function summarize(
   ctx: OpContext,
   {
-    period,
     brand,
     provider,
-  }: Pick<z.output<typeof dashboardReportInput>, "period" | "brand" | "provider">,
+    ...chosen
+  }: Pick<z.output<typeof dashboardReportInput>, "period" | "from" | "to" | "brand" | "provider">,
   basis: ReportBasis | "legacy" = "legacy",
   wanted?: string,
 ): Promise<z.output<typeof dashboardSummaryOutput>> {
@@ -202,11 +211,8 @@ async function summarize(
     db,
     auth: { sellerId },
   } = ctx;
-  const days = periods[period];
-  const to = nowIso(ctx);
-  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
-  const previousFrom = shiftDays(from, -days);
-  const previousTo = shiftDays(to, -days);
+  const now = nowIso(ctx);
+  const { period, days, from, to, previousFrom, previousTo, ongoing } = reportWindow(ctx, chosen);
   const dates = Array.from({ length: days }, (_, day) => shiftDays(from, day).slice(0, 10));
 
   const {
@@ -288,7 +294,7 @@ async function summarize(
         and(
           eq(licenses.sellerId, sellerId),
           isNull(licenses.disabledAt),
-          or(isNull(licenses.paidUntil), gt(licenses.paidUntil, to)),
+          or(isNull(licenses.paidUntil), gt(licenses.paidUntil, now)),
         ),
       ),
     db
@@ -461,6 +467,7 @@ async function summarize(
   const sellerCount = valid?.sellerCount ?? 0;
   return {
     period,
+    ongoing,
     from,
     to,
     previous_from: previousFrom,
@@ -599,17 +606,13 @@ type ChartBucket = z.output<typeof chartOutput>["buckets"][number];
 
 async function chart(
   ctx: OpContext,
-  { period, brand, provider, basis, currency: wanted }: z.output<typeof dashboardReportInput>,
+  { brand, provider, basis, currency: wanted, ...dates }: z.output<typeof dashboardReportInput>,
 ): Promise<z.output<typeof chartOutput>> {
   const {
     db,
     auth: { sellerId },
   } = ctx;
-  const days = periods[period];
-  const to = nowIso(ctx);
-  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
-  const previousFrom = shiftDays(from, -days);
-  const previousTo = shiftDays(to, -days);
+  const { period, days, from, to, previousFrom, previousTo, ongoing } = reportWindow(ctx, dates);
 
   const {
     adjustments,
@@ -822,7 +825,8 @@ async function chart(
   }
 
   const startDay = Date.parse(from);
-  const weekly = period === "12m";
+  // Three calendar months still fit a phone as daily bars.
+  const weekly = days > 92;
   const offset = weekly ? (new Date(startDay).getUTCDay() + 6) % 7 : 0;
   const bucketOf = (date: string) => {
     const day = Math.round((Date.parse(date) - startDay) / dayMs);
@@ -897,8 +901,11 @@ async function chart(
 
   return {
     period,
+    ongoing,
     from,
     to,
+    previous_from: previousFrom,
+    previous_to: previousTo,
     bucket: weekly ? "week" : "day",
     currencies: ranked.filter((entry) => entry.hasTransactions).map((entry) => entry.currency),
     currency,
@@ -937,7 +944,7 @@ export const overviewOps = [
     input: summaryInput,
     output: summaryOutput,
     http: { method: "GET", path: "/v1/overview" },
-    handler: (ctx, input) => summarize(ctx, input),
+    handler: async (ctx, input) => ({ ...(await summarize(ctx, input)), period: input.period }),
   }),
   defineOp({
     name: "overview.attention",

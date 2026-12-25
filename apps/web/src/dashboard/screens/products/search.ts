@@ -1,6 +1,7 @@
+import { type PeriodSearch, periodSearch, reportPeriod } from "../../kit/period.ts";
 import { currencySearch } from "../overview/search.ts";
 
-type ProductSearch = {
+type ProductSearch = PeriodSearch & {
   tab?: "overview" | "plans" | "releases" | undefined;
   sort?: (typeof productSorts)[number] | undefined;
   currency?: string | undefined;
@@ -16,8 +17,21 @@ export function productSearch(search: Record<string, unknown>): ProductSearch {
   const tab = oneOf(search.tab, ["overview", "plans", "releases"]);
   const sort = oneOf(search.sort, productSorts);
   return {
+    ...periodSearch(search, true),
     ...(tab && { tab }),
     sort,
     currency: currencySearch(search.currency),
+  };
+}
+
+export function productStatsInput(
+  brand: string | undefined,
+  { currency, ...period }: PeriodSearch & { currency?: string | undefined },
+) {
+  return {
+    basis: "revenue" as const,
+    ...reportPeriod(period),
+    ...(brand && { brand }),
+    ...(currency && { currency }),
   };
 }

@@ -4,7 +4,15 @@ import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
-import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
+import {
+  Page,
+  PeriodFilter,
+  providerFilterOption,
+  Section,
+  Select,
+  Table,
+  Truncate,
+} from "../../kit/index.ts";
 import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Sparkline } from "../../kit/sparkline.tsx";
 import { trailingAverage } from "../../kit/sparkline-math.ts";
@@ -13,7 +21,7 @@ import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
+import { paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart } from "./chart.tsx";
 import { useChartColor } from "./chart-color.ts";
@@ -22,7 +30,7 @@ import { Setup } from "./setup.tsx";
 import { OverviewLoading, OverviewStats } from "./stats.tsx";
 
 export function Overview() {
-  const { period, provider, by, currency } = useSearch({ from: "/overview" });
+  const { period, from, to, provider, by, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const choice = useSearchChoice();
   const currencyChoice = choice((value: string) => ({ currency: value }));
@@ -36,7 +44,7 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const request = reportInput(brand, { period, provider, currency });
+  const request = reportInput(brand, { period, from, to, provider, currency });
   const options = {
     enabled: filterReady,
     placeholderData<T>(
@@ -49,7 +57,7 @@ export function Overview() {
   const summary = useOp("overview.summaryForDashboard", request, options);
   const chart = useOp("overview.chart", request, options);
   const covered = summary.isPlaceholderData ? undefined : summary.data;
-  const history = historyInput(brand, request.period, covered);
+  const history = historyInput(brand, request, covered);
   const validHistory = useOp("overview.validLicenseHistory", history, options);
   const siteHistory = useOp("overview.productionSiteHistory", history, options);
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
@@ -113,15 +121,7 @@ export function Overview() {
     >
       {setup ? null : (
         <div className="mb-4 flex flex-wrap gap-2">
-          <Select
-            label="Period"
-            options={paymentPeriods}
-            value={period ?? "30d"}
-            {...choice((value: string) => {
-              const next = paymentPeriods.find((option) => option.value === value)?.value;
-              return { period: next === "30d" ? undefined : next };
-            })}
-          />
+          <PeriodFilter report period={period} from={from} to={to} />
           <Select
             label="Provider"
             options={[
@@ -160,7 +160,7 @@ export function Overview() {
                 <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
               ) : shown.chart ? (
                 <OverviewChart
-                  key={shown.chart.period}
+                  key={`${shown.chart.from.slice(0, 10)}/${shown.chart.to.slice(0, 10)}`}
                   chart={shown.chart}
                   pendingCurrency={updating ? currency : undefined}
                   breakdown={by ?? "kind"}

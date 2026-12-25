@@ -7,6 +7,7 @@ import { notificationList } from "./screens/notifications/list-query.ts";
 import { historyInput, reportInput } from "./screens/overview/reports.ts";
 import { paymentList } from "./screens/payments/list-query.ts";
 import { loadedPayment } from "./screens/payments/loaded.ts";
+import { productStatsInput } from "./screens/products/search.ts";
 import { parseBrand } from "./shell/brand.ts";
 
 /** What the details of any record name: small lists that most screens share. */
@@ -79,8 +80,8 @@ export const preloadScreen = {
     void prefetchOp("overview.summaryForDashboard", report);
     void prefetchOp("overview.chart", report);
     void prefetchOp("overview.attention", inBrand(brand));
-    void prefetchOp("overview.validLicenseHistory", historyInput(brand, report.period));
-    void prefetchOp("overview.productionSiteHistory", historyInput(brand, report.period));
+    void prefetchOp("overview.validLicenseHistory", historyInput(brand, report));
+    void prefetchOp("overview.productionSiteHistory", historyInput(brand, report));
   }),
   customers: forBrand<Parameters<typeof customerList>[1]>((brand, search) => {
     void prefetchList(customerList(brand, search));
@@ -102,14 +103,10 @@ export const preloadScreen = {
     void prefetchOp("connections.list", {});
     void prefetchOp("imports.edd.listSources", {});
   }),
-  products: forBrand<{ currency?: string | undefined }>((brand, { currency }) => {
+  products: forBrand<Parameters<typeof productStatsInput>[1]>((brand, search) => {
     preloadCatalog();
     void prefetchOp("products.list", inBrand(brand));
-    void prefetchOp("products.statsForDashboard", {
-      basis: "revenue",
-      ...inBrand(brand),
-      ...(currency && { currency }),
-    });
+    void prefetchOp("products.statsForDashboard", productStatsInput(brand, search));
   }),
   events: forBrand<Parameters<typeof eventList>[1]>((brand, search) => {
     preloadCatalog();
