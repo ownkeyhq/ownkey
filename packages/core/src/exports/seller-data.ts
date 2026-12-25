@@ -1,7 +1,6 @@
 import { and, eq, getTableColumns, getTableName, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import {
-  activations,
   brands,
   checkoutOffers,
   checkouts,
@@ -16,6 +15,7 @@ import {
   lemonInstanceIds,
   licensePeriods,
   matchQueue,
+  migratedActivationTable,
   migratedLicenseTable,
   payments,
   planGrants,
@@ -54,6 +54,7 @@ type ProjectionOptions = {
 
 const pageSize = 500;
 const licenses = migratedLicenseTable();
+const activations = migratedActivationTable();
 
 function portableUrl(value: unknown) {
   if (typeof value !== "string" || /[?#]/.test(value)) return null;
@@ -262,6 +263,7 @@ const sellerExportTables = [
       "externalOrderId",
       "enabledAt",
       "remindersOptedOutAt",
+      "disabledSpans",
     ],
     { sortBy: licenses.keyNormalized },
   ),
@@ -364,6 +366,7 @@ const sellerExportTables = [
       "firstSeenAt",
       "lastSeenAt",
       "deactivatedAt",
+      "inactiveSpans",
     ],
     {
       transform: (row) => ({

@@ -43,7 +43,7 @@ values as the dashboard and API. Preserve them, or keep a mapping when importing
 | `provider_prices` | `connection_id`, `plan_id`, `kind`, `amount`, `currency`, `interval`, `interval_count`, `external_product_id`, `external_price_id` |
 | `customers` | `email`, `name`, `country` |
 | `customer_accounts` | `customer_id`, `connection_id`, `external_customer_id` |
-| `licenses` | `key`, `product_id`, `plan_id`, `customer_id`, `disabled_at`, `disabled_reason`, `paid_until`, `support_until`, `activation_limit`, `external_limit`, `free_sites`, `site_exemption`, `locked_renewal_amount`, `locked_renewal_currency`, `source`, `external_license_id`, `external_order_id`, `enabled_at`, `reminders_opted_out_at` |
+| `licenses` | `key`, `product_id`, `plan_id`, `customer_id`, `disabled_at`, `disabled_reason`, `paid_until`, `support_until`, `activation_limit`, `external_limit`, `free_sites`, `site_exemption`, `locked_renewal_amount`, `locked_renewal_currency`, `source`, `external_license_id`, `external_order_id`, `enabled_at`, `reminders_opted_out_at`, `disabled_spans` |
 | `subscriptions` | `license_id`, `connection_id`, `external_subscription_id`, `migrated_from_id`, `status`, `cancel_at_period_end`, `amount`, `currency`, `current_period_end`, `provider_updated_at`, `external_order_id` |
 | `checkouts` | `brand_id`, `connection_id`, `customer_id`, `license_id`, `plan_id`, `kind`, `amount`, `currency`, `status`, `expires_at` |
 | `checkout_offers` | `offers` |
@@ -51,7 +51,7 @@ values as the dashboard and API. Preserve them, or keep a mapping when importing
 | `refunds` | `payment_id`, `connection_id`, `external_refund_id`, `kind`, `amount`, `currency`, `tax_amount`, `fee_amount`, `net_amount`, `tax_behavior`, `refunded_at` |
 | `historical_paddle_adjustments` | `payment_id`, `connection_id`, `external_refund_id`, `external_order_id`, `kind`, `amount`, `currency`, `tax_amount`, `refunded_at` |
 | `license_periods` | `license_id`, `payment_id`, `starts_at`, `ends_at`, `interval`, `interval_count`, `voided_at`, `edd_observed_at`, `edd_payment_covered_through` |
-| `activations` | `license_id`, `product_id`, `instance_id`, `site_url_normalized`, `kind`, `reported_environment`, `first_seen_at`, `last_seen_at`, `deactivated_at` |
+| `activations` | `license_id`, `product_id`, `instance_id`, `site_url_normalized`, `kind`, `reported_environment`, `first_seen_at`, `last_seen_at`, `deactivated_at`, `inactive_spans` |
 | `lemon_instance_ids` | `license_id`, `instance_id`, `activation_id`, `release_id` |
 | `releases` | `product_id`, `version`, `channel`, `notes`, `released_at`, `yanked_at` |
 | `release_assets` | `release_id`, `filename`, `sha256`, `size`, `plan_ids`, `replaces`, `platform`, `arch` |

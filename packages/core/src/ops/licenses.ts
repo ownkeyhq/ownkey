@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { type Renewability, renewability } from "../billing/checkouts";
 import {
@@ -6,6 +7,7 @@ import {
   customers,
   licensePeriods,
   licenses,
+  migratedLicenseTable,
   plans,
   products,
   subscriptions,
@@ -17,6 +19,7 @@ import { addIntervalSql } from "../licenses/dates";
 import { historyTotal, licenseHistory } from "../licenses/history";
 import { buyerKeyVisible, hiddenBuyerPlans } from "../licenses/key-visibility";
 import { settle, statement } from "../licenses/ledger";
+import { keepsOffSpans, withOffSpan } from "../licenses/off-spans";
 import { dashboardUrls } from "../providers/dashboard-links";
 import type { OpContext } from "./context";
 import { containsText, customerQuery, customerSearchTerms } from "./customer-summary";
@@ -312,15 +315,17 @@ async function licenseDetail(
   };
 }
 
+const migratedLicenses = migratedLicenseTable();
+
 async function updateLicense(
   ctx: OpContext,
   licenseId: string,
-  set: Partial<typeof licenses.$inferInsert>,
+  set: SQLiteUpdateSetSource<typeof migratedLicenses>,
   only?: SQL,
 ) {
   const row = await findLicense(ctx, licenseId);
   await ctx.db
-    .update(licenses)
+    .update(migratedLicenses)
     .set({ ...set, updatedAt: nowIso(ctx) })
     .where(and(eq(licenses.id, row.id), only));
   const saved = await findLicense(ctx, row.id);
@@ -572,7 +577,7 @@ async function statusHistory(
   const from = new Date(Date.parse(to) - 29 * 86_400_000).toISOString().slice(0, 10);
   const [history, current] = await Promise.all([
     licenseHistory(
-      ctx.db,
+      ctx,
       { sellerId, brand, products: productIds, from, to, now },
       { series: ["valid", "expiring", "disabled"], pastDue: pastDueAt(now) },
     ),
@@ -811,13 +816,23 @@ export const licenseOps = [
     input: licenseInput,
     output: licenseOut,
     http: { method: "POST", path: "/v1/licenses/{license}/enable" },
-    handler: (ctx, input) =>
-      updateLicense(
+    handler: async (ctx, input) => {
+      const now = nowIso(ctx);
+      const { disabledSpans, disabledAt } = migratedLicenses;
+      return updateLicense(
         ctx,
         input.license,
-        { disabledAt: null, disabledReason: null, enabledAt: nowIso(ctx) },
+        {
+          disabledAt: null,
+          disabledReason: null,
+          enabledAt: now,
+          ...((await keepsOffSpans(ctx.d1)) && {
+            disabledSpans: withOffSpan(sql`${disabledSpans}`, sql`${disabledAt}`, now),
+          }),
+        },
         isNotNull(licenses.disabledAt),
-      ),
+      );
+    },
   }),
   defineOp({
     name: "activations.list",
