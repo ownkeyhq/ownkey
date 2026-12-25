@@ -1,7 +1,14 @@
 import { oldestReportDay } from "@ownkey/core/report-buckets";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Popover } from "radix-ui";
-import { type KeyboardEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { cn } from "../lib/utils.ts";
 import {
   type Calendar,
@@ -45,6 +52,7 @@ function subscribeToWidth(onChange: () => void) {
 export function PeriodFilter({ report, period, from, to }: PeriodSearch & { report: boolean }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const choice = useSearchChoice();
   const initial = report ? "30d" : "all";
   const custom = from !== undefined || to !== undefined;
@@ -58,6 +66,17 @@ export function PeriodFilter({ report, period, from, to }: PeriodSearch & { repo
   }));
   const range = choice((days: Days) => ({ period: undefined, ...days }));
 
+  // Radix waits for the click, and by then the row under it has opened a drawer below this panel.
+  useEffect(() => {
+    if (!open) return;
+    const close = ({ target }: PointerEvent) => {
+      if (!(target instanceof Node)) return;
+      if (!trigger.current?.contains(target) && !panel.current?.contains(target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
@@ -70,11 +89,12 @@ export function PeriodFilter({ report, period, from, to }: PeriodSearch & { repo
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={panel}
           aria-label="Period"
           align="start"
           sideOffset={6}
           collisionPadding={16}
-          className="z-50 flex max-h-(--radix-popover-content-available-height) overflow-y-auto rounded-frame bg-frame shadow-raised-md outline-none max-[760px]:w-[min(320px,calc(100vw-32px))] max-[760px]:flex-col"
+          className="z-50 grid max-h-(--radix-popover-content-available-height) overflow-y-auto rounded-frame bg-frame shadow-raised-md outline-none max-[760px]:w-[min(320px,calc(100vw-32px))] min-[760px]:grid-cols-[176px_auto]"
           style={{ outline: "var(--raised-outline, none)" }}
           // The calendar puts the focus on the last day of the range.
           onOpenAutoFocus={(event) => event.preventDefault()}
@@ -87,7 +107,7 @@ export function PeriodFilter({ report, period, from, to }: PeriodSearch & { repo
         >
           <ul
             aria-label="Presets"
-            className="grid shrink-0 content-start gap-px border-border p-2 max-[760px]:grid-cols-2 max-[760px]:border-b min-[760px]:w-[176px] min-[760px]:border-r"
+            className="grid content-start gap-px border-border p-2 max-[760px]:grid-cols-2 max-[760px]:border-b min-[760px]:border-r"
           >
             {periods.map(({ value, label }) => (
               <li key={value}>
