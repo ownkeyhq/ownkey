@@ -1,14 +1,17 @@
 import { type SQL, sql } from "drizzle-orm";
-import type { Db } from "../ops/context";
+import type { OpContext } from "../ops/context";
 import { eddLicenseRef } from "../providers/edd/connection";
 import { eddOrderLicenseRef } from "../providers/edd/write-history";
 import { addIntervalSql } from "./dates";
 import { fullyRefunded } from "./ledger";
+import { keepsOffSpans, livePieces } from "./off-spans";
 
 const dayMs = 86_400_000;
 const never = "9999-12-31T23:59:59.999Z";
 
 export type HistorySeries = "valid" | "expiring" | "disabled";
+
+type HistoryDb = Pick<OpContext, "db" | "d1">;
 
 interface HistoryScope {
   sellerId: string;
@@ -25,21 +28,22 @@ export interface LicenseHistory {
 }
 
 export async function validLicenseCounts(
-  db: Db,
+  ctx: HistoryDb,
   scope: HistoryScope,
 ): Promise<{ date: string; count: number }[]> {
-  const history = await licenseHistory(db, scope, { series: ["valid"] });
+  const history = await licenseHistory(ctx, scope, { series: ["valid"] });
   const total = historyTotal(history, "valid");
   return history.days.map((date, index) => ({ date, count: total[index] ?? 0 }));
 }
 
 export async function productionSiteCounts(
-  db: Db,
+  { db, d1 }: HistoryDb,
   { sellerId, brand, from, to, now }: Omit<HistoryScope, "products">,
 ): Promise<{ date: string; count: number }[]> {
   const { start, days, first, last } = historyWindow(from, to, now);
+  const spans = (await keepsOffSpans(d1)) ? sql`a.inactive_spans` : sql`NULL`;
   const importedAtSourceStart = sql`l.source = 'edd'
-    AND (a.deactivated_at IS NULL OR a.deactivated_at > a.first_seen_at)
+    AND coalesce(json_extract(${spans}, '$[0][0]'), a.deactivated_at, ${never}) > a.first_seen_at
     AND EXISTS (
       SELECT 1 FROM external_refs ref
       WHERE ref.target_id = l.id AND ref.seller_id = l.seller_id AND ref.kind = ${eddLicenseRef}
@@ -50,7 +54,7 @@ export async function productionSiteCounts(
       SELECT a.license_id AS license, a.product_id AS product, a.site_url_normalized AS site,
         CASE WHEN ${importedAtSourceStart} THEN min(l.created_at, a.first_seen_at)
           ELSE a.first_seen_at END AS lo,
-        coalesce(a.deactivated_at, ${never}) AS hi
+        coalesce(a.deactivated_at, ${never}) AS hi, ${spans} AS off
       FROM activations a
       JOIN products p ON p.id = a.product_id AND p.seller_id = ${sellerId}
       JOIN licenses l ON l.id = a.license_id
@@ -58,10 +62,11 @@ export async function productionSiteCounts(
         AND (a.deactivated_at IS NULL OR a.deactivated_at > ${first})
         ${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
     ),
+    live AS (${livePieces("spans", ["license", "product", "site"])}),
     ordered AS (
       SELECT license, product, site, lo, hi, max(hi) OVER (PARTITION BY license, product, site
         ORDER BY lo, hi ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reach
-      FROM spans WHERE lo < hi
+      FROM live WHERE lo < hi
     ),
     islands AS (
       SELECT license, product, site, lo, hi,
@@ -109,20 +114,11 @@ export function historyTotal({ days, byProduct }: LicenseHistory, series: Histor
   return total;
 }
 
-export async function licenseHistory(
-  db: Db,
-  { sellerId, brand, products, from, to, now }: HistoryScope,
-  { series, pastDue }: { series: readonly HistorySeries[]; pastDue?: SQL },
-): Promise<LicenseHistory> {
-  const { start, days, first, last } = historyWindow(from, to, now);
-  const catalog = sql`${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
-    ${products === undefined ? sql`` : sql`AND licenses.product_id IN (SELECT value FROM json_each(${JSON.stringify(products)}))`}`;
-  const importedCoverage = addIntervalSql(
-    sql.raw("pay.paid_at"),
-    sql.raw("pl.interval"),
-    sql.raw("pl.interval_count"),
-  );
-  const wanted = new Set(series);
+/**
+ * When a disabled row of `licenses` went off. An import disables on its own date, so such a license
+ * counts from its latest refund, else from the end of its last period, else from its creation.
+ */
+export function disabledSince() {
   const importDisable = sql`licenses.enabled_at IS NULL AND licenses.disabled_reason = 'manual' AND (
     (licenses.source = 'edd' AND EXISTS (
       SELECT 1 FROM external_refs ref
@@ -143,15 +139,32 @@ export async function licenseHistory(
     WHERE licenses.source = 'edd' AND ref.target_id = licenses.id
       AND ref.seller_id = licenses.seller_id AND ref.kind = ${eddOrderLicenseRef}
   ))`;
-  const disableDate = wanted.has("disabled")
-    ? sql`CASE WHEN licenses.disabled_at <= ${last} AND ${importDisable} THEN min(licenses.disabled_at, coalesce(
+  return sql`CASE WHEN ${importDisable} THEN min(licenses.disabled_at, coalesce(
       ${latestRefund},
       (SELECT lp.ends_at FROM license_periods lp
         WHERE lp.license_id = licenses.id AND lp.voided_at IS NULL
         ORDER BY lp.starts_at DESC, lp.id DESC LIMIT 1),
       licenses.created_at
-    )) ELSE licenses.disabled_at END`
-    : sql`licenses.disabled_at`;
+    )) ELSE licenses.disabled_at END`;
+}
+
+export async function licenseHistory(
+  { db, d1 }: HistoryDb,
+  { sellerId, brand, products, from, to, now }: HistoryScope,
+  { series, pastDue }: { series: readonly HistorySeries[]; pastDue?: SQL },
+): Promise<LicenseHistory> {
+  const { start, days, first, last } = historyWindow(from, to, now);
+  const catalog = sql`${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
+    ${products === undefined ? sql`` : sql`AND licenses.product_id IN (SELECT value FROM json_each(${JSON.stringify(products)}))`}`;
+  const importedCoverage = addIntervalSql(
+    sql.raw("pay.paid_at"),
+    sql.raw("pl.interval"),
+    sql.raw("pl.interval_count"),
+  );
+  const wanted = new Set(series);
+  const disableDate = sql`CASE WHEN licenses.disabled_at <= ${last} THEN ${disabledSince()}
+    ELSE licenses.disabled_at END`;
+  const keepsSpans = await keepsOffSpans(d1);
   const parts: SQL[] = [];
 
   if (wanted.has("valid") || wanted.has("expiring")) {
@@ -182,13 +195,15 @@ export async function licenseHistory(
     parts.push(sql`SELECT * FROM (
       WITH scope AS (
         SELECT licenses.id, licenses.product_id AS product, licenses.plan_id,
-          licenses.paid_until, licenses.created_at AS born,
-          coalesce(${disableDate}, ${never}) AS gone,
+          licenses.paid_until, licenses.created_at AS lo,
+          coalesce(${disableDate}, ${never}) AS hi,
+          ${keepsSpans ? sql`licenses.disabled_spans` : sql`NULL`} AS off,
           ${pastDue ?? sql`0`} AS past_due
         FROM licenses JOIN products p ON p.id = licenses.product_id AND p.seller_id = ${sellerId}
         WHERE licenses.seller_id = ${sellerId} AND licenses.created_at <= ${last}
           AND (licenses.disabled_at IS NULL OR licenses.disabled_at > ${first}) ${catalog}
       ),
+      live AS (${livePieces("scope", ["id", "product", "past_due"])}),
       spans (id, lo, ends, voided) AS (
         SELECT s.id, min(lp.starts_at, coalesce(pay.paid_at, lp.created_at)),
           coalesce(lp.ends_at, ${never}), coalesce(lp.voided_at, ${never})
@@ -206,14 +221,14 @@ export async function licenseHistory(
           AND NOT EXISTS (SELECT 1 FROM license_periods e
             WHERE e.license_id = s.id AND e.starts_at < ip.starts_at)
         UNION ALL
-        SELECT s.id, s.born, coalesce(s.paid_until, ${never}), ${never}
+        SELECT s.id, s.lo, coalesce(s.paid_until, ${never}), ${never}
         FROM scope s WHERE NOT EXISTS (SELECT 1 FROM license_periods lp WHERE lp.license_id = s.id)
       ),
       clipped AS (
-        SELECT spans.id, s.product, s.past_due, max(spans.lo, s.born) AS lo,
-          min(spans.ends, spans.voided, s.gone) AS hi,
-          min(strftime('%Y-%m-%dT%H:%M:%fZ', spans.ends, '-30 days'), spans.voided, s.gone) AS far
-        FROM spans JOIN scope s ON s.id = spans.id
+        SELECT spans.id, live.product, live.past_due, max(spans.lo, live.lo) AS lo,
+          min(spans.ends, spans.voided, live.hi) AS hi,
+          min(strftime('%Y-%m-%dT%H:%M:%fZ', spans.ends, '-30 days'), spans.voided, live.hi) AS far
+        FROM spans JOIN live ON live.id = spans.id
       ),
       covered AS (SELECT id, product, lo, hi FROM clipped WHERE ${window}),
       blocking AS (
@@ -233,6 +248,19 @@ export async function licenseHistory(
       FROM licenses JOIN products p ON p.id = licenses.product_id AND p.seller_id = ${sellerId}
       WHERE licenses.seller_id = ${sellerId} AND licenses.disabled_at <= ${last} ${catalog}
       GROUP BY licenses.product_id, day`);
+    if (keepsSpans) {
+      for (const [edge, end] of [
+        ["open", sql`json_extract(off.value, '$[0]')`],
+        ["close", sql`json_extract(off.value, '$[1]')`],
+      ] as const) {
+        parts.push(sql`SELECT 'disabled' AS series, licenses.product_id AS product, ${edge} AS edge,
+            substr(${end}, 1, 10) AS day, count(*) AS licenses
+          FROM licenses JOIN products p ON p.id = licenses.product_id AND p.seller_id = ${sellerId}
+          JOIN json_each(licenses.disabled_spans) off
+          WHERE licenses.seller_id = ${sellerId} AND ${end} <= ${last} ${catalog}
+          GROUP BY licenses.product_id, day`);
+      }
+    }
   }
 
   const byProduct = new Map<string, Record<HistorySeries, number[]>>();

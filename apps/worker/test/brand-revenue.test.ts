@@ -196,6 +196,26 @@ it.each([
   );
 });
 
+it("names each payment's brand for a customer of both", async () => {
+  await env.DB.prepare(
+    "UPDATE payments SET customer_id = 'cus_host' WHERE id = 'pay_guest_eur'",
+  ).run();
+  const { payments: rows } = await op("payments.listByCustomerWithMoney", { customer: "cus_host" });
+  expect(rows.map(({ id, brand_id }: Json) => [id, brand_id])).toEqual([
+    ["pay_guest_eur", "brd_guest"],
+    ["pay_host", "brd_host"],
+  ]);
+  const { customers: guest } = await op("customers.listSummaries", {
+    brand: "brd_guest",
+    basis: "revenue",
+    sort: "payments",
+  });
+  expect(guest.map((row: Json) => [row.id, row.payment_count, amounts(row.revenue)])).toEqual([
+    ["cus_guest", 3, { USD: 730 }],
+    ["cus_host", 1, { EUR: 70 }],
+  ]);
+});
+
 it("combines the brand with the payment's provider", async () => {
   const guest = "/v1/overview?period=30d&brand=brd_guest";
   expect(amounts((await get(`${guest}&provider=paddle_classic`)).revenue)).toEqual({

@@ -122,6 +122,19 @@ export async function readCustomerSummaries(
     JOIN connections ON connections.id = payments.connection_id
       AND connections.seller_id = payments.seller_id
     WHERE payments.seller_id = ${sellerId} ${brand ? sql`AND ${paymentOfBrand(brand)}` : sql.empty()}`;
+  // The payments that paymentOfBrand picks, read from the brand's licenses. Looking up the license
+  // of every payment of the seller takes several times longer.
+  const brandPayments = sql`
+      SELECT payments.customer_id, payments.currency, payments.paid_at
+      FROM licenses CROSS JOIN payments ON payments.license_id = licenses.id
+      WHERE licenses.seller_id = ${sellerId} AND payments.seller_id = ${sellerId}
+        AND licenses.product_id IN (
+          SELECT id FROM products WHERE seller_id = ${sellerId} AND brand_id = ${brand})
+      UNION ALL
+      SELECT payments.customer_id, payments.currency, payments.paid_at
+      FROM connections CROSS JOIN payments ON payments.connection_id = connections.id
+      WHERE connections.seller_id = ${sellerId} AND connections.brand_id = ${brand}
+        AND payments.seller_id = ${sellerId} AND payments.license_id IS NULL`;
   const scoped = sql`
     scoped_licenses AS NOT MATERIALIZED (
       SELECT l.* FROM licenses l
@@ -129,8 +142,12 @@ export async function readCustomerSummaries(
       WHERE l.seller_id = ${sellerId} ${brand ? sql`AND p.brand_id = ${brand}` : sql.empty()}
     ),
     scoped_payments AS NOT MATERIALIZED (
-      SELECT payments.customer_id, payments.currency
-      FROM payments ${paymentScope}
+      ${
+        brand && !customer
+          ? brandPayments
+          : sql`SELECT payments.customer_id, payments.currency, payments.paid_at
+      FROM payments ${paymentScope}`
+      }
     )`;
   const productClause = product ? sql`AND l.product_id = ${product}` : sql.empty();
   const licenseMatch = key ? sql`instr(l.key_normalized, ${key}) > 0 ${productClause}` : sql`0`;
@@ -140,10 +157,25 @@ export async function readCustomerSummaries(
           ORDER BY (l.key_normalized = ${key}) DESC, l.created_at DESC, l.id DESC LIMIT 1`
     : sql`NULL`;
 
-  // Without statistics, SQLite can choose the seller-wide paid-time index for MAX.
-  const activityAt = sql`coalesce((SELECT max(payments.paid_at) FROM payments
-    INDEXED BY payments_customer_idx ${paymentScope} AND payments.customer_id = customers.id),
-    customers.created_at)`;
+  const totals = brand
+    ? {
+        cte: sql`totals AS MATERIALIZED (
+        SELECT customer_id, max(paid_at) AS activity_at, count(*) AS payment_count
+        FROM scoped_payments ${customer ? sql`WHERE customer_id = ${customer}` : sql.empty()}
+        GROUP BY customer_id
+      ),`,
+        join: sql`LEFT JOIN totals ON totals.customer_id = customers.id`,
+        activityAt: sql`totals.activity_at`,
+        paymentCount: sql`coalesce(totals.payment_count, 0)`,
+      }
+    : {
+        cte: sql.empty(),
+        join: sql.empty(),
+        // Without statistics, SQLite can choose the seller-wide paid-time index for MAX.
+        activityAt: sql`(SELECT max(payments.paid_at) FROM payments
+          INDEXED BY payments_customer_idx ${paymentScope} AND payments.customer_id = customers.id)`,
+        paymentCount: sql`(SELECT count(*) FROM scoped_payments p WHERE p.customer_id = customers.id)`,
+      };
   const sortValue = {
     activity: sql`activity_at`,
     payments: sql`payment_count`,
@@ -154,7 +186,7 @@ export async function readCustomerSummaries(
 
   const [rows, currencies, keyMatches] = await Promise.all([
     db.all<CustomerSummaryRow>(sql`
-      WITH ${scoped},
+      WITH ${scoped}, ${totals.cte}
       net_payments AS NOT MATERIALIZED (
         SELECT payments.customer_id, payments.currency,
           coalesce(${paymentAmount}, 0) - coalesce((SELECT sum(debit) ${paymentDebits}), 0) AS net_amount,
@@ -164,8 +196,9 @@ export async function readCustomerSummaries(
       ),
       eligible AS NOT MATERIALIZED (
         SELECT customers.id, customers.email, customers.name, customers.country,
-          customers.created_at, customers.updated_at, ${activityAt} AS activity_at,
-          (SELECT count(*) FROM scoped_payments p WHERE p.customer_id = customers.id) AS payment_count,
+          customers.created_at, customers.updated_at,
+          coalesce(${totals.activityAt}, customers.created_at) AS activity_at,
+          ${totals.paymentCount} AS payment_count,
           (SELECT count(*) FROM scoped_licenses l WHERE l.customer_id = customers.id) AS license_count,
           coalesce((SELECT s.status FROM scoped_licenses l
             JOIN subscriptions s ON s.license_id = l.id AND s.seller_id = ${sellerId}
@@ -183,6 +216,7 @@ export async function readCustomerSummaries(
           m.id AS license_id, m.key AS license_key
         FROM customers
         LEFT JOIN licenses m ON m.id = (${matchingLicense})
+        ${totals.join}
         WHERE customers.seller_id = ${sellerId}
           ${customer ? sql`AND customers.id = ${customer}` : sql.empty()}
           ${
@@ -195,7 +229,7 @@ export async function readCustomerSummaries(
             brand && !customer && !product
               ? sql`AND (
             EXISTS (SELECT 1 FROM scoped_licenses l WHERE l.customer_id = customers.id)
-            OR EXISTS (SELECT 1 FROM scoped_payments p WHERE p.customer_id = customers.id)
+            OR totals.customer_id IS NOT NULL
           )`
               : sql.empty()
           }

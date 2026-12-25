@@ -38,8 +38,9 @@ A payment belongs to its product's brand, so one provider account can serve seve
 payment without a license belongs to its connection's brand. The public overview, both payment
 lists and Customers follow the same rule. An adjustment follows its original sale under the
 brand filter and, in the dashboard, under the provider filter. The public overview applies the
-provider filter to the adjustment's own connection. The Overview chart and Top products use the
-selected currency, and Products can show each available currency.
+provider filter to the adjustment's own connection and leaves out archived Paddle adjustments. The
+Overview chart and Top products use the selected currency, and Products can show each available
+currency.
 
 A dashboard report covers a rolling period, chosen UTC days from 1 January 2000 on, or all time,
 which starts at the first payment or license of the seller or of the chosen brand. A range that

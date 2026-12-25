@@ -4,6 +4,7 @@ import { connections } from "../../db/schema";
 import { sha256Hex } from "../../encoding";
 import { newId } from "../../ids";
 import { statement } from "../../licenses/ledger";
+import { keepsOffSpans, withOffSpan } from "../../licenses/off-spans";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { id, slug } from "../../ops/shared";
@@ -101,8 +102,12 @@ export async function reconcileEddActivation(
   const instance = sql`license_id = ${input.license} AND instance_id = ${instanceId}`;
   const identity = sql`${instance} AND seller_id = ${sellerId} AND product_id = ${input.product}
     AND site_url_normalized = ${site.normalized} AND kind = ${site.kind} AND fingerprint_hash IS NULL`;
+  const spans =
+    observed.active && (await keepsOffSpans(d1))
+      ? sql`inactive_spans = ${withOffSpan(sql`inactive_spans`, sql`deactivated_at`, at, sql`first_seen_at`)},`
+      : sql``;
   const write = expected
-    ? sql`UPDATE activations SET site_url = ${site.siteUrl}, deactivated_at = ${deactivatedAt},
+    ? sql`UPDATE activations SET ${spans} site_url = ${site.siteUrl}, deactivated_at = ${deactivatedAt},
         last_seen_at = ${at}, updated_at = ${at}
       WHERE ${identity} AND id = ${expected.id} AND updated_at = ${expected.updated_at}
         AND deactivated_at IS ${expected.deactivated_at} AND last_seen_at < ${at} AND first_seen_at < ${at}

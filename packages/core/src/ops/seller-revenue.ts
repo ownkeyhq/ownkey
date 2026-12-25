@@ -27,13 +27,15 @@ function rollup(value: SQL, confirmed: SQL = value) {
  * One provider account can serve several brands, so a payment belongs to its product's brand. A
  * payment without a license belongs to its connection's brand. The query must join `connections`.
  */
-export function paymentOfBrand(brand: string) {
-  return sql`coalesce((
+export const paymentBrand = sql<string>`coalesce((
     SELECT ${products.brandId} FROM ${licenses}
     JOIN ${products} ON ${products.id} = ${licenses.productId}
       AND ${products.sellerId} = ${licenses.sellerId}
     WHERE ${licenses.id} = ${payments.licenseId} AND ${licenses.sellerId} = ${payments.sellerId}
-  ), ${connections.brandId}) = ${brand}`;
+  ), ${connections.brandId})`;
+
+export function paymentOfBrand(brand: string) {
+  return sql`${paymentBrand} = ${brand}`;
 }
 
 export async function revenueScope(

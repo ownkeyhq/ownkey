@@ -82,6 +82,15 @@ export function CustomerDrawer({
   const records = useLicenseRecords(id);
   const connections = records.connectionsReady ? records.connectionNames : undefined;
   const licensesFailed = failedOf(licenses) ?? records.catalogFailed;
+  const ownLicenses =
+    filterReady && (!brand || records.catalogReady)
+      ? licenses.data?.licenses.filter(
+          (license) => !brand || records.catalog(license).product?.brand_id === brand,
+        )
+      : undefined;
+  const ownPayments = filterReady
+    ? records.transactions?.filter((payment) => !brand || payment.brand_id === brand)
+    : undefined;
   const detail = licenseId
     ? {
         id: licenseId,
@@ -152,16 +161,16 @@ export function CustomerDrawer({
             <Skeleton label="Loading customer summary…" />
           ) : null}
           <DrawerSection id="customer-licenses" title="Licenses">
-            {licenses.data?.licenses.length === 0 ? (
+            {ownLicenses?.length === 0 ? (
               <p className="text-muted">No licenses</p>
             ) : licensesFailed?.error ? (
               <LoadFailure
                 error={licensesFailed.error}
                 retry={() => void licensesFailed.refetch()}
               />
-            ) : licenses.data && records.catalogReady ? (
+            ) : ownLicenses && records.catalogReady ? (
               <CustomerLicenses
-                licenses={licenses.data.licenses}
+                licenses={ownLicenses}
                 catalog={records.catalog}
                 onPick={
                   onPickLicense ?? ((id) => void navigate({ to: "/licenses/$id", params: { id } }))
@@ -177,9 +186,9 @@ export function CustomerDrawer({
                 error={records.payments.error}
                 retry={() => void records.payments.refetch()}
               />
-            ) : records.transactions ? (
+            ) : ownPayments ? (
               <Payments
-                payments={records.transactions}
+                payments={ownPayments}
                 onPick={
                   onPickPayment ?? ((id) => void navigate({ to: "/payments/$id", params: { id } }))
                 }

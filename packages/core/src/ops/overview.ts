@@ -1019,7 +1019,7 @@ export const dashboardOverviewOps = [
     http: { method: "POST", path: "/app/ops/overview.validLicenseHistory" },
     handler: async (ctx, { from, to, brand }) => ({
       daily: sampleCounts(
-        await validLicenseCounts(ctx.db, {
+        await validLicenseCounts(ctx, {
           sellerId: ctx.auth.sellerId,
           brand,
           ...(await historyDays(ctx, brand, from, to)),
@@ -1036,7 +1036,7 @@ export const dashboardOverviewOps = [
     http: { method: "POST", path: "/app/ops/overview.productionSiteHistory" },
     handler: async (ctx, { from, to, brand }) => ({
       daily: sampleCounts(
-        await productionSiteCounts(ctx.db, {
+        await productionSiteCounts(ctx, {
           sellerId: ctx.auth.sellerId,
           brand,
           ...(await historyDays(ctx, brand, from, to)),
