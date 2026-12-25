@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  fitCalendar,
   markedDays,
   monthWeeks,
   openCalendar,
@@ -8,6 +9,7 @@ import {
   turnPage,
 } from "../src/dashboard/kit/calendar.ts";
 import {
+  type Days,
   formatDay,
   type Period,
   periodDates,
@@ -21,8 +23,13 @@ afterEach(() => vi.useRealTimers());
 
 const dates = (from?: string, to?: string) => ({ from, to });
 
+test.each([true, false])("puts reversed dates in order (report: %s)", (report) => {
+  expect(periodSearch(dates("2026-11-30", "2026-11-01"), report)).toEqual(
+    dates("2026-11-01", "2026-11-30"),
+  );
+});
+
 test.each([
-  dates("2026-12-02", "2026-12-01"),
   dates("2026-12-26", "2026-12-27"),
   dates("2026-12-01", "2026-12-26"),
   dates("1999-12-31", "2026-12-01"),
@@ -33,7 +40,7 @@ test.each([
   expect(periodSearch({ ...range, period: "12m" }, true)).toEqual({ period: "12m" });
 });
 
-test.each([dates("2026-12-02", "2026-12-01"), dates("2027-01-01"), dates("2026-09-01")])(
+test.each([dates("2027-01-01"), dates("2026-09-01")])(
   "a list keeps the dates %o instead of showing all time",
   (range) => {
     expect(periodSearch(range, false)).toEqual(range);
@@ -122,6 +129,20 @@ test("the keyboard moves by days, weeks and months, and stops at today", () => {
   });
   expect(pressKey(at("2026-12-31"), "PageUp", view)?.focus).toBe("2026-11-30");
   expect(pressKey(at("2026-12-20"), "Tab", view)).toBeUndefined();
+});
+
+test("keeps the focused day in sight when the window changes how many months fit", () => {
+  const open = openCalendar({ from: "2026-12-01", to: "2026-12-25" }, view);
+  const narrow = fitCalendar(open, { ...view, months: 1 });
+  expect(narrow).toMatchObject({ month: month("2026-12"), focus: "2026-12-25" });
+  expect(fitCalendar(narrow, view).month).toBe(month("2026-11"));
+});
+
+test("turning the page carries a started range along", () => {
+  const started = { month: month("2026-11"), focus: "2026-12-25", start: "2026-12-25" };
+  expect(markedDays(turnPage(started, -1, view), dates("", "") as Days)).toEqual(
+    dates("2026-11-25", "2026-12-25"),
+  );
 });
 
 test("marks the range on the page until a first click, then the one to the pointed day", () => {

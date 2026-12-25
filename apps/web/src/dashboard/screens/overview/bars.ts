@@ -77,18 +77,22 @@ export function seriesOf(chart: OverviewChart, breakdown: Breakdown): Series[] {
   return [...products, refunds];
 }
 
-/** Names a point by the days it covers. A month the period cuts short is not called by its name. */
+/** Names a week or a month by its days. A month the period cuts short is not called by its name. */
+function daysName(from: string, to: string) {
+  const whole = from.endsWith("-01") && dayOf(Date.parse(to), 1).endsWith("-01");
+  return whole && from.slice(0, 7) === to.slice(0, 7)
+    ? monthName.format(new Date(from))
+    : formatDates(from, to);
+}
+
 function pointNames(chart: OverviewChart) {
   const current = chart.ongoing ? chart.buckets.length - 1 : undefined;
   return chart.buckets.map(({ date, days }, index) => {
     const start = new Date(date);
-    const next = dayOf(start.getTime(), days);
-    const whole = chart.bucket === "month" && date.endsWith("-01") && next.endsWith("-01");
-    const name = whole
-      ? monthName.format(start)
-      : chart.bucket === "day"
+    const name =
+      chart.bucket === "day"
         ? tipDate.format(start)
-        : formatDates(date, dayOf(start.getTime(), days - 1));
+        : daysName(date, dayOf(start.getTime(), days - 1));
     const tick = chart.bucket === "month" ? monthName.format(start) : formatShortDate(date);
     if (index !== current) return { label: name, tick };
     return {
@@ -98,7 +102,10 @@ function pointNames(chart: OverviewChart) {
   });
 }
 
-/** Revenue after refunds as one line, over the dashed line of the period before. */
+/**
+ * Revenue after refunds as one line, over the dashed line of the period before. One day makes no
+ * line, so it stands as a bar beside the day it compares with.
+ */
 export function revenueLine(chart: OverviewChart, color: string) {
   const currency = chart.currency ?? "USD";
   const unit = 10 ** fractionDigits(currency);
@@ -111,6 +118,38 @@ export function revenueLine(chart: OverviewChart, color: string) {
     chart.previous_amount !== 0 || chart.buckets.some(({ previous }) => previous?.amount);
   const active = chart.known_count + chart.missing_count > 0;
   const quiet = "var(--re-chart-quiet)";
+  const empty = "No payments or refunds in this period.";
+  if (chart.buckets.length === 1) {
+    const before = compared ? chart.buckets[0]?.previous : undefined;
+    const days = [
+      ...(before
+        ? [
+            {
+              label: tipDate.format(new Date(before.from)),
+              tick: formatShortDate(before.from),
+              amount: before.amount,
+            },
+          ]
+        : []),
+      ...names.map((name) => ({ ...name, amount: totals[0] ?? 0 })),
+    ];
+    return {
+      ...barChart({
+        label: `Revenue in ${currency}`,
+        labels: days.map(({ label }) => label),
+        ticks: days.map(({ tick }) => tick),
+        series:
+          active || compared
+            ? [{ name: "Revenue", color, values: days.map(({ amount }) => amount / unit) }]
+            : [],
+        empty,
+      }),
+      read: (index: number) => ({
+        title: days[index]?.label ?? "",
+        rows: [{ name: "Revenue", color, value: showMoney(days[index]?.amount ?? 0, currency) }],
+      }),
+    };
+  }
   return {
     ...lineChart({
       label: `Revenue in ${currency}`,
@@ -132,7 +171,7 @@ export function revenueLine(chart: OverviewChart, color: string) {
           values: chart.buckets.map(({ previous }) => previous && previous.amount / unit),
         },
       }),
-      empty: "No payments or refunds in this period.",
+      empty,
     }),
     read(index: number) {
       const previous = compared ? chart.buckets[index]?.previous : undefined;
@@ -143,7 +182,7 @@ export function revenueLine(chart: OverviewChart, color: string) {
           ...(previous
             ? [
                 {
-                  name: formatDates(previous.from, previous.to),
+                  name: daysName(previous.from, previous.to),
                   color: quiet,
                   value: showMoney(previous.amount, currency),
                 },

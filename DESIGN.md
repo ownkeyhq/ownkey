@@ -158,6 +158,7 @@ uses the kit and adds no parallel component.
   wider tooltip of the overview chart, which keeps long product names apart.
 - Sparklines show daily values in UTC, with a dot on the last day. The overview chart opens on
   Total: revenue after refunds as a line, over a dashed grey line of the period it compares with.
+  A single day is a bar beside a paler bar of the day it compares with.
   Kind and Product stack the same revenue in bars, refunds below zero. Their series use the
   `--series-*` tokens, the tooltip adds the number of payments to each amount, and the share table
   under the chart dims the other series on hover. A menu picks Daily, Weekly or Monthly points; until

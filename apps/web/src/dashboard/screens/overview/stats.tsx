@@ -132,7 +132,8 @@ export function OverviewStats({
     [hasProvider ? "All providers" : "", ongoing ? "" : `On ${formatDay(summary.to)}`]
       .filter(Boolean)
       .join(" · ") || undefined;
-  const atStart = validHistory?.[0]?.count;
+  // A single day has no earlier one to count from.
+  const atStart = validHistory && validHistory.length > 1 ? validHistory[0]?.count : undefined;
   const validDelta =
     atStart === undefined || validCount === undefined ? undefined : validCount - atStart;
   const validChange =

@@ -197,14 +197,16 @@ export function Overview() {
             <Attention items={items} />
           ) : null}
           {!loadingBelow && shown.summary?.top_products.length ? (
-            <TopProducts
-              products={shown.summary.top_products}
-              chart={shown.chart}
-              color={chartColor}
-              logos={
-                new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
-              }
-            />
+            <Updating active={updating}>
+              <TopProducts
+                products={shown.summary.top_products}
+                chart={shown.chart}
+                color={chartColor}
+                logos={
+                  new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
+                }
+              />
+            </Updating>
           ) : null}
         </>
       )}

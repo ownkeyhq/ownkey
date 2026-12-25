@@ -1,3 +1,4 @@
+import { sparklineBucket } from "@ownkey/core/report-buckets";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatMoney } from "../../../shared/format.ts";
@@ -326,10 +327,11 @@ function productStatCells(
 ) {
   if (!stats || !row) return [null, "—", "—", "—"];
   const change = row.valid_licenses - (row.daily[0]?.valid ?? row.valid_licenses);
+  const points = row.daily.map(({ date, revenue }) => ({ date, value: revenue }));
   return [
     <Sparkline
       key="trend"
-      points={trailingAverage(row.daily.map(({ date, revenue }) => ({ date, value: revenue })))}
+      points={sparklineBucket(stats.from, stats.to) === "day" ? trailingAverage(points) : points}
       color={color}
       className="min-w-10 max-[760px]:min-w-8"
     />,

@@ -45,9 +45,10 @@ function dateSearch(value: unknown) {
 
 /** A report drops dates it can't cover. A list keeps them, so a bad link never reads as all time. */
 export function periodSearch(search: Record<string, unknown>, report: boolean): PeriodSearch {
-  const from = dateSearch(search.from);
-  const to = dateSearch(search.to);
-  const covered = from && to && from >= oldestReportDay && from <= to && to <= dayOf(Date.now());
+  let from = dateSearch(search.from);
+  let to = dateSearch(search.to);
+  if (from && to && from > to) [from, to] = [to, from];
+  const covered = from && to && from >= oldestReportDay && to <= dayOf(Date.now());
   if (report ? covered : from || to) return { period: undefined, from, to };
   const period = periods.find(({ value }) => value === search.period)?.value;
   return { period, from: undefined, to: undefined };

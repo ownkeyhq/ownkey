@@ -48,12 +48,17 @@ export function openCalendar(shown: Days, view: CalendarView): Calendar {
   return { month: monthOf(focus) - view.months + 1, focus };
 }
 
-/** Puts the keyboard on a day and turns the pages only when that day is on none of them. */
+/** Turns the pages only when the day the keyboard is on is on none of them. */
+export function fitCalendar(calendar: Calendar, view: CalendarView): Calendar {
+  const at = monthOf(calendar.focus);
+  const last = monthOf(view.to) - view.months + 1;
+  const month = Math.min(at, last, Math.max(calendar.month, at - view.months + 1));
+  return { ...calendar, month };
+}
+
 function focusOn(calendar: Calendar, date: string, view: CalendarView): Calendar {
   const focus = clamp(date, view);
-  const at = monthOf(focus);
-  const month = Math.min(at, Math.max(calendar.month, at - view.months + 1));
-  return { ...calendar, focus, month, hover: calendar.start && focus };
+  return fitCalendar({ ...calendar, focus, hover: calendar.start && focus }, view);
 }
 
 function monthsLater(date: string, months: number) {
@@ -84,7 +89,7 @@ export function canTurn({ month }: Calendar, by: -1 | 1, view: CalendarView) {
 export function turnPage(calendar: Calendar, by: -1 | 1, view: CalendarView): Calendar {
   if (!canTurn(calendar, by, view)) return calendar;
   const focus = clamp(monthsLater(calendar.focus, by), view);
-  return { ...calendar, month: calendar.month + by, focus };
+  return { ...calendar, month: calendar.month + by, focus, hover: calendar.start && focus };
 }
 
 /** The range from the first click to a day, in whichever order they came. */

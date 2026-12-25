@@ -21,6 +21,8 @@ const breakdowns = [
   { value: "product", label: "Product" },
 ] as const;
 const plotHeight = "h-[240px] max-[760px]:h-[200px]";
+// Leaves room for a line of names, so the card keeps its height in every breakdown.
+const namedPlotHeight = "h-[210px] max-[760px]:h-[170px]";
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
 
 export function OverviewChart({
@@ -74,6 +76,7 @@ export function OverviewChart({
     () => (compare ? revenueLine(chart, color) : revenueBars(chart, series)),
     [chart, series, compare, color],
   );
+  const named = compare && (drawn.legend?.length ?? 0) > 1;
   const pointOptions = points.map((option) => ({
     ...option,
     disabled: !bucketFits(chart.from, chart.to, option.value),
@@ -118,12 +121,12 @@ export function OverviewChart({
                           aria-hidden="true"
                         />
                       )}
-                      {Math.abs(delta)}%
+                      {Math.abs(delta).toLocaleString("en")}%
                     </span>{" "}
                     vs {prior}
                   </>
                 ) : chart.previous_amount !== 0 ? (
-                  ` · ${show(chart.previous_amount)} in ${prior}`
+                  ` · ${show(chart.previous_amount)} ${chart.buckets.length === 1 ? "on" : "in"} ${prior}`
                 ) : null}
               </p>
             </div>
@@ -163,11 +166,11 @@ export function OverviewChart({
             <Chart
               key={`${currency} ${compare}`}
               chart={drawn}
-              {...(compare && drawn.legend && drawn.legend.length > 1 && { legend: "inline" })}
+              {...(named && { legend: "inline" })}
               focus={hovered}
               aria-describedby={captionId}
               // Product names need more room than the library's 280px beside a count and an amount.
-              className={`${plotHeight} focus-visible:outline-primary [&_.re-chart-tip]:max-w-[min(440px,calc(100vw-16px))]`}
+              className={`${named ? namedPlotHeight : plotHeight} focus-visible:outline-primary [&_.re-chart-tip]:max-w-[min(440px,calc(100vw-16px))]`}
             />
           </div>
         </figure>

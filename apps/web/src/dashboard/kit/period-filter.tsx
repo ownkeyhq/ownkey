@@ -7,6 +7,7 @@ import {
   type Calendar,
   type CalendarView,
   canTurn,
+  fitCalendar,
   markedDays,
   monthTitle,
   monthWeeks,
@@ -43,6 +44,7 @@ function subscribeToWidth(onChange: () => void) {
  */
 export function PeriodFilter({ report, period, from, to }: PeriodSearch & { report: boolean }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const choice = useSearchChoice();
   const initial = report ? "30d" : "all";
   const custom = from !== undefined || to !== undefined;
@@ -59,6 +61,7 @@ export function PeriodFilter({ report, period, from, to }: PeriodSearch & { repo
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
+        ref={trigger}
         aria-label={`Period: ${text}`}
         className="inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-(--radius-pill) border border-border px-3 tabular-nums hover:bg-hover"
       >
@@ -75,6 +78,12 @@ export function PeriodFilter({ report, period, from, to }: PeriodSearch & { repo
           style={{ outline: "var(--raised-outline, none)" }}
           // The calendar puts the focus on the last day of the range.
           onOpenAutoFocus={(event) => event.preventDefault()}
+          // A click outside keeps the focus only when it landed on another control.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (document.activeElement === document.body)
+              trigger.current?.focus({ preventScroll: true });
+          }}
         >
           <ul
             aria-label="Presets"
@@ -120,7 +129,8 @@ function Months({ shown, onPick }: { shown: Days; onPick: (days: Days) => void }
     to: dayOf(Date.now()),
     months: wide ? 2 : 1,
   };
-  const [calendar, setCalendar] = useState(() => openCalendar(shown, view));
+  const [opened, setCalendar] = useState(() => openCalendar(shown, view));
+  const calendar = fitCalendar(opened, view);
   const box = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(true);
   const marked = markedDays(calendar, shown);
@@ -128,9 +138,10 @@ function Months({ shown, onPick }: { shown: Days; onPick: (days: Days) => void }
   useLayoutEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;
-    box.current
-      ?.querySelector<HTMLElement>(`[data-date="${calendar.focus}"]`)
-      ?.focus({ preventScroll: true });
+    const day = box.current?.querySelector<HTMLElement>(`[data-date="${calendar.focus}"]`);
+    day?.focus({ preventScroll: true });
+    // An opening panel has its place and height only in the next frame.
+    requestAnimationFrame(() => day?.scrollIntoView({ block: "nearest" }));
   });
 
   function onKeyDown(event: KeyboardEvent) {
@@ -236,7 +247,7 @@ function Month({
                     key={date}
                     className={cn(
                       "p-0",
-                      date >= marked.from && date <= marked.to && "bg-well",
+                      date >= marked.from && date <= marked.to && "bg-fg/10",
                       date === marked.from && "rounded-l-lg",
                       date === marked.to && "rounded-r-lg",
                     )}
@@ -251,8 +262,8 @@ function Month({
                       onPointerEnter={() => onHover(date)}
                       onClick={() => onPick(date)}
                       className={cn(
-                        "grid size-[34px] cursor-pointer place-items-center rounded-lg text-[13px] tabular-nums focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:text-muted disabled:opacity-60",
-                        end ? "bg-fg text-bg" : "enabled:hover:bg-border",
+                        "grid size-[34px] scroll-my-2 cursor-pointer place-items-center rounded-lg text-[13px] tabular-nums disabled:cursor-not-allowed disabled:text-muted disabled:opacity-60",
+                        end ? "bg-fg text-bg" : "enabled:hover:bg-fg/10",
                       )}
                     >
                       {Number(date.slice(8))}

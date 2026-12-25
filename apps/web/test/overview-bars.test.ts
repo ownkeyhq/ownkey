@@ -105,13 +105,44 @@ test("draws revenue after refunds over the period before, and names both in the 
   expect(revenueLine(chart, "blue").legend).toHaveLength(1);
 });
 
+test("draws a single day beside the day it compares with", () => {
+  const day = {
+    ...chart,
+    from: "2026-11-03T00:00:00.000Z",
+    previous_from: "2026-11-02T00:00:00.000Z",
+    previous_to: "2026-11-02T12:00:00.000Z",
+    previous_amount: 5000,
+    buckets: [
+      bucket("2026-11-03", {
+        new: paid(9000, 1),
+        previous: { from: "2026-11-02", to: "2026-11-02", amount: 5000 },
+      }),
+    ],
+  };
+  const { count, read } = revenueLine(day, "blue");
+  expect(count).toBe(2);
+  expect([0, 1].map((index) => [read(index).title, read(index).rows[0]?.value])).toEqual([
+    ["Mon 2 Nov", "$50.00"],
+    ["Tue 3 Nov · today so far", "$90.00"],
+  ]);
+  expect(
+    revenueLine({ ...day, previous_amount: 0, buckets: [bucket("2026-11-03", {})] }, "blue").count,
+  ).toBe(1);
+});
+
 test("calls a month by its name only when the period covers all of it", () => {
   const points = [
     { ...bucket("2026-09-15", {}), days: 16 },
-    { ...bucket("2026-10-01", {}), days: 31 },
+    {
+      ...bucket("2026-10-01", {
+        previous: { from: "2025-10-01", to: "2025-10-31", amount: 100 },
+      }),
+      days: 31,
+    },
     { ...bucket("2026-11-01", {}), days: 3 },
   ];
   const { read } = revenueLine({ ...chart, bucket: "month", buckets: points }, "blue");
+  expect(read(1).rows[1]?.name).toBe("Oct 2025");
   expect([0, 1, 2].map((index) => plain(read(index).title))).toEqual([
     "15 – 30 Sept 2026",
     "Oct 2026",
