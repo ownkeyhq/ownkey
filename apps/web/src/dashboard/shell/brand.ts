@@ -111,8 +111,14 @@ async function detailScope(pathname: string, id: string, resolved: boolean) {
     }
     case "/payments": {
       const payment = await read("payments.get", { payment: id });
-      if (payment?.license_id) return detailScope("/licenses", payment.license_id, resolved);
-      return payment && ({ kind: "connection", id: payment.connection_id } as const);
+      if (!payment) return;
+      if (payment.license_id) return detailScope("/licenses", payment.license_id, resolved);
+      // The connection list leaves out EDD sources.
+      const edd = await read("imports.edd.listSources", {});
+      const source = edd?.sources.find(({ id }) => id === payment.connection_id);
+      return source
+        ? ({ kind: "brand", id: source.brand_id } as const)
+        : ({ kind: "connection", id: payment.connection_id } as const);
     }
     case "/events": {
       const event = await read("providerEvents.get", { event: id });

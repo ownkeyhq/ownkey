@@ -57,7 +57,7 @@ import { containsText, customerQuery, customerSearchTerms } from "./customer-sum
 import { findCustomer } from "./customers";
 import { paymentProductFilter, readPaymentProducts } from "./payment-products";
 import { defineOp, Refusal } from "./registry";
-import { paymentOfBrand } from "./seller-revenue";
+import { paymentBrand, paymentOfBrand } from "./seller-revenue";
 import { chunks, currency, findPaymentConnection, id, isoTime, timestamps } from "./shared";
 
 const refundOut = z.object({
@@ -607,8 +607,8 @@ async function listCustomerPayments(ctx: OpContext, customerId: string, forDashb
   const mine = and(eq(payments.sellerId, ctx.auth.sellerId), eq(payments.customerId, customerId));
   const [rows] = await Promise.all([
     (forDashboard
-      ? ctx.db.select({ ...paymentMoneyColumns, ...paymentProviderColumns })
-      : ctx.db.select({ ...paymentColumns, ...paymentProviderColumns })
+      ? ctx.db.select({ ...paymentMoneyColumns, ...paymentProviderColumns, brand_id: paymentBrand })
+      : ctx.db.select({ ...paymentColumns, ...paymentProviderColumns, brand_id: paymentBrand })
     )
       .from(payments)
       .innerJoin(
@@ -624,6 +624,7 @@ async function listCustomerPayments(ctx: OpContext, customerId: string, forDashb
   return {
     payments: rows.map((p) => ({
       ...toPayment(p, byPayment.get(p.id) ?? [], dashboardUrl),
+      brand_id: p.brand_id,
       products: products?.get(p.id) ?? [],
     })),
   };
@@ -790,7 +791,9 @@ export const dashboardPaymentOps = [
     scope: "read",
     input: z.object({ customer: id("customer") }),
     output: z.object({
-      payments: z.array(paymentWithMoneyOut.extend({ products: paymentProducts })),
+      payments: z.array(
+        paymentWithMoneyOut.extend({ brand_id: z.string(), products: paymentProducts }),
+      ),
     }),
     http: { method: "POST", path: "/app/ops/payments.listByCustomerWithMoney" },
     handler: (ctx, input) => listCustomerPayments(ctx, input.customer, true),
