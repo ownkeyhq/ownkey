@@ -94,7 +94,7 @@ const connectionRoutes = new Set([
   "/settings/connections",
   "/settings/imports",
 ]);
-const productRoutes = new Set(["/products", "/licenses"]);
+const productRoutes = new Set(["/products", "/licenses", "/payments"]);
 
 async function detailScope(pathname: string, id: string, resolved: boolean) {
   switch (pathname) {
@@ -111,6 +111,7 @@ async function detailScope(pathname: string, id: string, resolved: boolean) {
     }
     case "/payments": {
       const payment = await read("payments.get", { payment: id });
+      if (payment?.license_id) return detailScope("/licenses", payment.license_id, resolved);
       return payment && ({ kind: "connection", id: payment.connection_id } as const);
     }
     case "/events": {

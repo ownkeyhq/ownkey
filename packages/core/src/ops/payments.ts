@@ -57,6 +57,7 @@ import { containsText, customerQuery, customerSearchTerms } from "./customer-sum
 import { findCustomer } from "./customers";
 import { paymentProductFilter, readPaymentProducts } from "./payment-products";
 import { defineOp, Refusal } from "./registry";
+import { paymentOfBrand } from "./seller-revenue";
 import { chunks, currency, findPaymentConnection, id, isoTime, timestamps } from "./shared";
 
 const refundOut = z.object({
@@ -590,7 +591,7 @@ const sellerPaymentListInput = z
 function sellerPaymentFilters(ctx: OpContext, input: z.output<typeof sellerPaymentListInput>) {
   const compare = input.sort === "oldest" ? gt : lt;
   return [
-    input.brand === undefined ? undefined : eq(connections.brandId, input.brand),
+    input.brand === undefined ? undefined : paymentOfBrand(input.brand),
     input.from === undefined ? undefined : gte(payments.paidAt, paidAtBoundary(input.from)),
     input.to === undefined ? undefined : lt(payments.paidAt, paidAtBoundary(input.to)),
     input.before === undefined || input.sort === "amount"
@@ -701,7 +702,7 @@ async function listDashboardPayments(
   input: z.output<typeof sellerPaymentListInput>,
 ) {
   const sellerId = ctx.auth.sellerId;
-  const brand = input.brand === undefined ? undefined : eq(connections.brandId, input.brand);
+  const brand = input.brand === undefined ? undefined : paymentOfBrand(input.brand);
   const [rows, currencies] = await Promise.all([
     listSellerPayments(ctx, input, true),
     input.before === undefined

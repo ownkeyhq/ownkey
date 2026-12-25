@@ -411,7 +411,7 @@ describe("overview.summary", () => {
     expect(revenue[1].daily[6]).toEqual({ date: "2026-12-01", amount: 750 });
   });
 
-  it("scopes revenue and new licenses to the selected connection brand", async () => {
+  it("scopes revenue and new licenses to the selected brand", async () => {
     const body = await get(`${summaryPath}&brand=brd_birch`);
     expect(body.revenue).toMatchObject([{ currency: "EUR", amount: 750, previous_amount: 0 }]);
     expect(body.new_licenses.count).toBe(1);

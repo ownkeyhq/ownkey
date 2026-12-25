@@ -32,9 +32,14 @@ the remaining payments and adjustments.
 Recorded payment amounts normally exclude tax. Historical imports can retain an amount
 including tax until provider evidence establishes the pre-tax amount. Recorded live refund
 debits use the remaining payment balance after archived adjustments. Totals group by
-currency. Brand and provider filters group adjustments with the original sale. The Overview
-chart and Top products use the selected currency, and Products can show each available
 currency.
+
+A payment belongs to its product's brand, so one provider account can serve several brands. A
+payment without a license belongs to its connection's brand. The public overview, both payment
+lists and Customers follow the same rule. An adjustment follows its original sale under the
+brand filter and, in the dashboard, under the provider filter. The public overview applies the
+provider filter to the adjustment's own connection. The Overview chart and Top products use the
+selected currency, and Products can show each available currency.
 
 Payment rows and payment details show verified net proceeds when available. If net proceeds are
 unavailable, they show the recorded sale amount. Rows identify the basis in a tooltip. Payment
