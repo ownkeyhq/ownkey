@@ -191,6 +191,8 @@ export interface NewPayment {
   connectionId: string;
   customerId: SQL | string | null;
   license: SQL;
+  /** Set for a sales-only plan, together with an empty license. */
+  salesOnlyPlanId?: string | undefined;
   checkoutId?: string | null;
   externalPaymentId: string;
   externalSubscriptionId: string | null;
@@ -228,21 +230,29 @@ export function insertPayment(d1: D1Database, p: NewPayment, now: string): State
           value: sql`, ${p.receiptUrl}`,
           update: sql`, receipt_url = coalesce(payments.receipt_url, excluded.receipt_url)`,
         };
+  const plan =
+    p.salesOnlyPlanId === undefined
+      ? { column: sql``, value: sql``, update: sql`` }
+      : {
+          column: sql`, plan_id`,
+          value: sql`, ${p.salesOnlyPlanId}`,
+          update: sql`, plan_id = CASE WHEN payments.license_id IS NULL THEN coalesce(payments.plan_id, excluded.plan_id) END`,
+        };
   return statement(
     d1,
     sql`
     INSERT INTO payments
       (id, seller_id, customer_id, license_id, connection_id, checkout_id, external_payment_id,
        external_subscription_id, external_order_id, kind, amount, currency, paid_at, imported_at,
-       created_at, updated_at${moneyColumns}${receipt.column})
+       created_at, updated_at${moneyColumns}${receipt.column}${plan.column})
     SELECT ${p.id}, ${p.sellerId}, ${p.customerId}, ${p.license}, ${p.connectionId},
        ${p.checkoutId ?? null}, ${p.externalPaymentId}, ${p.externalSubscriptionId}, ${p.externalOrderId}, ${p.kind},
-       ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now}${moneyValues}${receipt.value}
+       ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now}${moneyValues}${receipt.value}${plan.value}
     WHERE ${p.onlyIf ?? sql`1`}
     ON CONFLICT (connection_id, external_payment_id) DO UPDATE SET
       license_id = coalesce(payments.license_id, excluded.license_id),
       customer_id = coalesce(payments.customer_id, excluded.customer_id),
-      updated_at = CASE WHEN payments.license_id IS NULL AND excluded.license_id IS NOT NULL THEN excluded.updated_at ELSE payments.updated_at END${receipt.update}`,
+      updated_at = CASE WHEN payments.license_id IS NULL AND excluded.license_id IS NOT NULL THEN excluded.updated_at ELSE payments.updated_at END${receipt.update}${plan.update}`,
   );
 }
 

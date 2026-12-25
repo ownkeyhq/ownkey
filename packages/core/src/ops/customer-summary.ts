@@ -1,7 +1,8 @@
-import { or, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, or, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
-import { customers, payments } from "../db/schema";
+import { customers, payments, products } from "../db/schema";
 import { normalizeKey } from "../licenses/access";
+import { keepsSalesOnly, salesOnlyPlanId } from "../licenses/sales-only";
 import type { OpContext } from "./context";
 import { paymentOfBrand, reportBasis, revenueScope } from "./seller-revenue";
 import { currency, id, timestamps } from "./shared";
@@ -88,6 +89,16 @@ type CustomerSummaryRow = Omit<z.output<typeof summary>, "revenue"> & {
   revenue_json: string;
   sort_value: string | number;
 };
+
+async function sellsWithoutLicense({ db, d1, auth: { sellerId } }: OpContext) {
+  if (!(await keepsSalesOnly(d1))) return false;
+  const [product] = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(and(eq(products.sellerId, sellerId), eq(products.salesOnly, true)))
+    .limit(1);
+  return product !== undefined;
+}
 
 export async function readCustomerSummaries(
   ctx: OpContext,
@@ -176,6 +187,13 @@ export async function readCustomerSummaries(
           INDEXED BY payments_customer_idx ${paymentScope} AND payments.customer_id = customers.id)`,
         paymentCount: sql`(SELECT count(*) FROM scoped_payments p WHERE p.customer_id = customers.id)`,
       };
+  const sales = (await sellsWithoutLicense(ctx))
+    ? sql`FROM payments ${paymentScope} AND payments.customer_id = customers.id
+        AND ${salesOnlyPlanId()} IS NOT NULL`
+    : undefined;
+  const subscriptionStatuses = sql`SELECT s.status FROM scoped_licenses l
+    JOIN subscriptions s ON s.license_id = l.id AND s.seller_id = ${sellerId}
+    WHERE l.customer_id = customers.id`;
   const sortValue = {
     activity: sql`activity_at`,
     payments: sql`payment_count`,
@@ -200,10 +218,15 @@ export async function readCustomerSummaries(
           coalesce(${totals.activityAt}, customers.created_at) AS activity_at,
           ${totals.paymentCount} AS payment_count,
           (SELECT count(*) FROM scoped_licenses l WHERE l.customer_id = customers.id) AS license_count,
-          coalesce((SELECT s.status FROM scoped_licenses l
-            JOIN subscriptions s ON s.license_id = l.id AND s.seller_id = ${sellerId}
-            WHERE l.customer_id = customers.id
-            ORDER BY CASE s.status
+          coalesce((SELECT status FROM (${subscriptionStatuses}
+            ${
+              sales
+                ? sql`UNION ALL SELECT s.status FROM subscriptions s
+              WHERE s.license_id IS NULL AND (s.connection_id, s.external_subscription_id) IN (
+                SELECT payments.connection_id, payments.external_subscription_id ${sales})`
+                : sql.empty()
+            })
+            ORDER BY CASE status
               WHEN 'active' THEN 0 WHEN 'past_due' THEN 1 WHEN 'paused' THEN 2
               WHEN 'canceled' THEN 3 WHEN 'ended' THEN 4 END
             LIMIT 1), 'none') AS status,
@@ -221,8 +244,14 @@ export async function readCustomerSummaries(
           ${customer ? sql`AND customers.id = ${customer}` : sql.empty()}
           ${
             product
-              ? sql`AND EXISTS (SELECT 1 FROM scoped_licenses l
-            WHERE l.customer_id = customers.id ${productClause})`
+              ? sql`AND (EXISTS (SELECT 1 FROM scoped_licenses l
+            WHERE l.customer_id = customers.id ${productClause})
+            ${
+              sales
+                ? sql`OR EXISTS (SELECT 1 ${sales} AND EXISTS (SELECT 1 FROM plans
+              WHERE plans.id = ${salesOnlyPlanId()} AND plans.product_id = ${product}))`
+                : sql.empty()
+            })`
               : sql.empty()
           }
           ${

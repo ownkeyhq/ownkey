@@ -19,6 +19,7 @@ import { Skeleton } from "../../kit/skeleton.tsx";
 import { loaded, useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { CatalogLogoField } from "../settings/brand-logo-field.tsx";
+import { PastSales } from "./past-sales.tsx";
 import { ProductPlans } from "./plans.tsx";
 import { type EditableProductField, ProductForm } from "./product-form.tsx";
 import { ReadinessSection } from "./readiness.tsx";
@@ -126,8 +127,12 @@ function ProductSections({
   const sections = useRef<HTMLDivElement>(null);
   const { replace } = useDrawerView();
   const plans = useOp("plans.list", {});
-  const releases = useOp("releases.list", { product: product.id });
-  const sectionsReady = !plans.isPending && !releases.isPending;
+  const releases = useOp(
+    "releases.list",
+    { product: product.id },
+    { enabled: !product.sales_only },
+  );
+  const sectionsReady = !plans.isPending && (product.sales_only || !releases.isPending);
   useLayoutEffect(() => {
     if (tab === "overview") scrollDrawerSection(sections.current);
     else if (sectionsReady) scrollDrawerSection(sections.current, `product-${tab}`);
@@ -170,51 +175,60 @@ function ProductSections({
                 </WriteButton>
               ),
             },
-            row(
-              "Key prefix",
-              "key_prefix",
-              product.key_prefix ? (
-                <Mono>{product.key_prefix}</Mono>
-              ) : (
-                <span className="text-muted">Not set. Keys start with OK.</span>
-              ),
-            ),
-            row(
-              "Buyer key visibility",
-              "key_visible",
-              product.key_visible !== false ? "Shown" : "Hidden",
-            ),
-            row(
-              "Buyer instructions",
-              "instructions",
-              instructions.length ? (
-                <details className="group">
-                  <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
-                    Read instructions
-                    <ChevronDown
-                      size={15}
-                      aria-hidden="true"
-                      className="shrink-0 text-muted group-open:rotate-180"
-                    />
-                  </summary>
-                  <dl className="mt-2 grid gap-2">
-                    {instructions.map(([label, text]) => (
-                      <div key={label}>
-                        <dt className="font-medium">{label}</dt>
-                        <dd className="whitespace-pre-line">{text}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </details>
-              ) : (
-                <span className="text-muted">Not set</span>
-              ),
-            ),
+            row("Type", "sales_only", product.sales_only ? "Sales only" : "With licenses"),
+            ...(product.sales_only
+              ? []
+              : [
+                  row(
+                    "Key prefix",
+                    "key_prefix",
+                    product.key_prefix ? (
+                      <Mono>{product.key_prefix}</Mono>
+                    ) : (
+                      <span className="text-muted">Not set. Keys start with OK.</span>
+                    ),
+                  ),
+                  row(
+                    "Buyer key visibility",
+                    "key_visible",
+                    product.key_visible !== false ? "Shown" : "Hidden",
+                  ),
+                  row(
+                    "Buyer instructions",
+                    "instructions",
+                    instructions.length ? (
+                      <details className="group">
+                        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
+                          Read instructions
+                          <ChevronDown
+                            size={15}
+                            aria-hidden="true"
+                            className="shrink-0 text-muted group-open:rotate-180"
+                          />
+                        </summary>
+                        <dl className="mt-2 grid gap-2">
+                          {instructions.map(([label, text]) => (
+                            <div key={label}>
+                              <dt className="font-medium">{label}</dt>
+                              <dd className="whitespace-pre-line">{text}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </details>
+                    ) : (
+                      <span className="text-muted">Not set</span>
+                    ),
+                  ),
+                ]),
           ]}
         />
       </DrawerSection>
       <ProductPlans product={product} plans={plans} />
-      <ProductReleases product={product.id} releases={releases} />
+      {product.sales_only ? (
+        <PastSales product={product} plans={plans.data?.plans} />
+      ) : (
+        <ProductReleases product={product.id} releases={releases} />
+      )}
       <DrawerSection>
         <DetailSection title="Product details" collapsible>
           <Facts

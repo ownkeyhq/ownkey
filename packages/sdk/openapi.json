@@ -2086,6 +2086,10 @@
                               }
                             ]
                           },
+                          "sales_only": {
+                            "type": "boolean",
+                            "description": "true records sales without issuing licenses"
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -2102,6 +2106,7 @@
                           "install_instructions",
                           "activate_instructions",
                           "logo_url",
+                          "sales_only",
                           "created_at",
                           "updated_at"
                         ],
@@ -2216,6 +2221,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "sales_only": {
+                    "description": "Record sales without issuing licenses. Refused while the product has licenses, shares a bundle, or is mapped to a provider other than Polar.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2279,6 +2288,10 @@
                         }
                       ]
                     },
+                    "sales_only": {
+                      "type": "boolean",
+                      "description": "true records sales without issuing licenses"
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2295,6 +2308,7 @@
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
+                    "sales_only",
                     "created_at",
                     "updated_at"
                   ],
@@ -2409,6 +2423,10 @@
                         }
                       ]
                     },
+                    "sales_only": {
+                      "type": "boolean",
+                      "description": "true records sales without issuing licenses"
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2425,6 +2443,7 @@
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
+                    "sales_only",
                     "created_at",
                     "updated_at"
                   ],
@@ -2467,7 +2486,7 @@
       },
       "patch": {
         "operationId": "products.update",
-        "summary": "Change a product's name, key prefix, buyer instructions, or key visibility.",
+        "summary": "Change a product's name, key prefix, buyer instructions, key visibility, or whether it only records sales.",
         "tags": [
           "products"
         ],
@@ -2532,6 +2551,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "sales_only": {
+                    "description": "Record sales without issuing licenses. Refused while the product has licenses, shares a bundle, or is mapped to a provider other than Polar.",
+                    "type": "boolean"
                   }
                 },
                 "required": []
@@ -2591,6 +2614,10 @@
                         }
                       ]
                     },
+                    "sales_only": {
+                      "type": "boolean",
+                      "description": "true records sales without issuing licenses"
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2607,8 +2634,126 @@
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
+                    "sales_only",
                     "created_at",
                     "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product}/import-polar-sales": {
+      "post": {
+        "operationId": "products.importPolarSales",
+        "summary": "Record a page of a sales-only product's past Polar orders, with their customers, refunds and subscriptions. Sends no notifications and can be repeated. Continue with next_page until it is null.",
+        "tags": [
+          "products"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id or slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "connection": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "Polar connection id"
+                  },
+                  "page": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  }
+                },
+                "required": [
+                  "connection"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "imported": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "orders on this page that Ownkey did not have"
+                    },
+                    "next_page": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "imported",
+                    "next_page"
                   ],
                   "additionalProperties": false
                 }
@@ -2742,6 +2887,10 @@
                         }
                       ]
                     },
+                    "sales_only": {
+                      "type": "boolean",
+                      "description": "true records sales without issuing licenses"
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2758,6 +2907,7 @@
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
+                    "sales_only",
                     "created_at",
                     "updated_at"
                   ],
@@ -2880,6 +3030,10 @@
                         }
                       ]
                     },
+                    "sales_only": {
+                      "type": "boolean",
+                      "description": "true records sales without issuing licenses"
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2896,6 +3050,7 @@
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
+                    "sales_only",
                     "created_at",
                     "updated_at"
                   ],
@@ -18001,6 +18156,157 @@
         }
       }
     },
+    "/v1/customers/{customer}/subscriptions": {
+      "get": {
+        "operationId": "customers.listSubscriptions",
+        "summary": "List a customer's subscriptions to sales-only products, newest first. Subscriptions that pay for a license are on the license.",
+        "tags": [
+          "customers"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "customer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "customer id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subscriptions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "product_id": {
+                            "type": "string"
+                          },
+                          "plan_id": {
+                            "type": "string"
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_subscription_id": {
+                            "type": "string"
+                          },
+                          "dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "past_due",
+                              "canceled",
+                              "ended",
+                              "paused"
+                            ]
+                          },
+                          "cancel_at_period_end": {
+                            "type": "boolean"
+                          },
+                          "amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "currency": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "current_period_end": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "product_id",
+                          "plan_id",
+                          "connection_id",
+                          "external_subscription_id",
+                          "dashboard_url",
+                          "status",
+                          "cancel_at_period_end",
+                          "amount",
+                          "currency",
+                          "current_period_end"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "subscriptions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/customers/{customer}": {
       "get": {
         "operationId": "customers.get",
@@ -18355,6 +18661,13 @@
                               "null"
                             ]
                           },
+                          "plan_id": {
+                            "description": "the plan of a sales-only product; null when the payment belongs to a license",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "connection_id": {
                             "type": "string"
                           },
@@ -18530,6 +18843,7 @@
                           "id",
                           "customer_id",
                           "license_id",
+                          "plan_id",
                           "connection_id",
                           "provider",
                           "external_payment_id",
@@ -18635,6 +18949,13 @@
                       ]
                     },
                     "license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "plan_id": {
+                      "description": "the plan of a sales-only product; null when the payment belongs to a license",
                       "type": [
                         "string",
                         "null"
@@ -18832,6 +19153,7 @@
                     "id",
                     "customer_id",
                     "license_id",
+                    "plan_id",
                     "connection_id",
                     "provider",
                     "external_payment_id",
@@ -18937,6 +19259,13 @@
                             ]
                           },
                           "license_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "plan_id": {
+                            "description": "the plan of a sales-only product; null when the payment belongs to a license",
                             "type": [
                               "string",
                               "null"
@@ -19069,6 +19398,7 @@
                           "id",
                           "customer_id",
                           "license_id",
+                          "plan_id",
                           "connection_id",
                           "provider",
                           "external_payment_id",

@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
-import { planGrants, plans, products, providerPrices } from "../db/schema";
+import { planGrants, plans, providerPrices } from "../db/schema";
 import { sha256Hex } from "../encoding";
 import { newId } from "../ids";
 import { adapterFor } from "../providers/adapter";
@@ -183,12 +183,12 @@ async function checkMappingBrand(
   plan: PlanRow,
   connection: { brandId: string; provider: string },
 ) {
+  const product = await findProduct(ctx, plan.productId);
+  if (product.salesOnly && connection.provider !== "polar") {
+    throw new Refusal("conflict", "Only Polar sales can be recorded without a license", 409);
+  }
   if (adapterFor(connection).sharedAcrossBrands) return;
-  const [product] = await ctx.db
-    .select({ brandId: products.brandId })
-    .from(products)
-    .where(and(eq(products.id, plan.productId), eq(products.sellerId, ctx.auth.sellerId)));
-  if (product?.brandId !== connection.brandId) {
+  if (product.brandId !== connection.brandId) {
     throw new Refusal("conflict", "The connection belongs to another brand", 409);
   }
 }
@@ -560,10 +560,14 @@ export const planOps = [
     http: { method: "PUT", path: "/v1/plans/{plan}/grants" },
     handler: async (ctx, input) => {
       const plan = await findPlan(ctx, input.plan);
-      const wanted = new Set<string>([plan.productId]);
-      for (const productRef of input.products) wanted.add((await findProduct(ctx, productRef)).id);
+      const granted = [await findProduct(ctx, plan.productId)];
+      for (const productRef of input.products) granted.push(await findProduct(ctx, productRef));
+      const wanted = new Set(granted.map((product) => product.id));
       if (wanted.size > 1 && plan.kind !== "bundle") {
         throw new Refusal("conflict", "Only a bundle plan grants several products", 409);
+      }
+      if (wanted.size > 1 && granted.some((product) => product.salesOnly)) {
+        throw new Refusal("conflict", "A sales-only product cannot be part of a bundle", 409);
       }
       const ids = [...wanted];
       const rows = ids.map((productId) => ({

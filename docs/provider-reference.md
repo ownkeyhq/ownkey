@@ -163,6 +163,29 @@ before closing a connection.
   Key and File Downloads benefits are not used.
 * Manage-subscription link: `POST /v1/customer-sessions/` → `customer_portal_url`.
 
+### Sales-only products
+
+A product with `sales_only` records what Polar sells and issues no license, so one organization can
+sell licensed and license-free products side by side. The Polar product of the order decides which
+kind it is, through the plan's new-price mapping. An order for an unmapped product stays a failed event.
+
+* A sale writes the customer and the payment with its plan in `payments.plan_id`, and notifies the
+  seller. It counts in revenue and product statistics but not in new licenses. The buyer gets no email.
+* `subscription_meter_cycle` orders are recorded as renewals. They stay an error for a licensed product.
+* `products.importPolarSales` records past orders page by page, with their refunds and subscriptions and
+  without notifications. It can be repeated. It skips orders younger than 10 minutes, because their
+  event may still be on its way and carries the notification. The Polar token needs `orders:read`.
+* An `order.refunded` for an order Ownkey does not have is recorded with its sale, as imported, when the
+  order is older than the connection or more than a day old. A younger one retries until `order.paid` arrives.
+* A refund or chargeback never cancels the Polar subscription.
+* When a subscription moves to a licensed product, its next paid order issues the key. A prorated
+  `subscription_update` order gives a key valid to the end of the subscription's current period. When it
+  moves from a licensed product to a sales-only one, the key keeps the time already paid and is not renewed.
+* A product with licenses cannot become sales-only. A sales-only product cannot share a bundle, be mapped
+  to another provider or be sold through an Ownkey checkout.
+
+### Disputes
+
 Polar disputes are polled per connection. The first run sets the cutoff for existing disputes. An
 observed warning that becomes a dispute is processed when the dispute is first seen. A dispute first
 seen as won is recorded as a provider event and leaves the license unchanged.

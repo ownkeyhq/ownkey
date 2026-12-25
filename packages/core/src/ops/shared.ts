@@ -85,9 +85,12 @@ const optionalProductColumns = {
   installInstructions: products.installInstructions,
   activateInstructions: products.activateInstructions,
   logoUrl: products.logoUrl,
+  salesOnly: products.salesOnly,
 };
 type OptionalProductColumn = keyof typeof optionalProductColumns;
 const optionalProductFields = Object.keys(optionalProductColumns) as OptionalProductColumn[];
+const defaultProductFlags = { keyVisible: sql<boolean>`1`, salesOnly: sql<boolean>`0` };
+type ProductFlag = keyof typeof defaultProductFlags;
 
 export function missingProductColumn(error: unknown): OptionalProductColumn | undefined {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
@@ -109,14 +112,16 @@ export function missingProductColumn(error: unknown): OptionalProductColumn | un
 
 export async function withProductFields<T>(
   query: (
-    columns: Record<Exclude<OptionalProductColumn, "keyVisible">, SQL<string | null>> & {
-      keyVisible: SQL<boolean>;
-    },
+    columns: Record<Exclude<OptionalProductColumn, ProductFlag>, SQL<string | null>> &
+      Record<ProductFlag, SQL<boolean>>,
   ) => PromiseLike<T>,
 ): Promise<T> {
   // SQLite can treat an unqualified missing quoted column as a string literal.
   const columns = {
     keyVisible: sql<boolean>`${products}.${sql.identifier(products.keyVisible.name)}`.mapWith(
+      Boolean,
+    ),
+    salesOnly: sql<boolean>`${products}.${sql.identifier(products.salesOnly.name)}`.mapWith(
       Boolean,
     ),
     installInstructions: sql<
@@ -135,8 +140,9 @@ export async function withProductFields<T>(
       const field = missingProductColumn(error);
       if (!field || missing.has(field)) throw error;
       missing.add(field);
-      if (field === "keyVisible") columns.keyVisible = sql<boolean>`1`.mapWith(Boolean);
-      else columns[field] = sql`null`;
+      if (field === "keyVisible" || field === "salesOnly") {
+        columns[field] = defaultProductFlags[field].mapWith(Boolean);
+      } else columns[field] = sql`null`;
     }
   }
 }

@@ -13,6 +13,7 @@ import {
   usageDaily,
 } from "../db/schema";
 import { productionSiteCounts, validLicenseCounts } from "../licenses/history";
+import { keepsSalesOnly, paidProductId, salesOnlyPlanId } from "../licenses/sales-only";
 import { paymentProviderName } from "../providers/payment-provider";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
@@ -189,7 +190,7 @@ const historyOutput = z.object({
 });
 
 export const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
-export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
+export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new' AND ${salesOnlyPlanId()} IS NULL)`;
 
 type CurrencyTotals = {
   hasActivity: boolean;
@@ -272,10 +273,7 @@ async function summarize(
     eq(products.id, licenses.productId),
     eq(products.sellerId, sellerId),
   );
-  const licenseOfPayment = and(
-    eq(licenses.id, payments.licenseId),
-    eq(licenses.sellerId, sellerId),
-  );
+  const productOfPayment = and(eq(products.id, paidProductId), eq(products.sellerId, sellerId));
   const productBrand = brand === undefined ? undefined : eq(products.brandId, brand);
 
   const usageAtStart = db
@@ -340,8 +338,7 @@ async function summarize(
       })
       .from(payments)
       .innerJoin(connections, paymentConnection)
-      .innerJoin(licenses, licenseOfPayment)
-      .innerJoin(products, productOfLicense)
+      .innerJoin(products, productOfPayment)
       .where(paymentWindow(from, to))
       .groupBy(products.id, payments.currency),
     db
@@ -359,8 +356,7 @@ async function summarize(
         payments,
         and(eq(payments.id, adjustments.paymentId), eq(payments.sellerId, sellerId)),
       )
-      .innerJoin(licenses, licenseOfPayment)
-      .innerJoin(products, productOfLicense)
+      .innerJoin(products, productOfPayment)
       .where(refundWindow(from, to))
       .groupBy(products.id, adjustments.currency),
     ...(brand === undefined ? ([usageAtStart] as const) : ([] as const)),
@@ -545,6 +541,10 @@ async function attention(
     lte(providerEvents.receivedAt, pendingBefore),
   );
   const failed = eq(providerEvents.status, "failed");
+  const licensedProducts = (await keepsSalesOnly(ctx.d1))
+    ? sql`(SELECT count(*) = 0 OR min(${products.salesOnly}) = 0 FROM ${products}
+        WHERE ${products.brandId} = ${brands.id})`
+    : undefined;
 
   const [[events], [matches], closing, withoutCheckout, withoutSecret, [pastDue]] = await db.batch([
     db
@@ -588,6 +588,7 @@ async function attention(
           eq(brands.sellerId, sellerId),
           brand === undefined ? undefined : eq(brands.id, brand),
           or(isNull(connections.id), ne(connections.state, "active")),
+          licensedProducts,
         ),
       )
       .orderBy(asc(brands.name), asc(brands.id))
@@ -674,6 +675,7 @@ async function chart(
         kind: payments.kind,
         ...paymentTotals,
         count: count(),
+        newLicenses: newLicenseCount,
       })
       .from(payments)
       .innerJoin(connections, paymentConnection)
@@ -695,8 +697,7 @@ async function chart(
         payments,
         and(eq(payments.id, adjustments.paymentId), eq(payments.sellerId, sellerId)),
       )
-      .leftJoin(licenses, and(eq(licenses.id, payments.licenseId), eq(licenses.sellerId, sellerId)))
-      .leftJoin(products, and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)))
+      .leftJoin(products, and(eq(products.id, paidProductId), eq(products.sellerId, sellerId)))
       .where(refundWindow(from, to))
       .groupBy(refundedDay, adjustments.currency, products.id),
     db
@@ -711,14 +712,7 @@ async function chart(
       })
       .from(payments)
       .innerJoin(connections, paymentConnection)
-      .innerJoin(
-        licenses,
-        and(eq(licenses.id, payments.licenseId), eq(licenses.sellerId, sellerId)),
-      )
-      .innerJoin(
-        products,
-        and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)),
-      )
+      .innerJoin(products, and(eq(products.id, paidProductId), eq(products.sellerId, sellerId)))
       .where(paymentWindow(from, to))
       .groupBy(paidDay, payments.currency, products.id),
     db
@@ -928,7 +922,7 @@ async function chart(
         amount: sum.amount + row.amount,
         count: sum.count + row.count,
         missing: sum.missing + row.missing,
-        newLicenses: sum.newLicenses + (row.kind === "new" ? row.count : 0),
+        newLicenses: sum.newLicenses + row.newLicenses,
       }),
       { amount: 0, count: 0, missing: 0, newLicenses: 0 },
     );

@@ -9,6 +9,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { statement } from "../licenses/ledger";
+import { salesOnlyPlanId } from "../licenses/sales-only";
 import { log } from "../log";
 import type { Db, OpContext } from "../ops/context";
 import { lemonSqueezyAdapter } from "../providers/lemonsqueezy/adapter";
@@ -149,9 +150,17 @@ export async function notificationViews(
       LEFT JOIN subscriptions sub ON sub.id = n.subject_id AND sub.seller_id = n.seller_id
       LEFT JOIN payments p ON p.id = coalesce(r.payment_id, n.subject_id) AND p.seller_id = n.seller_id
       LEFT JOIN licenses l ON l.id = coalesce(p.license_id, sub.license_id) AND l.seller_id = n.seller_id
-      LEFT JOIN customers c ON c.id = coalesce(p.customer_id, l.customer_id) AND c.seller_id = n.seller_id
-      LEFT JOIN products pr ON pr.id = l.product_id AND pr.seller_id = n.seller_id
-      LEFT JOIN plans pl ON pl.id = l.plan_id AND pl.product_id = pr.id AND pl.seller_id = n.seller_id
+      LEFT JOIN payments sale ON sale.id = coalesce(p.id, (
+        SELECT last.id FROM payments last
+        WHERE sub.license_id IS NULL AND last.connection_id = sub.connection_id
+          AND last.external_subscription_id = sub.external_subscription_id
+          AND ${salesOnlyPlanId("last")} IS NOT NULL
+        ORDER BY last.paid_at DESC, last.id DESC LIMIT 1
+      )) AND sale.seller_id = n.seller_id
+      LEFT JOIN customers c ON c.id = coalesce(sale.customer_id, l.customer_id) AND c.seller_id = n.seller_id
+      LEFT JOIN plans pl ON pl.id = coalesce(l.plan_id, ${salesOnlyPlanId("sale")}) AND pl.seller_id = n.seller_id
+        AND pl.product_id = coalesce(l.product_id, pl.product_id)
+      LEFT JOIN products pr ON pr.id = coalesce(l.product_id, pl.product_id) AND pr.seller_id = n.seller_id
       WHERE n.seller_id = ${where.sellerId} AND n.user_id = ${where.userId} AND ${cursor} AND ${only}
       ORDER BY n.created_at DESC, n.id DESC
       LIMIT ${limit}`,

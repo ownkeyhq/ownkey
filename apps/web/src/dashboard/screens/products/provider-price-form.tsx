@@ -38,7 +38,13 @@ type FieldErrors = Partial<
 
 const kindNames = { new: "new-purchase", renewal: "renewal", locked: "locked" };
 
-export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }) {
+export function ProviderPriceForm({
+  plan,
+  product: { brand_id: brand, sales_only: salesOnly },
+}: {
+  plan: Plan;
+  product: Output<"products.get">;
+}) {
   const { back } = useDrawerView();
   const { canWrite } = useContext(RoleContext);
   const connections = useOp("connections.list", { brand, include_shared: true });
@@ -73,7 +79,10 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
   const choices =
     connections.data && brands.data
       ? distinguishConnections(connections.data.connections).filter(
-          ({ capabilities, state }) => capabilities.price_mapping !== null && state !== "closed",
+          ({ provider, capabilities, state }) =>
+            capabilities.price_mapping !== null &&
+            state !== "closed" &&
+            (!salesOnly || provider === "polar"),
         )
       : [];
   const selected =
@@ -176,8 +185,9 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
       title="Map a provider price"
       lead={
         <span className="wrap-anywhere">
-          {plan.name}. Checkouts and webhooks find this plan by these IDs. Mapping the same price ID
-          again updates it.
+          {salesOnly
+            ? `${plan.name}. Polar orders for this product are recorded as sales of the plan.`
+            : `${plan.name}. Checkouts and webhooks find this plan by these IDs. Mapping the same price ID again updates it.`}
         </span>
       }
       busy={busy}
@@ -220,7 +230,9 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
         )
       ) : choices.length === 0 ? (
         <p className="ok-text-links text-muted">
-          No connections are available for mapping prices on this brand.{" "}
+          {salesOnly
+            ? "Sales are recorded from Polar, and this brand has no Polar connection."
+            : "No connections are available for mapping prices on this brand."}{" "}
           <Link to="/settings/connections">View connections</Link>
         </p>
       ) : (
@@ -250,29 +262,31 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
           )}
         </Field>
       )}
-      <Choice
-        legend="Used for"
-        value={kind}
-        onChange={(value) => {
-          setKind(value);
-          clearErrors("amount", "external_price_id");
-        }}
-        options={[
-          { value: "new", label: "New purchase", hint: "The first payment", disabled: busy },
-          {
-            value: "renewal",
-            label: "Renewal",
-            hint: "Renewals at the plan's price",
-            disabled: busy,
-          },
-          {
-            value: "locked",
-            label: "Locked price",
-            hint: "Renewals at a license's locked price",
-            disabled: busy,
-          },
-        ]}
-      />
+      {salesOnly ? null : (
+        <Choice
+          legend="Used for"
+          value={kind}
+          onChange={(value) => {
+            setKind(value);
+            clearErrors("amount", "external_price_id");
+          }}
+          options={[
+            { value: "new", label: "New purchase", hint: "The first payment", disabled: busy },
+            {
+              value: "renewal",
+              label: "Renewal",
+              hint: "Renewals at the plan's price",
+              disabled: busy,
+            },
+            {
+              value: "locked",
+              label: "Locked price",
+              hint: "Renewals at a license's locked price",
+              disabled: busy,
+            },
+          ]}
+        />
+      )}
       <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-start gap-3">
         <Field label="Amount" error={errors.amount}>
           {(attrs) => (

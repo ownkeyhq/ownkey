@@ -1,8 +1,17 @@
-import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
-import { customerAccounts, customers, externalRefs, licenses, payments } from "../db/schema";
+import {
+  customerAccounts,
+  customers,
+  externalRefs,
+  licenses,
+  payments,
+  plans,
+  subscriptions,
+} from "../db/schema";
 import { isoOf } from "../licenses/dates";
+import { salesOnlyPlanId } from "../licenses/sales-only";
 import { dashboardUrls } from "../providers/dashboard-links";
 import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
@@ -55,6 +64,20 @@ export const dashboardCustomerOps = [
     handler: readCustomerSummaries,
   }),
 ];
+
+const salesOnlySubscriptionOut = z.object({
+  id: z.string(),
+  product_id: z.string(),
+  plan_id: z.string(),
+  connection_id: z.string(),
+  external_subscription_id: z.string(),
+  dashboard_url: z.string().nullable(),
+  status: z.enum(subscriptions.status.enumValues),
+  cancel_at_period_end: z.boolean(),
+  amount: z.int().nullable(),
+  currency: z.string().nullable(),
+  current_period_end: z.string().nullable(),
+});
 
 export const customerOps = [
   defineOp({
@@ -224,6 +247,64 @@ export const customerOps = [
         results: rows.map(({ customer, ...match }) => ({
           customer: toCustomer(customer),
           ...match,
+        })),
+      };
+    },
+  }),
+  defineOp({
+    name: "customers.listSubscriptions",
+    summary:
+      "List a customer's subscriptions to sales-only products, newest first. Subscriptions that pay for a license are on the license.",
+    scope: "read",
+    input: z.object({ customer: id("customer") }),
+    output: z.object({ subscriptions: z.array(salesOnlySubscriptionOut) }),
+    http: { method: "GET", path: "/v1/customers/{customer}/subscriptions" },
+    handler: async (ctx, input) => {
+      const { sellerId } = ctx.auth;
+      const planId = sql<string>`(
+        SELECT ${salesOnlyPlanId()} FROM payments
+        WHERE payments.connection_id = subscriptions.connection_id
+          AND payments.external_subscription_id = subscriptions.external_subscription_id
+          AND payments.customer_id = ${input.customer} AND ${salesOnlyPlanId()} IS NOT NULL
+        ORDER BY payments.paid_at DESC, payments.id DESC LIMIT 1)`;
+      const [, rows] = await Promise.all([
+        findCustomer(ctx, input.customer),
+        ctx.db
+          .select({
+            ...getTableColumns(subscriptions),
+            planId: plans.id,
+            productId: plans.productId,
+          })
+          .from(subscriptions)
+          .innerJoin(plans, eq(plans.id, planId))
+          .where(
+            and(
+              eq(subscriptions.sellerId, sellerId),
+              isNull(subscriptions.licenseId),
+              sql`(${subscriptions.connectionId}, ${subscriptions.externalSubscriptionId}) IN (
+                SELECT p.connection_id, p.external_subscription_id FROM payments p
+                WHERE p.customer_id = ${input.customer} AND p.seller_id = ${sellerId})`,
+            ),
+          )
+          .orderBy(desc(subscriptions.createdAt), desc(subscriptions.id)),
+      ]);
+      const dashboardUrl = await dashboardUrls(
+        ctx,
+        rows.map((row) => row.connectionId),
+      );
+      return {
+        subscriptions: rows.map((row) => ({
+          id: row.id,
+          product_id: row.productId,
+          plan_id: row.planId,
+          connection_id: row.connectionId,
+          external_subscription_id: row.externalSubscriptionId,
+          dashboard_url: dashboardUrl("subscription", row.connectionId, row.externalSubscriptionId),
+          status: row.status,
+          cancel_at_period_end: row.cancelAtPeriodEnd,
+          amount: row.amount,
+          currency: row.currency,
+          current_period_end: row.currentPeriodEnd,
         })),
       };
     },

@@ -24,11 +24,14 @@ import {
   insertPayment,
   insertRefund,
   licenseOfSubscription,
+  type NewPayment,
+  type NewRefund,
   recordChargebackPeriod,
   type Statement,
   settle,
   statement,
 } from "../../licenses/ledger";
+import { keepsSalesOnly, salesOnlyPlanId } from "../../licenses/sales-only";
 import {
   type GraceSnapshotColumns,
   graceSnapshotColumns,
@@ -42,6 +45,7 @@ import {
 } from "../../notifications/notices";
 import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
+import { withProductFields } from "../../ops/shared";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { email } from "../lemonsqueezy/records";
 import { currencyCode, minorUnits, type TaxBehavior } from "../money";
@@ -140,6 +144,7 @@ interface Scope {
   now: string;
   notices?: boolean;
   graceColumns?: GraceSnapshotColumns;
+  salesOnly?: boolean;
 }
 
 interface PlanRef {
@@ -154,27 +159,31 @@ interface PlanRef {
   intervalCount: number;
   supportInterval: "month" | "year" | null;
   supportIntervalCount: number | null;
+  salesOnly: boolean;
 }
 
 async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
-  const [row] = await ctx.db
-    .select({
-      id: plans.id,
-      productId: plans.productId,
-      brandId: products.brandId,
-      keyPrefix: products.keyPrefix,
-      activationLimit: plans.activationLimit,
-      renewalAmount: plans.renewalAmount,
-      currency: plans.currency,
-      interval: plans.interval,
-      intervalCount: plans.intervalCount,
-      supportInterval: plans.supportInterval,
-      supportIntervalCount: plans.supportIntervalCount,
-    })
-    .from(plans)
-    .innerJoin(products, eq(products.id, plans.productId))
-    .where(where)
-    .limit(1);
+  const [row] = await withProductFields(({ salesOnly }) =>
+    ctx.db
+      .select({
+        id: plans.id,
+        productId: plans.productId,
+        brandId: products.brandId,
+        keyPrefix: products.keyPrefix,
+        activationLimit: plans.activationLimit,
+        renewalAmount: plans.renewalAmount,
+        currency: plans.currency,
+        interval: plans.interval,
+        intervalCount: plans.intervalCount,
+        supportInterval: plans.supportInterval,
+        supportIntervalCount: plans.supportIntervalCount,
+        salesOnly,
+      })
+      .from(plans)
+      .innerJoin(products, eq(products.id, plans.productId))
+      .where(where)
+      .limit(1),
+  );
   return row ?? null;
 }
 
@@ -215,6 +224,42 @@ async function planOfPolarProduct(
   if (!price) return null;
   const plan = await planRef(ctx, eq(plans.id, price.planId));
   return plan && { ...plan, fromEarlierProduct: price.kind === "renewal" };
+}
+
+/**
+ * The plan a Polar product sells now, for an order or a subscription update. `withoutLicense` says
+ * that the subscription's latest payment was a sales-only one, so its buyer has no key yet.
+ */
+async function soldPlan(
+  ctx: OpContext,
+  s: Scope,
+  sold: { orderId?: string; subscriptionId: string | null; productId: string | null },
+): Promise<{ plan: PlanRef | null; withoutLicense: boolean } | null> {
+  if (!s.salesOnly) return null;
+  const last = await statement(
+    s.d1,
+    sql`SELECT plan_id AS planId, external_payment_id = ${sold.orderId ?? null} AS recorded,
+        (SELECT license_id FROM subscriptions WHERE connection_id = ${s.connectionId}
+          AND external_subscription_id = ${sold.subscriptionId}) AS licenseId
+      FROM payments
+      WHERE connection_id = ${s.connectionId}
+        AND (external_payment_id = ${sold.orderId ?? null} OR external_subscription_id = ${sold.subscriptionId})
+      ORDER BY recorded DESC, paid_at DESC, id DESC LIMIT 1`,
+  ).first<{ planId: string | null; recorded: number | null; licenseId: string | null }>();
+  const known = last?.planId ?? undefined;
+  const knownPlan = async () => (known ? planRef(ctx, eq(plans.id, known)) : null);
+  if (last?.recorded && known) {
+    const plan = await knownPlan();
+    return { plan: plan && { ...plan, salesOnly: true }, withoutLicense: false };
+  }
+  const mapped =
+    sold.productId === null
+      ? null
+      : await planOfPolarProduct(ctx, s.connectionId, sold.productId, known);
+  return {
+    plan: mapped ?? (await knownPlan()),
+    withoutLicense: known !== undefined && last?.licenseId == null,
+  };
 }
 
 type CheckoutRow = typeof checkouts.$inferSelect;
@@ -458,9 +503,27 @@ export function subscriptionLinkRecords(
           updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND license_id IS NULL
           AND external_subscription_id = ${externalId}
+          AND ${salesOnlyPlanId()} IS NULL
           AND ${attachedLicense} IS NOT NULL`,
     ),
     ...settle(s.d1, attachedLicense, s.now),
+  ];
+}
+
+/**
+ * Records a subscription to a sales-only product. A key it paid for before keeps its paid time and
+ * no longer renews with it.
+ */
+function salesOnlySubscriptionRecords(s: Scope, sub: PolarSubscription): Statement[] {
+  return [
+    statement(
+      s.d1,
+      sql`UPDATE subscriptions SET license_id = NULL, updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
+          AND license_id IS NOT NULL
+          AND (provider_updated_at IS NULL OR provider_updated_at <= ${snapshotTime(sub)})`,
+    ),
+    ...subscriptionSnapshot(s, sub, sql`NULL`, sql`1`),
   ];
 }
 
@@ -592,7 +655,87 @@ export interface AppliedEvent {
   processedWhen?: SQL | undefined;
 }
 
-const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
+const paymentKinds = new Map<string, NewPayment["kind"]>([
+  ["purchase", "new"],
+  ["subscription_create", "new"],
+  ["subscription_cycle", "renewal"],
+  ["subscription_meter_cycle", "renewal"],
+  ["subscription_update", "upgrade"],
+]);
+
+function orderPayment(
+  s: Scope,
+  order: PolarOrder,
+  money: ReturnType<typeof polarPaymentMoney>,
+  p: Pick<NewPayment, "license" | "kind" | "importedAt" | "salesOnlyPlanId" | "checkoutId">,
+  moneyColumns = true,
+): Statement {
+  return insertPayment(
+    s.d1,
+    {
+      ...p,
+      id: newId("pay"),
+      sellerId: s.sellerId,
+      connectionId: s.connectionId,
+      customerId: customerOf(s, order.customer),
+      externalPaymentId: order.id,
+      externalSubscriptionId: order.subscription_id,
+      externalOrderId: order.id,
+      amount: money.amount ?? order.net_amount,
+      currency: money.currency ?? order.currency.toUpperCase(),
+      money: moneyColumns ? money : null,
+      paidAt: isoOf(order.created_at),
+    },
+    s.now,
+  );
+}
+
+/** A sales-only order from before Ownkey heard of it: recorded without a sale notification. */
+export function pastSaleRecords(s: Scope, order: PolarOrder, planId: string): Statement[] {
+  const kind = paymentKinds.get(order.billing_reason);
+  if (!kind) throw new PermanentError(`order ${order.id}: billing reason ${order.billing_reason}`);
+  const sub = order.subscription;
+  return [
+    ...customerRecords(
+      s,
+      order.customer,
+      order.customer.billing_address?.country ?? order.billing_address?.country,
+    ),
+    orderPayment(s, order, polarPaymentMoney(order), {
+      license: sql`NULL`,
+      kind,
+      importedAt: s.now,
+      salesOnlyPlanId: planId,
+    }),
+    // A stored subscription stays as its events left it, so none of their notifications is lost.
+    ...(sub
+      ? subscriptionSnapshot(
+          s,
+          sub,
+          sql`NULL`,
+          sql`NOT EXISTS (SELECT 1 FROM subscriptions WHERE connection_id = ${s.connectionId}
+            AND external_subscription_id = ${sub.id})`,
+        )
+      : []),
+  ];
+}
+
+/** Null without a refund. The provider reports the total refunded so far. */
+export function orderRefund(s: Scope, order: PolarOrder): NewRefund | null {
+  if (order.refunded_amount <= 0) return null;
+  return {
+    id: newId("ref"),
+    sellerId: s.sellerId,
+    connectionId: s.connectionId,
+    externalPaymentId: order.id,
+    externalRefundId: `order:${order.id}:refunded:${order.refunded_amount}`,
+    kind: "refund",
+    refunded: order.refunded_amount,
+    providerTotal: order.net_amount,
+    refundedAt: isoOf(order.modified_at ?? order.created_at),
+  };
+}
+
 const checkoutTax = z.object({
   id: z.uuid(),
   status: z.literal("succeeded"),
@@ -654,7 +797,19 @@ async function orderPaid(
   const renewalCheckout = checkout?.kind === "renewal" && checkout.licenseId !== null;
   const cycle = order.billing_reason === "subscription_cycle";
   const upgrade = order.billing_reason === "subscription_update";
-  if (!paidReasons.has(order.billing_reason) && !upgrade) {
+  const metered = order.billing_reason === "subscription_meter_cycle";
+  const orderKind = paymentKinds.get(order.billing_reason);
+  const ofSubscription = (cycle || upgrade || metered) && order.subscription_id !== null;
+  const sold =
+    renewalCheckout && !ofSubscription
+      ? null
+      : await soldPlan(ctx, s, {
+          orderId: order.id,
+          subscriptionId: order.subscription_id,
+          productId: order.product_id,
+        });
+  let sale = sold?.plan?.salesOnly ? sold.plan : null;
+  if (!orderKind || (metered && !sale)) {
     throw new PermanentError(`order ${order.id}: billing reason ${order.billing_reason}`);
   }
 
@@ -663,14 +818,20 @@ async function orderPaid(
     order.customer,
     order.customer.billing_address?.country ?? order.billing_address?.country,
   );
-  let license: SQL;
-  if (renewalCheckout) {
+  // A subscription that moved from a sales-only product gets its key with this payment.
+  const firstLicensed = ofSubscription && sold?.withoutLicense ? sold.plan : null;
+  let license = sql`NULL`;
+  let paidThrough: { endsAt: string | null } | null = null;
+  if (sale) {
+    // Nothing to issue.
+  } else if (renewalCheckout && !firstLicensed) {
     license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`;
-  } else if ((cycle || upgrade) && order.subscription_id !== null) {
+  } else if (ofSubscription && order.subscription_id !== null && !firstLicensed) {
     license = licenseOfSubscription(connection.id, order.subscription_id);
   } else {
-    const plan =
-      checkout === null
+    const plan = firstLicensed
+      ? firstLicensed
+      : checkout === null
         ? order.product_id === null
           ? null
           : await planOfPolarProduct(ctx, connection.id, order.product_id)
@@ -685,12 +846,19 @@ async function orderPaid(
     if (plan === null) {
       throw new PermanentError(`order ${order.id}: product ${order.product_id} has no plan`);
     }
-    const selected =
-      offer && plan.interval !== null
-        ? { ...plan, renewalAmount: offer.amount, currency: offer.currency }
-        : plan;
-    out.push(...issueLicense(s, order, selected, paidAt));
-    license = licenseOfPolarOrder(s.sellerId, order.id);
+    if (plan.salesOnly) {
+      sale = plan;
+    } else {
+      const selected =
+        offer && plan.interval !== null
+          ? { ...plan, renewalAmount: offer.amount, currency: offer.currency }
+          : plan;
+      out.push(...issueLicense(s, order, selected, paidAt));
+      license = licenseOfPolarOrder(s.sellerId, order.id);
+      if (firstLicensed && upgrade) {
+        paidThrough = { endsAt: upgradePaidThrough(order, plan, paidAt) };
+      }
+    }
   }
 
   const moneyColumns = await hasPaymentMoneyColumns(s.d1);
@@ -699,7 +867,13 @@ async function orderPaid(
     moneyColumns ? await checkoutTaxBehavior(ctx, connection, order) : null,
   );
   const sub = order.subscription;
-  if (cycle && sub && sub.id === order.subscription_id && sub.product_id === order.product_id) {
+  if (
+    !sale &&
+    cycle &&
+    sub &&
+    sub.id === order.subscription_id &&
+    sub.product_id === order.product_id
+  ) {
     out.push(
       ...(await planChangeRecords(
         s,
@@ -731,29 +905,34 @@ async function orderPaid(
     );
   }
   out.push(
-    insertPayment(
-      s.d1,
+    orderPayment(
+      s,
+      order,
+      money,
       {
-        id: newId("pay"),
-        sellerId: s.sellerId,
-        connectionId: connection.id,
-        customerId: customerOf(s, order.customer),
         license,
-        checkoutId: checkout?.id ?? null,
-        externalPaymentId: order.id,
-        externalSubscriptionId: order.subscription_id,
-        externalOrderId: order.id,
-        kind: upgrade ? "upgrade" : renewalCheckout || cycle ? "renewal" : "new",
-        amount: money.amount ?? order.net_amount,
-        currency: money.currency ?? order.currency.toUpperCase(),
-        money: moneyColumns ? money : null,
-        paidAt,
+        checkoutId: renewalCheckout && (sale || firstLicensed) ? null : (checkout?.id ?? null),
+        kind: renewalCheckout && !upgrade ? "renewal" : orderKind,
         importedAt: null,
+        salesOnlyPlanId: sale?.id,
       },
-      s.now,
+      moneyColumns,
     ),
     ...paymentNotice(s, order.id),
   );
+  if (paidThrough) {
+    // The ledger gives an upgrade payment no period of its own.
+    out.push(
+      statement(
+        s.d1,
+        sql`INSERT INTO license_periods (id, seller_id, license_id, payment_id, starts_at, ends_at, created_at, updated_at)
+          SELECT ${newId("per")}, seller_id, license_id, id, paid_at, ${paidThrough.endsAt}, ${s.now}, ${s.now}
+          FROM payments WHERE connection_id = ${s.connectionId} AND external_payment_id = ${order.id}
+            AND license_id IS NOT NULL
+          ON CONFLICT (payment_id) DO NOTHING`,
+      ),
+    );
+  }
   // Polar copies the first answer onto every renewal order, so a renewal is not new consent.
   if (order.billing_reason === "purchase" || order.billing_reason === "subscription_create") {
     out.push(
@@ -781,7 +960,9 @@ async function orderPaid(
   if (order.subscription) {
     out.push(
       ...polarSubscriptionNotices(s, order.subscription),
-      ...subscriptionRecords(s, order.subscription, license),
+      ...(sale
+        ? salesOnlySubscriptionRecords(s, order.subscription)
+        : subscriptionRecords(s, order.subscription, license)),
     );
   } else if (order.subscription_id !== null) {
     out.push(
@@ -800,32 +981,56 @@ async function orderPaid(
   };
 }
 
-async function orderRefunded(ctx: OpContext, s: Scope, order: PolarOrder): Promise<Statement[]> {
-  if (order.refunded_amount <= 0) return [];
-  const [payment] = await ctx.d1
-    .prepare("SELECT license_id FROM payments WHERE connection_id = ? AND external_payment_id = ?")
-    .bind(s.connectionId, order.id)
-    .all<{ license_id: string | null }>()
-    .then((r) => r.results);
-  // The refund needs its payment; the order's own order.paid may still be on its way.
-  if (!payment) throw new Error(`the payment of order ${order.id} is not known yet`);
+/** A prorated order pays for the rest of the period the subscription is in. */
+function upgradePaidThrough(order: PolarOrder, plan: PlanRef, paidAt: string): string | null {
+  const periodEnd = order.subscription?.current_period_end;
+  if (periodEnd && isoOf(periodEnd) > paidAt) return isoOf(periodEnd);
+  return plan.interval === null ? null : addInterval(paidAt, plan.interval, plan.intervalCount);
+}
+
+const orderPaidDelayMs = 24 * 60 * 60 * 1000;
+
+async function orderRefunded(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  s: Scope,
+  order: PolarOrder,
+): Promise<Statement[]> {
+  const refund = orderRefund(s, order);
+  if (!refund) return [];
+  const payment = await statement(
+    ctx.d1,
+    sql`SELECT ${salesOnlyPlanId()} AS planId FROM payments
+      WHERE connection_id = ${s.connectionId} AND external_payment_id = ${order.id}`,
+  ).first<{ planId: string | null }>();
+  let salePlanId = payment?.planId ?? null;
+  const before: Statement[] = [];
+  if (!payment) {
+    const orderedAt = Date.parse(order.created_at);
+    const paidEventMissed =
+      orderedAt < Date.parse(connection.createdAt) ||
+      orderedAt < ctx.now().getTime() - orderPaidDelayMs;
+    const sold = paidEventMissed
+      ? await soldPlan(ctx, s, {
+          subscriptionId: order.subscription_id,
+          productId: order.product_id,
+        })
+      : null;
+    // The refund needs its payment; the order's own order.paid may still be on its way.
+    if (!sold?.plan?.salesOnly) {
+      throw new Error(`the payment of order ${order.id} is not known yet`);
+    }
+    salePlanId = sold.plan.id;
+    before.push(...pastSaleRecords(s, order, salePlanId));
+  }
   const license = sql`(SELECT license_id FROM payments WHERE connection_id = ${s.connectionId} AND external_payment_id = ${order.id})`;
-  const refund = {
-    id: newId("ref"),
-    sellerId: s.sellerId,
-    connectionId: s.connectionId,
-    externalPaymentId: order.id,
-    externalRefundId: `order:${order.id}:refunded:${order.refunded_amount}`,
-    kind: "refund" as const,
-    refunded: order.refunded_amount,
-    providerTotal: order.net_amount,
-    refundedAt: isoOf(order.modified_at ?? order.created_at),
-  };
   return [
+    ...before,
     insertRefund(s.d1, refund, s.now),
     ...refundNotice(s, refund.externalRefundId),
     ...settle(s.d1, license, s.now),
-    ...recordRefundCancellation(s.d1, refund, s.now),
+    // Ownkey records sales-only subscriptions and leaves canceling them to the seller.
+    ...(salePlanId === null ? recordRefundCancellation(s.d1, refund, s.now) : []),
   ];
 }
 
@@ -835,12 +1040,11 @@ async function orderDisputed(
   dispute: z.output<typeof polarChargeback>,
 ): Promise<Statement[]> {
   if (dispute.status === "won") return [];
-  const payment = await ctx.d1
-    .prepare(
-      "SELECT id, amount, currency FROM payments WHERE connection_id = ? AND external_payment_id = ?",
-    )
-    .bind(s.connectionId, dispute.order_id)
-    .first<{ id: string; amount: number; currency: string }>();
+  const payment = await statement(
+    ctx.d1,
+    sql`SELECT id, amount, currency, ${salesOnlyPlanId()} AS planId FROM payments
+      WHERE connection_id = ${s.connectionId} AND external_payment_id = ${dispute.order_id}`,
+  ).first<{ id: string; amount: number; currency: string; planId: string | null }>();
   if (!payment) throw new Error("the disputed Polar order is not known yet");
   if (payment.currency !== dispute.currency)
     throw new PermanentError("Polar dispute currency does not match the payment");
@@ -861,7 +1065,7 @@ async function orderDisputed(
     ...refundNotice(s, refund.externalRefundId),
     ...recordChargebackPeriod(s.d1, refund),
     ...settle(s.d1, sql`(SELECT license_id FROM payments WHERE id = ${payment.id})`, s.now),
-    ...recordRefundCancellation(s.d1, refund, s.now),
+    ...(payment.planId === null ? recordRefundCancellation(s.d1, refund, s.now) : []),
   ];
 }
 
@@ -985,6 +1189,7 @@ export async function applyPolarEvent(
       event.type === "order.paid" || event.type.startsWith("subscription.")
         ? await graceSnapshotColumns(ctx.d1)
         : null,
+    salesOnly: await keepsSalesOnly(ctx.d1),
   };
   const parse = <T extends z.ZodType>(schema: T): z.output<T> => {
     const parsed = schema.safeParse(event.data);
@@ -995,10 +1200,23 @@ export async function applyPolarEvent(
   };
   if (event.type === "order.paid") return orderPaid(ctx, connection, s, parse(polarOrder));
   if (event.type === "order.refunded") {
-    return { statements: await orderRefunded(ctx, s, parse(polarOrder)), followUp: null };
+    return {
+      statements: await orderRefunded(ctx, connection, s, parse(polarOrder)),
+      followUp: null,
+    };
   }
   if (event.type === "chargeback.created") {
     return { statements: await orderDisputed(ctx, s, parse(polarChargeback)), followUp: null };
+  }
+  if (event.type === "subscription.migrated" || subscriptionEvents.has(event.type)) {
+    const sub = parse(polarSubscription);
+    const sold = await soldPlan(ctx, s, { subscriptionId: sub.id, productId: sub.product_id });
+    if (sold?.plan?.salesOnly) {
+      return {
+        statements: [...polarSubscriptionNotices(s, sub), ...salesOnlySubscriptionRecords(s, sub)],
+        followUp: null,
+      };
+    }
   }
   if (event.type === "subscription.migrated") {
     return subscriptionMigrated(ctx, s, event, parse(polarSubscription));

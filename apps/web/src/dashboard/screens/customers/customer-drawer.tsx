@@ -28,6 +28,7 @@ import {
   type Connections,
   CustomerDetails,
   CustomerLicenses,
+  CustomerSubscriptions,
   Emails,
   Payments,
 } from "./customer-tabs.tsx";
@@ -91,6 +92,19 @@ export function CustomerDrawer({
   const ownPayments = filterReady
     ? records.transactions?.filter((payment) => !brand || payment.brand_id === brand)
     : undefined;
+  const hasSubscriptions =
+    ownPayments?.some((payment) => payment.plan_id && payment.external_subscription_id) ?? false;
+  const subscriptions = useOp(
+    "customers.listSubscriptions",
+    { customer: id },
+    { enabled: hasSubscriptions },
+  );
+  const ownSubscriptions = records.catalogReady
+    ? subscriptions.data?.subscriptions.filter(
+        (item) => !brand || records.catalog(item).product?.brand_id === brand,
+      )
+    : undefined;
+  const subscriptionsFailed = failedOf(subscriptions) ?? records.catalogFailed;
   const detail = licenseId
     ? {
         id: licenseId,
@@ -180,6 +194,24 @@ export function CustomerDrawer({
               <Skeleton label="Loading licenses…" />
             )}
           </DrawerSection>
+          {hasSubscriptions && ownSubscriptions?.length !== 0 ? (
+            <DrawerSection id="customer-subscriptions" title="Subscriptions">
+              {ownSubscriptions ? (
+                <CustomerSubscriptions
+                  subscriptions={ownSubscriptions}
+                  catalog={records.catalog}
+                  connections={records.connectionNames}
+                />
+              ) : subscriptionsFailed?.error ? (
+                <LoadFailure
+                  error={subscriptionsFailed.error}
+                  retry={() => void subscriptionsFailed.refetch()}
+                />
+              ) : (
+                <Skeleton label="Loading subscriptions…" />
+              )}
+            </DrawerSection>
+          ) : null}
           <DrawerSection id="customer-payments" title="Payments">
             {records.payments.error && !records.transactions ? (
               <LoadFailure

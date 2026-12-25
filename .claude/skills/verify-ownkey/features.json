@@ -4249,6 +4249,121 @@
       "seller": "full"
     },
     {
+      "id": "product-sales-only",
+      "title": "Read a sales-only product without license settings or releases",
+      "path": "/products/prd_verifybackup",
+      "route": "/products",
+      "url": "^/products/prd_verifybackup$",
+      "steps": [
+        { "wait": "role=dialog >> text=\"Ready to record\"" },
+        { "hidden": "role=dialog >> dt:text-is(\"Key prefix\")" },
+        { "hidden": "role=dialog >> #product-releases" }
+      ],
+      "proof": [
+        "role=dialog[name=/^Cloud Backup/] >> div:has(> dt:text-is(\"Type\")) >> text=\"Sales only\"",
+        "role=dialog >> #product-plans >> role=button[name=/^Backup Monthly/]",
+        "role=dialog >> role=button[name=\"Import from Polar\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/licenses/sales-only.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "product-sales-only-import",
+      "title": "Import past Polar sales page by page and keep the count when a page fails",
+      "path": "/products/prd_verifybackup",
+      "route": "/products",
+      "url": "^/products/prd_verifybackup$",
+      "steps": [
+        {
+          "respond": "**/app/ops/products.importPolarSales",
+          "with": [
+            { "status": 200, "body": { "imported": 50, "next_page": 2 } },
+            {
+              "status": 409,
+              "body": {
+                "error": {
+                  "code": "provider_unauthorized",
+                  "message": "Polar refused the organization token"
+                }
+              }
+            }
+          ]
+        },
+        { "click": "role=dialog >> role=button[name=\"Import from Polar\"s]" }
+      ],
+      "proof": [
+        "role=dialog >> text=\"50 sales imported.\"",
+        "role=dialog >> role=alert >> text=\"Polar refused the organization token\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/providers/polar/import-sales.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "product-create-sales-only",
+      "title": "Create a sales-only product and add a plan without license terms",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products/prd_[\\w-]+\\?tab=plans$",
+      "steps": [
+        { "click": "role=button[name=\"Create product\"s] >> nth=0" },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Verify catalog sales"
+        },
+        { "click": "role=dialog >> label:has-text(\"Sales only\")" },
+        { "hidden": "role=dialog >> role=textbox[name=\"Key prefix\"s]" },
+        { "click": "role=dialog >> role=button[name=\"Create product\"s]" },
+        { "wait": "role=dialog[name=/^Verify catalog sales/] >> text=\"No plans yet\"" },
+        { "click": "role=dialog >> #product-plans >> role=button[name=\"Create plan\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"s]", "value": "Verify catalog pro" },
+        { "hidden": "role=dialog >> role=spinbutton[name=\"Production sites\"s]" },
+        { "click": "role=dialog >> role=button[name=\"Create plan\"s]" }
+      ],
+      "proof": [
+        "role=dialog >> text=\"Verify catalog pro has no Polar product.\"",
+        "role=dialog >> div:has(> dt:text-is(\"Type\")) >> text=\"Sales only\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/licenses/sales-only.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "customer-sales-only-subscriptions",
+      "title": "See a customer's sales-only subscriptions and the product of a payment",
+      "path": "/customers/cus_verifysales",
+      "route": "/customers",
+      "url": "^/customers/cus_verifysales\\?.*payment=pay_verifybackup",
+      "steps": [
+        { "wait": "role=dialog >> #customer-subscriptions >> text=\"Backup Yearly\"" },
+        { "wait": "role=dialog >> #customer-subscriptions >> text=\"Past due\"" },
+        { "wait": "role=dialog >> #customer-subscriptions >> text=/^Ends /" },
+        { "click": "role=dialog >> #customer-payments >> role=button >> nth=0" }
+      ],
+      "proof": "role=dialog >> role=link[name=/Cloud Backup · Backup Monthly/]",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "apps/web/src/dashboard/screens/payments/payment-drawer.tsx",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
+    },
+    {
       "id": "product-create-duplicate-slug",
       "title": "Keep the form and show a taken slug beside its field",
       "path": "/products",

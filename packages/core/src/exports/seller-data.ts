@@ -17,7 +17,7 @@ import {
   matchQueue,
   migratedActivationTable,
   migratedLicenseTable,
-  payments,
+  migratedPaymentTable,
   planGrants,
   plans,
   products,
@@ -36,6 +36,7 @@ import {
 } from "../db/schema";
 import { latestDeliveryId, missingDeliveryTable } from "../emails/delivery";
 import { missingOffSpans } from "../licenses/off-spans";
+import { missingSalesOnly } from "../licenses/sales-only";
 import type { Db, OpContext } from "../ops/context";
 
 type Row = Record<string, unknown>;
@@ -56,6 +57,7 @@ type ProjectionOptions = {
 const pageSize = 500;
 const licenses = migratedLicenseTable();
 const activations = migratedActivationTable();
+const payments = migratedPaymentTable();
 
 function portableUrl(value: unknown) {
   if (typeof value !== "string" || /[?#]/.test(value)) return null;
@@ -135,7 +137,8 @@ function projection<Table extends SQLiteTable>(
             .all();
         const batch = await read().catch((error) => {
           // This release also runs before the migration that adds the table or column.
-          if (!missingDeliveryTable(error) && !missingOffSpans(error)) throw error;
+          if (!missingDeliveryTable(error) && !missingOffSpans(error) && !missingSalesOnly(error))
+            throw error;
           selected = { ...fields, ...withoutValues(computed) };
           return read();
         });
@@ -215,6 +218,7 @@ const sellerExportTables = [
     ],
     {
       sortBy: products.slug,
+      computed: { sales_only: migrated(products, products.salesOnly) },
       transform: (row) => ({ ...row, logo_url: portableUrl(row.logo_url) }),
     },
   ),
@@ -321,7 +325,11 @@ const sellerExportTables = [
       "paidAt",
       "importedAt",
     ],
-    { sortBy: payments.paidAt, tieBy: payments.id },
+    {
+      sortBy: payments.paidAt,
+      tieBy: payments.id,
+      computed: { plan_id: migrated(payments, payments.planId) },
+    },
   ),
   owned(
     refunds,
