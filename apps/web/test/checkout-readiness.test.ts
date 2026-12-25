@@ -130,6 +130,11 @@ test("an imported plan is no blocker when its equivalent sells on the checkout c
   expect(readiness([plan({ name: " personal " }), imported])).toEqual({ state: "ready" });
 });
 
+test("a plan kept only for earlier renewals is no blocker beside its equivalent", () => {
+  const earlier = plan({ provider_prices: [price("con_old", { kind: "renewal" })] });
+  expect(readiness([plan(), earlier])).toEqual({ state: "ready" });
+});
+
 test.each([
   { name: "another name", plans: [plan({ name: "Agency" }), imported] },
   {
@@ -144,6 +149,18 @@ test.each([
     plans: [plan({ product_id: "prd_b" }), imported],
   },
   { name: "no price anywhere", plans: [plan(), { ...imported, provider_prices: [] }] },
+  {
+    name: "a price that no sale can match",
+    plans: [
+      plan(),
+      {
+        ...imported,
+        provider_prices: [
+          price("con_lemon", { external_product_id: null, external_price_id: null }),
+        ],
+      },
+    ],
+  },
   { name: "no equivalent with a price here", plans: [imported, { ...imported, id: "pln_b" }] },
 ])("an imported plan with $name still blocks checkout", ({ plans }) => {
   expect(readiness(plans)).toMatchObject({
