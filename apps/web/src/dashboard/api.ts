@@ -228,7 +228,7 @@ interface DashboardOps {
     input: { customer: string };
     output: {
       payments: (Output<"payments.listByCustomer">["payments"][number] &
-        PaymentMoney & { products: PaymentProduct[] })[];
+        PaymentMoney & { brand_id: string; products: PaymentProduct[] })[];
     };
   };
 }
