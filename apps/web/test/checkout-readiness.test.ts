@@ -132,6 +132,10 @@ test("an imported plan is no blocker when its equivalent sells on the checkout c
 
 test.each([
   { name: "another name", plans: [plan({ name: "Agency" }), imported] },
+  {
+    name: "a name that differs in a non-ASCII letter's case",
+    plans: [plan({ name: "Personal É" }), { ...imported, name: "Personal é" }],
+  },
   { name: "another billing interval", plans: [plan({ interval: "month" }), imported] },
   { name: "another interval count", plans: [plan({ interval_count: 2 }), imported] },
   { name: "another kind", plans: [plan({ kind: "bundle" }), imported] },
@@ -144,7 +148,7 @@ test.each([
 ])("an imported plan with $name still blocks checkout", ({ plans }) => {
   expect(readiness(plans)).toMatchObject({
     state: "blocked",
-    issue: { text: expect.stringContaining("Personal has no price") },
+    issue: { text: expect.stringMatching(/^Personal( é)? has no price/) },
   });
 });
 

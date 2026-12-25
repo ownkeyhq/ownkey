@@ -26,7 +26,8 @@ function checkoutPrice(plan: Plan, connection: Connection) {
 // An import adds its own plan next to the one on sale, and its licenses renew through that one.
 // Matches the equivalent plans in docs/licensing.md#upgrades.
 function soldAsEquivalent(plan: Plan, own: readonly Plan[], connection: Connection) {
-  const name = (value: Plan) => value.name.trim().toLowerCase();
+  const name = (value: Plan) =>
+    value.name.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   return (
     plan.provider_prices.some(
       (price) => price.connection_id !== connection.id && price.kind === "new",
