@@ -16,7 +16,7 @@ import { newId } from "../ids";
 import { accessStateAt, normalizeKey, pastDueAt, paymentGraceUntil } from "../licenses/access";
 import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
-import { historyTotal, licenseHistory } from "../licenses/history";
+import { disabledSince, historyTotal, licenseHistory } from "../licenses/history";
 import { buyerKeyVisible, hiddenBuyerPlans } from "../licenses/key-visibility";
 import { settle, statement } from "../licenses/ledger";
 import { keepsOffSpans, withOffSpan } from "../licenses/off-spans";
@@ -818,7 +818,6 @@ export const licenseOps = [
     http: { method: "POST", path: "/v1/licenses/{license}/enable" },
     handler: async (ctx, input) => {
       const now = nowIso(ctx);
-      const { disabledSpans, disabledAt } = migratedLicenses;
       return updateLicense(
         ctx,
         input.license,
@@ -827,7 +826,7 @@ export const licenseOps = [
           disabledReason: null,
           enabledAt: now,
           ...((await keepsOffSpans(ctx.d1)) && {
-            disabledSpans: withOffSpan(sql`${disabledSpans}`, sql`${disabledAt}`, now),
+            disabledSpans: withOffSpan(sql`licenses.disabled_spans`, disabledSince(), now),
           }),
         },
         isNotNull(licenses.disabledAt),

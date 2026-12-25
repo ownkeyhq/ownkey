@@ -1,5 +1,14 @@
 import { env } from "cloudflare:test";
-import { customers, licenses, sellerUsers, users } from "@ownkey/core/db/schema";
+import {
+  activations,
+  connections,
+  customers,
+  externalRefs,
+  licenses,
+  sellerUsers,
+  users,
+} from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { dashboard, signIn } from "./dashboard-keys";
@@ -10,6 +19,7 @@ const site = { site_url: "https://off-time.example.com" };
 let seller: Seller;
 let product: string;
 let plan: string;
+let brand: string;
 let cookie: string;
 
 beforeAll(async () => {
@@ -19,6 +29,7 @@ beforeAll(async () => {
   const catalog = await seedCatalog(seller, "-off-time");
   product = catalog.product.id;
   plan = catalog.plan.id;
+  brand = catalog.brand.id;
   const userId = "usr_off_time";
   const db = drizzle(env.DB);
   await db.batch([
@@ -129,5 +140,54 @@ it("a site activated again stays out of the days it was off", async () => {
   }
   expect(lastTen(await daily("overview.productionSiteHistory", window), "count")).toEqual([
     0, 1, 1, 0, 0, 1, 1, 0, 1, 1,
+  ]);
+});
+
+it("a site imported as off and activated that day counts from that day", async () => {
+  const counts = async () =>
+    lastTen(await daily("overview.productionSiteHistory", window), "count") as number[];
+  const before = await counts();
+  const { id, key } = await issue("off_import");
+  const { sellerId } = seller;
+  const importedAt = "2026-11-05T09:00:00.000Z";
+  const db = drizzle(env.DB);
+  await db.batch([
+    db.insert(connections).values({
+      id: "con_off_import",
+      sellerId,
+      brandId: brand,
+      provider: "edd",
+      state: "active",
+      mode: "live",
+      credentials: "",
+    }),
+    db.update(licenses).set({ source: "edd" }).where(eq(licenses.id, id)),
+    db.insert(externalRefs).values({
+      id: "xrf_off_import",
+      sellerId,
+      connectionId: "con_off_import",
+      kind: "edd-license",
+      externalId: "7",
+      targetId: id,
+      createdAt: importedAt,
+    }),
+    db.insert(activations).values({
+      id: "act_off_import",
+      sellerId,
+      licenseId: id,
+      productId: product,
+      instanceId: "edd-7",
+      siteUrl: site.site_url,
+      siteUrlNormalized: "off-time.example.com",
+      kind: "production",
+      firstSeenAt: importedAt,
+      lastSeenAt: importedAt,
+      deactivatedAt: importedAt,
+    }),
+  ]);
+  at("2026-11-05T10:00");
+  await call(`/v1/products/${product}/licenses/activate`, { key, ...site });
+  expect((await counts()).map((count, day) => count - (before[day] ?? 0))).toEqual([
+    0, 0, 0, 0, 1, 1, 1, 1, 1, 1,
   ]);
 });

@@ -104,7 +104,7 @@ export async function reconcileEddActivation(
     AND site_url_normalized = ${site.normalized} AND kind = ${site.kind} AND fingerprint_hash IS NULL`;
   const spans =
     observed.active && (await keepsOffSpans(d1))
-      ? sql`inactive_spans = ${withOffSpan(sql`inactive_spans`, sql`deactivated_at`, at)},`
+      ? sql`inactive_spans = ${withOffSpan(sql`inactive_spans`, sql`deactivated_at`, at, sql`first_seen_at`)},`
       : sql``;
   const write = expected
     ? sql`UPDATE activations SET ${spans} site_url = ${site.siteUrl}, deactivated_at = ${deactivatedAt},

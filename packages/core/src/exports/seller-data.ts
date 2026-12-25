@@ -35,6 +35,7 @@ import {
   webhookEndpoints,
 } from "../db/schema";
 import { latestDeliveryId, missingDeliveryTable } from "../emails/delivery";
+import { missingOffSpans } from "../licenses/off-spans";
 import type { Db, OpContext } from "../ops/context";
 
 type Row = Record<string, unknown>;
@@ -75,6 +76,11 @@ function latestDelivery(column: SQLiteColumn) {
   const name = sql.identifier(column.name);
   return sql`(SELECT latest.${name} FROM email_deliveries latest
     WHERE latest.id = ${latestDeliveryId})`.as(column.name);
+}
+
+/** Names the table, because SQLite reads a missing column that is only quoted as a string. */
+function migrated(table: SQLiteTable, column: SQLiteColumn) {
+  return sql`${table}.${sql.identifier(column.name)}`.mapWith(column).as(column.name);
 }
 
 function withoutValues(fields: Fields = {}): Fields {
@@ -128,8 +134,8 @@ function projection<Table extends SQLiteTable>(
             .limit(pageSize)
             .all();
         const batch = await read().catch((error) => {
-          // This release also runs before the migration that adds the table.
-          if (!missingDeliveryTable(error)) throw error;
+          // This release also runs before the migration that adds the table or column.
+          if (!missingDeliveryTable(error) && !missingOffSpans(error)) throw error;
           selected = { ...fields, ...withoutValues(computed) };
           return read();
         });
@@ -263,9 +269,11 @@ const sellerExportTables = [
       "externalOrderId",
       "enabledAt",
       "remindersOptedOutAt",
-      "disabledSpans",
     ],
-    { sortBy: licenses.keyNormalized },
+    {
+      sortBy: licenses.keyNormalized,
+      computed: { disabled_spans: migrated(licenses, licenses.disabledSpans) },
+    },
   ),
   owned(subscriptions, [
     "licenseId",
@@ -366,9 +374,9 @@ const sellerExportTables = [
       "firstSeenAt",
       "lastSeenAt",
       "deactivatedAt",
-      "inactiveSpans",
     ],
     {
+      computed: { inactive_spans: migrated(activations, activations.inactiveSpans) },
       transform: (row) => ({
         ...row,
         site_url_normalized:

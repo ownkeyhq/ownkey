@@ -164,7 +164,7 @@ export async function activate(
       THEN ${crypto.randomUUID()} ELSE activations.instance_id END`
     : sql`instance_id`;
   const spans = (await keepsOffSpans(d1))
-    ? sql`inactive_spans = ${withOffSpan(sql`inactive_spans`, sql`deactivated_at`, at)},`
+    ? sql`inactive_spans = ${withOffSpan(sql`inactive_spans`, sql`deactivated_at`, at, sql`first_seen_at`)},`
     : sql``;
   const reactivate = statement(
     d1,

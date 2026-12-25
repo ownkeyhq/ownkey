@@ -10,9 +10,19 @@ export function keepsOffSpans(d1: D1Database): Promise<boolean> {
   return hasColumn(d1, "licenses", "disabled_spans");
 }
 
-/** The spans with one that ends now. One inside a single UTC day changes no daily count. */
-export function withOffSpan(spans: SQL, from: SQL, now: string) {
-  return sql`CASE WHEN substr(${from}, 1, 10) < ${now.slice(0, 10)}
+export function missingOffSpans(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (/no such column: \S*(disabled|inactive)_spans/.test(cause.message)) return true;
+  }
+  return false;
+}
+
+/**
+ * The spans with one that ends now. One inside a single UTC day changes no daily count, unless the
+ * site was off when first seen: an imported site that was on counts from before its import.
+ */
+export function withOffSpan(spans: SQL, from: SQL, now: string, firstSeen = sql`NULL`) {
+  return sql`CASE WHEN substr(${from}, 1, 10) < ${now.slice(0, 10)} OR ${from} = ${firstSeen}
     THEN json_insert(coalesce(${spans}, '[]'), '$[#]', json_array(${from}, ${now})) ELSE ${spans} END`;
 }
 

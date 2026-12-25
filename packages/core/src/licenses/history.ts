@@ -114,20 +114,11 @@ export function historyTotal({ days, byProduct }: LicenseHistory, series: Histor
   return total;
 }
 
-export async function licenseHistory(
-  { db, d1 }: HistoryDb,
-  { sellerId, brand, products, from, to, now }: HistoryScope,
-  { series, pastDue }: { series: readonly HistorySeries[]; pastDue?: SQL },
-): Promise<LicenseHistory> {
-  const { start, days, first, last } = historyWindow(from, to, now);
-  const catalog = sql`${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
-    ${products === undefined ? sql`` : sql`AND licenses.product_id IN (SELECT value FROM json_each(${JSON.stringify(products)}))`}`;
-  const importedCoverage = addIntervalSql(
-    sql.raw("pay.paid_at"),
-    sql.raw("pl.interval"),
-    sql.raw("pl.interval_count"),
-  );
-  const wanted = new Set(series);
+/**
+ * When a disabled row of `licenses` went off. An import disables on its own date, so such a license
+ * counts from its latest refund, else from the end of its last period, else from its creation.
+ */
+export function disabledSince() {
   const importDisable = sql`licenses.enabled_at IS NULL AND licenses.disabled_reason = 'manual' AND (
     (licenses.source = 'edd' AND EXISTS (
       SELECT 1 FROM external_refs ref
@@ -148,14 +139,31 @@ export async function licenseHistory(
     WHERE licenses.source = 'edd' AND ref.target_id = licenses.id
       AND ref.seller_id = licenses.seller_id AND ref.kind = ${eddOrderLicenseRef}
   ))`;
-  const disableDate = wanted.has("disabled")
-    ? sql`CASE WHEN licenses.disabled_at <= ${last} AND ${importDisable} THEN min(licenses.disabled_at, coalesce(
+  return sql`CASE WHEN ${importDisable} THEN min(licenses.disabled_at, coalesce(
       ${latestRefund},
       (SELECT lp.ends_at FROM license_periods lp
         WHERE lp.license_id = licenses.id AND lp.voided_at IS NULL
         ORDER BY lp.starts_at DESC, lp.id DESC LIMIT 1),
       licenses.created_at
-    )) ELSE licenses.disabled_at END`
+    )) ELSE licenses.disabled_at END`;
+}
+
+export async function licenseHistory(
+  { db, d1 }: HistoryDb,
+  { sellerId, brand, products, from, to, now }: HistoryScope,
+  { series, pastDue }: { series: readonly HistorySeries[]; pastDue?: SQL },
+): Promise<LicenseHistory> {
+  const { start, days, first, last } = historyWindow(from, to, now);
+  const catalog = sql`${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
+    ${products === undefined ? sql`` : sql`AND licenses.product_id IN (SELECT value FROM json_each(${JSON.stringify(products)}))`}`;
+  const importedCoverage = addIntervalSql(
+    sql.raw("pay.paid_at"),
+    sql.raw("pl.interval"),
+    sql.raw("pl.interval_count"),
+  );
+  const wanted = new Set(series);
+  const disableDate = wanted.has("disabled")
+    ? sql`CASE WHEN licenses.disabled_at <= ${last} THEN ${disabledSince()} ELSE licenses.disabled_at END`
     : sql`licenses.disabled_at`;
   const keepsSpans = await keepsOffSpans(d1);
   const parts: SQL[] = [];

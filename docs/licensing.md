@@ -184,5 +184,7 @@ from the dashboard.
 
 Enabling a license clears `disabled_at`, and activating a site again clears `deactivated_at`. The time it
 was off stays in `disabled_spans` or `inactive_spans` as `[[from, to], ...]`, oldest first, so the daily
-counts of licenses and sites keep past days as they were. A time off within one UTC day is not recorded,
-because it changes no daily count. Machine activations record none, because the daily counts cover sites.
+counts of licenses and sites keep past days as they were. For a license imported as disabled, that time
+starts at its latest refund, else at the end of its last period, else at its creation. A time off within
+one UTC day is not recorded, because it changes no daily count. Machine activations record none, because
+the daily counts cover sites.
