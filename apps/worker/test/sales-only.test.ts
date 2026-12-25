@@ -843,6 +843,15 @@ describe("importing past Polar sales", () => {
     expect(await kinds()).toEqual(["sale"]);
   });
 
+  it("stores the plan a subscription is on now, not the plan of its past order", async () => {
+    const yearly = await mapPlan(sales.product, "Yearly", "prod-poise-yearly");
+    const now = sub("sub_x", "prod-poise-yearly", { modifiedAt: ago(1) });
+    polar.orderList.push(sale("ord_x1", { createdAt: ago(40), subscription: now }));
+    expect((await importPage()).body.imported).toBe(1);
+    expect(await paymentRow("ord_x1")).toMatchObject({ plan_id: sales.plan.id });
+    expect(await subscriptionRow("sub_x")).toMatchObject({ plan_id: yearly.id });
+  });
+
   it("keeps a subscription that has moved to a licensed product ready for its key", async () => {
     const now = sub("sub_w", licensedPolarProduct, { modifiedAt: ago(1) });
     polar.orderList.push(sale("ord_w1", { createdAt: ago(40), subscription: now }));

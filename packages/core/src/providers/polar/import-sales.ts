@@ -122,7 +122,7 @@ export async function importPolarSales(
     if (!planId) return [];
     const refund = orderRefund(s, order);
     return [
-      ...pastSaleRecords(s, order, planId),
+      ...pastSaleRecords(s, order, planId, planOf.get(order.subscription?.product_id ?? null)),
       ...(refund ? [insertRefund(s.d1, refund, s.now)] : []),
     ];
   });

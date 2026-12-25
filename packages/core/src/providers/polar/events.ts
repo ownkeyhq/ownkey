@@ -780,7 +780,13 @@ function orderPayment(
 }
 
 /** A sales-only order from before Ownkey heard of it: recorded without a sale notification. */
-export function pastSaleRecords(s: Scope, order: PolarOrder, planId: string): Statement[] {
+export function pastSaleRecords(
+  s: Scope,
+  order: PolarOrder,
+  planId: string,
+  /** The sales-only plan of the embedded subscription, when it may be on another Polar product. */
+  currentPlanId?: string,
+): Statement[] {
   const kind = paymentKinds.get(order.billing_reason);
   if (!kind) throw new PermanentError(`order ${order.id}: billing reason ${order.billing_reason}`);
   const sub = order.subscription;
@@ -804,7 +810,7 @@ export function pastSaleRecords(s: Scope, order: PolarOrder, planId: string): St
           sql`NULL`,
           sql`NOT EXISTS (SELECT 1 FROM subscriptions WHERE connection_id = ${s.connectionId}
             AND external_subscription_id = ${sub.id})`,
-          planOfSnapshot(order, sub, planId),
+          currentPlanId ?? planOfSnapshot(order, sub, planId),
         )
       : []),
   ];
