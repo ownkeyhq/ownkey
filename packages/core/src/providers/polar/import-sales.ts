@@ -1,12 +1,6 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import {
-  type ConnectionRow,
-  payments,
-  plans,
-  providerPrices,
-  subscriptions,
-} from "../../db/schema";
+import { type ConnectionRow, payments, plans, providerPrices } from "../../db/schema";
 import { insertRefund, type Statement } from "../../licenses/ledger";
 import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
@@ -98,21 +92,20 @@ export async function importPolarSales(
   const settled = answer.data.items.filter(
     (order) => order.paid && Date.parse(order.created_at) < settledBefore,
   );
-  const keyed = await ctx.db
-    .select({ id: subscriptions.externalSubscriptionId })
-    .from(subscriptions)
-    .where(
-      and(
-        eq(subscriptions.connectionId, connection.id),
-        isNotNull(subscriptions.licenseId),
-        sql`${subscriptions.externalSubscriptionId} IN (SELECT value FROM json_each(${JSON.stringify(settled.map((order) => order.subscription_id))}))`,
-      ),
-    );
-  const paysForKey = new Set(keyed.map(({ id }) => id));
+  const keyed = await ctx.db.all<{ id: string }>(
+    sql`WITH ids AS (SELECT value AS id FROM json_each(${JSON.stringify(settled.map((order) => order.subscription_id))}))
+      SELECT id FROM ids WHERE EXISTS (SELECT 1 FROM subscriptions s
+          WHERE s.connection_id = ${connection.id} AND s.external_subscription_id = ids.id
+            AND s.license_id IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM payments p
+          WHERE p.connection_id = ${connection.id} AND p.external_subscription_id = ids.id
+            AND p.license_id IS NOT NULL)`,
+  );
+  const paidForKey = new Set(keyed.map(({ id }) => id));
   const orders = settled.filter(
-    // Keys sold before the Polar product changed hands still renew with it.
+    // Keys sold before the Polar product changed hands renew with it, so its order may be theirs.
     ({ product_id, subscription_id }) =>
-      !shared.has(product_id) || subscription_id === null || !paysForKey.has(subscription_id),
+      !shared.has(product_id) || subscription_id === null || !paidForKey.has(subscription_id),
   );
   const known = await ctx.db
     .select({ id: payments.externalPaymentId })

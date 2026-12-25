@@ -275,18 +275,38 @@ describe("refunds of sales-only orders", () => {
     ).toEqual([]);
   });
 
-  it("records an old unknown order with its refund, and waits for a fresh one", async () => {
+  it("records an old unknown order with its refund", async () => {
     await deliver("order.refunded", sale("ord_old", { createdAt: ago(40), refunded: 500 }));
     expect(await paymentRow("ord_old")).toMatchObject({ plan_id: sales.plan.id });
     expect((await paymentRow("ord_old"))?.imported_at).not.toBeNull();
     expect(await kinds()).toEqual(["refund"]);
 
+    // A renewal Ownkey missed keeps its plan after the mapping is gone.
+    await deliver(
+      "order.paid",
+      sale("ord_r1", {
+        createdAt: ago(9),
+        subscription: sub("sub_r", undefined, { modifiedAt: ago(9) }),
+      }),
+    );
+    await env.DB.prepare("DELETE FROM provider_prices WHERE plan_id = ?").bind(sales.plan.id).run();
+    const missed = sale("ord_r2", {
+      createdAt: ago(3),
+      refunded: 1900,
+      reason: "subscription_cycle",
+      subscription: sub("sub_r", undefined, { modifiedAt: ago(3) }),
+    });
+    await deliver("order.refunded", missed);
+    expect(await paymentRow("ord_r2")).toMatchObject({ plan_id: sales.plan.id });
+  });
+
+  it("waits for the paid event of a fresh order", async () => {
     // The fixture's connection is minutes old, so an order from now can only be a live one.
     const fresh = { createdAt: new Date(Date.now() + 1000).toISOString() };
     await deliver("order.refunded", sale("ord_fresh", { ...fresh, refunded: 500 }));
     expect(await paymentRow("ord_fresh")).toBeUndefined();
     await deliver("order.paid", sale("ord_fresh", fresh));
-    expect(await kinds()).toEqual(["refund", "sale"]);
+    expect(await kinds()).toEqual(["sale"]);
   });
 });
 
@@ -522,6 +542,55 @@ describe("moving a subscription between products", () => {
     expect((await paymentRow("ord_k2"))?.license_id).not.toBeNull();
   });
 
+  it("credits each late order to the key of its own plan and issues no second one", async () => {
+    const otherPlan = await mapPlan(world.product, "Other", "prod-other");
+    const other = (id: string, daysAgo: number) => ({
+      ...cycle(id, daysAgo, true, "sub_p"),
+      product_id: "prod-other",
+      subscription: sub("sub_p", "prod-other", { modifiedAt: ago(daysAgo) }),
+    });
+    await deliver("order.paid", licensedFirst("ord_p1", "sub_p"));
+    // Polar charged nothing for the sales-only product before the next move.
+    await deliver("subscription.updated", sub("sub_p", undefined, { modifiedAt: ago(4) }));
+    await deliver("order.paid", other("ord_p2", 3));
+    await deliver("order.paid", cycle("ord_p3", 2, false, "sub_p"));
+    // Both orders of the licensed periods arrive after the last move.
+    await deliver("order.paid", cycle("ord_p4", 4.5, true, "sub_p"));
+    await Promise.all([
+      deliver("order.paid", other("ord_p5", 2.8)),
+      deliver("order.paid", other("ord_p6", 2.6)),
+    ]);
+    const { id } = await licenseOfOrder(world.seller.sellerId, "ord_p1");
+    const second = await licenseOfOrder(world.seller.sellerId, "ord_p2");
+    expect(second).toMatchObject({ plan_id: otherPlan.id });
+    expect(await count("licenses")).toBe(2);
+    expect(await paymentRow("ord_p4")).toMatchObject({ license_id: id });
+    for (const order of ["ord_p5", "ord_p6"]) {
+      expect(await paymentRow(order)).toMatchObject({ license_id: second.id });
+    }
+    expect(await subscriptionRow("sub_p")).toMatchObject({ license_id: null });
+    await deliver("order.paid", cycle("ord_p7", 1, true, "sub_p"));
+    expect(await paymentRow("ord_p7")).toMatchObject({ license_id: id });
+    expect(await count("licenses")).toBe(2);
+  });
+
+  it("issues one key for orders that arrive together after the subscription left its product", async () => {
+    await deliver(
+      "order.paid",
+      sale("ord_q1", {
+        createdAt: ago(5),
+        subscription: sub("sub_q", undefined, { modifiedAt: ago(5) }),
+      }),
+    );
+    await deliver("order.paid", cycle("ord_q4", 1, false, "sub_q"));
+    await Promise.all([
+      deliver("order.paid", cycle("ord_q2", 4, true, "sub_q")),
+      deliver("order.paid", cycle("ord_q3", 3, true, "sub_q")),
+    ]);
+    expect(await count("licenses")).toBe(1);
+    expect(await subscriptionRow("sub_q")).toMatchObject({ license_id: null });
+  });
+
   it("fails an order after a move to an unmapped product and keeps the subscription current", async () => {
     await deliver(
       "order.paid",
@@ -541,13 +610,18 @@ describe("moving a subscription between products", () => {
         subscription: moved,
       }),
     );
+    await deliver("order.paid", {
+      ...order("ord_l3", { reason: "subscription_cycle", createdAt: ago(1), subscription: moved }),
+      product_id: null,
+    });
+    expect(await paymentRow("ord_l3")).toBeUndefined();
     expect(await paymentRow("ord_l2")).toBeUndefined();
     expect(await subscriptionRow("sub_l")).toMatchObject({ status: "past_due", license_id: null });
     const failed = await rows(
       "SELECT error FROM provider_events WHERE seller_id = ? AND status = 'failed'",
       world.seller.sellerId,
     );
-    expect(failed).toHaveLength(2);
+    expect(failed).toHaveLength(3);
     for (const { error } of failed) expect(error).toContain("has no plan");
   });
 
@@ -600,10 +674,33 @@ describe("moving a subscription between products", () => {
       expect(await paymentRow("ord_n1")).toMatchObject({ license_id: id, plan_id: null });
     });
 
+    it("links the key of an Ownkey checkout from an older snapshot than the stored one", async () => {
+      await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, {});
+      const { metadata } =
+        polar.calls.find(({ path }) => path.endsWith("/v1/checkouts/"))?.body ?? {};
+      await deliver("order.paid", {
+        ...order("ord_s1", { product: licensedPolarProduct, metadata, createdAt: ago(3) }),
+        subscription_id: "sub_s",
+      });
+      await deliver("subscription.updated", licensedSub("sub_s", { modifiedAt: ago(1) }));
+      await deliver("subscription.created", licensedSub("sub_s", { modifiedAt: ago(3), metadata }));
+      const { id } = await licenseOfOrder(world.seller.sellerId, "ord_s1");
+      expect(await subscriptionRow("sub_s")).toMatchObject({ license_id: id });
+    });
+
     it("leaves the orders of keys out of an import", async () => {
       await deliver("order.paid", licensedFirst("ord_o1", "sub_o"));
+      await deliver("order.paid", licensedFirst("ord_o3", "sub_left"));
       await handOver();
-      polar.orderList.push(cycle("ord_o2", 1, true, "sub_o"));
+      const next = await mapPlan(
+        await createProduct("Next", { sales_only: true }),
+        "One",
+        "prod-next",
+      );
+      expect(next.id).toBeDefined();
+      await deliver("subscription.updated", sub("sub_left", "prod-next", { modifiedAt: ago(1) }));
+      expect(await subscriptionRow("sub_left")).toMatchObject({ license_id: null });
+      polar.orderList.push(cycle("ord_o2", 1, true, "sub_o"), cycle("ord_o4", 2, true, "sub_left"));
       const imported = await api(
         world.seller.admin,
         "POST",

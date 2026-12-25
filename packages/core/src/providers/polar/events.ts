@@ -230,12 +230,10 @@ interface Sold {
   /** Without a mapping, the sales-only plan the subscription paid for last. */
   plan: PlanRef | null;
   unmapped: boolean;
-  /** The subscription paid for a sales-only plan before this, and no key renews with it. */
+  /** The order was recorded before. */
+  recorded: boolean;
+  /** The subscription paid before, for a sales-only plan or a key it left, and renews no key. */
   withoutLicense: boolean;
-  /** The key the subscription paid for last, also after it moved to a sales-only product. */
-  lastKey: { id: string; planId: string } | null;
-  /** The subscription went on to a sales-only product after this order or snapshot. */
-  movedOn: boolean;
 }
 
 /** What an order or a subscription update sells, by its own record, its history and the mapping. */
@@ -246,61 +244,51 @@ async function soldPlan(
     subscriptionId: string | null;
     productId: string | null;
     order?: { id: string; paidAt: string };
-    snapshotAt?: string | undefined;
   },
 ): Promise<Sold | null> {
   if (!s.salesOnly) return null;
-  const at = sold.order?.paidAt ?? sold.snapshotAt ?? null;
-  const ofSubscription = sql`p.connection_id = ${s.connectionId}
-    AND p.external_subscription_id = ${sold.subscriptionId}`;
+  const paidAt = sold.order?.paidAt ?? null;
+  const payment = sql`SELECT p.id FROM payments p WHERE p.connection_id = ${s.connectionId}
+    AND p.external_subscription_id = ${sold.subscriptionId} AND p.id IS NOT own.id`;
+  const planOfLicense = (license: string) =>
+    sql`(SELECT plan_id FROM licenses WHERE id = ${sql.raw(license)})`;
   const history = await statement(
     s.d1,
-    sql`SELECT own.plan_id AS ownPlanId, own.license_id AS ownLicenseId, previous.plan_id AS salePlanId,
-        sub.license_id AS subscriptionLicenseId, l.id AS keyId, l.plan_id AS keyPlanId,
-        EXISTS (SELECT 1 FROM payments p WHERE ${ofSubscription} AND p.plan_id IS NOT NULL
-            AND p.paid_at > ${at})
-          OR (keyed.id IS NOT NULL AND sub.id IS NOT NULL AND sub.license_id IS NULL
-            AND coalesce(sub.provider_updated_at > ${sold.snapshotAt ?? null}, 0)) AS movedOn
+    sql`SELECT own.plan_id AS ownPlanId, ${planOfLicense("own.license_id")} AS ownKeyPlanId,
+        previous.plan_id AS salePlanId,
+        coalesce(previous.plan_id, ${planOfLicense("sub.license_id")},
+          ${planOfLicense("previous.license_id")}, ${planOfLicense("keyed.license_id")}) AS currentPlanId,
+        sub.license_id IS NULL
+          AND (previous.plan_id IS NOT NULL OR (sub.id IS NOT NULL AND keyed.id IS NOT NULL)) AS withoutLicense
       FROM (SELECT 1)
       LEFT JOIN payments own ON own.connection_id = ${s.connectionId}
         AND own.external_payment_id = ${sold.order?.id ?? null}
-      LEFT JOIN payments previous ON previous.id = (SELECT p.id FROM payments p
-        WHERE ${ofSubscription} AND p.id IS NOT own.id
-          AND (${sold.order?.paidAt ?? null} IS NULL OR p.paid_at <= ${sold.order?.paidAt ?? null})
-        ORDER BY p.paid_at DESC, p.id DESC LIMIT 1)
-      LEFT JOIN payments keyed ON keyed.id = (SELECT p.id FROM payments p
-        WHERE ${ofSubscription} AND p.license_id IS NOT NULL
-        ORDER BY p.paid_at DESC, p.id DESC LIMIT 1)
+      LEFT JOIN payments previous ON previous.id = (${payment}
+        AND (p.plan_id IS NOT NULL OR p.license_id IS NOT NULL)
+        AND (${paidAt} IS NULL OR p.paid_at <= ${paidAt}) ORDER BY p.paid_at DESC, p.id DESC LIMIT 1)
+      LEFT JOIN payments keyed ON keyed.id = (${payment}
+        AND p.license_id IS NOT NULL ORDER BY p.paid_at DESC, p.id DESC LIMIT 1)
       LEFT JOIN subscriptions sub ON sub.connection_id = ${s.connectionId}
-        AND sub.external_subscription_id = ${sold.subscriptionId}
-      LEFT JOIN licenses l ON l.id = coalesce(own.license_id, sub.license_id, keyed.license_id)`,
+        AND sub.external_subscription_id = ${sold.subscriptionId}`,
   ).first<{
     ownPlanId: string | null;
-    ownLicenseId: string | null;
+    ownKeyPlanId: string | null;
     salePlanId: string | null;
-    subscriptionLicenseId: string | null;
-    keyId: string | null;
-    keyPlanId: string | null;
-    movedOn: number;
+    currentPlanId: string | null;
+    withoutLicense: number;
   }>();
   if (!history) throw new Error("no answer about the subscription's payments");
-  const { ownPlanId, ownLicenseId, salePlanId, keyId, keyPlanId } = history;
-  const lastKey = keyId !== null && keyPlanId !== null ? { id: keyId, planId: keyPlanId } : null;
-  const movedOn = history.movedOn === 1;
+  const { ownPlanId, ownKeyPlanId, salePlanId, currentPlanId } = history;
   // A recorded order keeps its plan, whatever its Polar product sells now.
-  if (ownPlanId !== null) {
-    const plan = await planRef(ctx, eq(plans.id, ownPlanId));
+  const recordedPlanId = ownPlanId ?? ownKeyPlanId;
+  if (recordedPlanId !== null) {
+    const plan = await planRef(ctx, eq(plans.id, recordedPlanId));
     return {
-      plan: plan && { ...plan, salesOnly: true },
+      plan: plan && { ...plan, salesOnly: ownPlanId !== null },
       unmapped: false,
+      recorded: true,
       withoutLicense: false,
-      lastKey,
-      movedOn,
     };
-  }
-  if (ownLicenseId !== null && lastKey) {
-    const plan = await planRef(ctx, eq(plans.id, lastKey.planId));
-    return { plan, unmapped: false, withoutLicense: false, lastKey, movedOn };
   }
   const mapped =
     sold.productId === null
@@ -309,7 +297,7 @@ async function soldPlan(
           ctx,
           s.connectionId,
           sold.productId,
-          salePlanId ?? lastKey?.planId,
+          currentPlanId ?? undefined,
         ).catch((error: unknown) => {
           if (!(error instanceof UnmappedPlanError)) throw error;
           return null;
@@ -317,10 +305,24 @@ async function soldPlan(
   return {
     plan: mapped ?? (salePlanId === null ? null : await planRef(ctx, eq(plans.id, salePlanId))),
     unmapped: mapped === null && sold.productId !== null,
-    withoutLicense: salePlanId !== null && history.subscriptionLicenseId === null,
-    lastKey,
-    movedOn,
+    recorded: false,
+    withoutLicense: history.withoutLicense === 1,
   };
+}
+
+/** The key this subscription paid for on a plan, also after it moved to another product. */
+function keyOfPlan(s: Scope, subscriptionId: string, planId: string, paidAt: string): SQL {
+  return sql`(SELECT p.license_id FROM payments p JOIN licenses l ON l.id = p.license_id
+    WHERE p.connection_id = ${s.connectionId} AND p.external_subscription_id = ${subscriptionId}
+      AND l.plan_id = ${planId}
+    ORDER BY p.paid_at > ${paidAt}, p.paid_at DESC, p.id DESC LIMIT 1)`;
+}
+
+/** Whether a subscription still renews a key, as an order or a snapshot from `at` may claim. */
+function renewsKey(s: Scope, subscriptionId: string, at: string): SQL {
+  if (!s.salesOnly) return sql`1`;
+  return sql`NOT EXISTS (SELECT 1 FROM payments p WHERE p.connection_id = ${s.connectionId}
+    AND p.external_subscription_id = ${subscriptionId} AND p.plan_id IS NOT NULL AND p.paid_at > ${at})`;
 }
 
 type CheckoutRow = typeof checkouts.$inferSelect;
@@ -569,6 +571,16 @@ export function subscriptionLinkRecords(
     ),
     ...settle(s.d1, attachedLicense, s.now),
   ];
+}
+
+/** Whether a later snapshot took the subscription off a key that an earlier order paid for. */
+function leftKey(s: Scope, sub: PolarSubscription, orderId: string): SQL {
+  if (!s.salesOnly) return sql`0`;
+  return sql`EXISTS (SELECT 1 FROM subscriptions left_sub JOIN payments p
+      ON p.connection_id = left_sub.connection_id AND p.external_subscription_id = left_sub.external_subscription_id
+    WHERE left_sub.connection_id = ${s.connectionId} AND left_sub.external_subscription_id = ${sub.id}
+      AND left_sub.license_id IS NULL AND left_sub.provider_updated_at > ${snapshotTime(sub)}
+      AND p.license_id IS NOT NULL AND p.external_payment_id <> ${orderId})`;
 }
 
 /**
@@ -875,8 +887,10 @@ async function orderPaid(
           order: { id: order.id, paidAt },
           subscriptionId: order.subscription_id,
           // An Ownkey checkout sold the plan it was opened for.
-          productId: checkout && !ofSubscription ? null : order.product_id,
-          snapshotAt: order.subscription ? snapshotTime(order.subscription) : undefined,
+          productId:
+            checkout && !ofSubscription
+              ? null
+              : (order.product_id ?? order.subscription?.product_id ?? null),
         });
   let sale = sold?.plan?.salesOnly ? sold.plan : null;
   if (!orderKind || (metered && !sale)) {
@@ -891,7 +905,7 @@ async function orderPaid(
     order.customer,
     order.customer.billing_address?.country ?? order.billing_address?.country,
   );
-  // A subscription that moved from a sales-only product gets its key with this payment.
+  // This payment renews the key the subscription had on this plan, or issues its first one.
   const firstLicensed = ofSubscription && !sale && sold?.withoutLicense ? sold.plan : null;
   let license = sql`NULL`;
   let paidThrough: { endsAt: string | null } | null = null;
@@ -900,10 +914,11 @@ async function orderPaid(
   } else if (renewalCheckout && !firstLicensed) {
     license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`;
   } else if (ofSubscription && order.subscription_id !== null && !firstLicensed) {
-    license = sql`coalesce(${licenseOfSubscription(connection.id, order.subscription_id)}, ${sold?.lastKey?.id ?? null})`;
-  } else if (firstLicensed && sold?.lastKey?.planId === firstLicensed.id) {
-    license = sql`(SELECT id FROM licenses WHERE id = ${sold.lastKey.id})`;
-    if (upgrade) paidThrough = { endsAt: upgradePaidThrough(order, firstLicensed, paidAt) };
+    // The subscription may have left its key since the read above.
+    license = sold?.plan
+      ? sql`coalesce(${licenseOfSubscription(connection.id, order.subscription_id)},
+          ${keyOfPlan(s, order.subscription_id, sold.plan.id, paidAt)})`
+      : licenseOfSubscription(connection.id, order.subscription_id);
   } else {
     const plan = firstLicensed
       ? firstLicensed
@@ -931,10 +946,10 @@ async function orderPaid(
           : plan;
       license = licenseOfPolarOrder(s.sellerId, order.id);
       if (firstLicensed && order.subscription_id !== null) {
-        // Another order of the subscription may have issued the key since the read above.
-        const issued = licenseOfSubscription(connection.id, order.subscription_id);
-        out.push(...issueLicense(s, order, selected, paidAt, issued));
-        license = sql`coalesce(${issued}, ${license})`;
+        const existing = sql`coalesce(${licenseOfSubscription(connection.id, order.subscription_id)},
+          ${keyOfPlan(s, order.subscription_id, plan.id, paidAt)})`;
+        out.push(...issueLicense(s, order, selected, paidAt, existing));
+        license = sql`coalesce(${existing}, ${license})`;
       } else {
         out.push(...issueLicense(s, order, selected, paidAt));
       }
@@ -1041,32 +1056,32 @@ async function orderPaid(
     );
   }
   if (order.subscription) {
+    // A recorded order linked its key then, and the subscription may have left it since.
+    const renewed = sold?.recorded
+      ? sql`NULL`
+      : sql`CASE WHEN ${renewsKey(s, order.subscription.id, paidAt)}
+          AND NOT ${leftKey(s, order.subscription, order.id)} THEN ${license} END`;
     out.push(
       ...polarSubscriptionNotices(s, order.subscription),
       ...(sale
         ? salesOnlySubscriptionRecords(s, order.subscription)
-        : sold?.movedOn
-          ? subscriptionSnapshot(s, order.subscription, sql`NULL`, sql`1`)
-          : subscriptionRecords(s, order.subscription, license)),
+        : subscriptionRecords(s, order.subscription, renewed)),
     );
-  } else if (order.subscription_id !== null && !sold?.movedOn) {
+  } else if (order.subscription_id !== null) {
     out.push(
       statement(
         s.d1,
         sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
           WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${order.subscription_id}
-            AND license_id IS NULL AND ${license} IS NOT NULL`,
+            AND license_id IS NULL AND ${license} IS NOT NULL
+            AND ${renewsKey(s, order.subscription_id, paidAt)}`,
       ),
     );
   }
   out.push(...settle(s.d1, license, s.now));
   return {
     statements: out,
-    followUp: {
-      orderId: order.id,
-      // The key's dates no longer decide when Polar charges a subscription that moved on.
-      subscriptionId: sold?.movedOn ? null : order.subscription_id,
-    },
+    followUp: { orderId: order.id, subscriptionId: order.subscription_id },
   };
 }
 
@@ -1107,7 +1122,7 @@ async function orderRefunded(
         })
       : null;
     // The refund needs its payment; the order's own order.paid may still be on its way.
-    if (!sold?.plan?.salesOnly || sold.unmapped) {
+    if (!sold?.plan?.salesOnly) {
       throw new Error(`the payment of order ${order.id} is not known yet`);
     }
     salePlanId = sold.plan.id;
@@ -1298,13 +1313,11 @@ export async function applyPolarEvent(
   if (event.type === "chargeback.created") {
     return { statements: await orderDisputed(ctx, s, parse(polarChargeback)), followUp: null };
   }
-  let movedOn = false;
   if (event.type === "subscription.migrated" || subscriptionEvents.has(event.type)) {
     const sub = parse(polarSubscription);
     const sold = await soldPlan(ctx, s, {
       subscriptionId: sub.id,
       productId: sub.product_id,
-      snapshotAt: snapshotTime(sub),
     });
     if (sold?.plan?.salesOnly) {
       return {
@@ -1315,7 +1328,6 @@ export async function applyPolarEvent(
           : {}),
       };
     }
-    movedOn = sold?.movedOn ?? false;
   }
   if (event.type === "subscription.migrated") {
     return subscriptionMigrated(ctx, s, event, parse(polarSubscription));
@@ -1336,8 +1348,9 @@ export async function applyPolarEvent(
       throw new Error("Polar product change is waiting for the renewal payment");
     }
     const license =
-      checkout?.licenseId != null && !awaitingRenewalPayment && !movedOn
-        ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
+      checkout?.licenseId != null && !awaitingRenewalPayment
+        ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId}
+            AND ${renewsKey(s, sub.id, snapshotTime(sub))})`
         : sql`NULL`;
     const notices = async (onlyIf?: SQL) => [
       ...(statusOf(sub) === "canceled" || sub.status === "canceled"
