@@ -4,6 +4,8 @@ import { DrawerSection } from "../../kit/drawer.tsx";
 import { count, useBusyAction, WriteButton } from "../../kit/index.ts";
 import { useOpMutation } from "../../query.ts";
 
+const keepOpen = "Keep this open until it finishes.";
+
 /** Records what Polar sold before Ownkey started listening, one page of orders at a time. */
 export function PastSales({
   product,
@@ -56,7 +58,7 @@ export function PastSales({
 
   return (
     <DrawerSection id="product-past-sales">
-      <div className="mb-2 flex items-baseline justify-between gap-4">
+      <div className="mb-2 flex items-center justify-between gap-4">
         <h2 className="text-[15px] font-medium">Past sales</h2>
         <WriteButton size="sm" busy={busy} busyLabel="Importing…" onClick={() => void importAll()}>
           Import from Polar
@@ -66,9 +68,9 @@ export function PastSales({
         {imported === undefined
           ? "Add the orders Polar took before you connected it. You get no notifications for them."
           : imported > 0
-            ? `${count(imported, "sale")} imported${busy ? " so far" : ""}.`
+            ? `${count(imported, "sale")} imported${busy ? ` so far. ${keepOpen}` : "."}`
             : busy
-              ? "Reading orders from Polar."
+              ? `Reading orders from Polar. ${keepOpen}`
               : error
                 ? "No sales imported."
                 : "Every Polar order is already here."}

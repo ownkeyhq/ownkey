@@ -340,7 +340,12 @@ function productStatCells(
       {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
     </span>,
     ...(salesOnly
-      ? ["—", "—"]
+      ? [
+          "—",
+          <span key="valid" className="inline-flex gap-1.5">
+            —<span className="min-w-[2.75em] text-[12px]" />
+          </span>,
+        ]
       : [
           row.new_licenses.toLocaleString("en"),
           <span key="valid" className="inline-flex items-baseline justify-end gap-1.5">

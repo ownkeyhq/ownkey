@@ -260,6 +260,9 @@ function ProviderPrices({
       </span>
     );
   };
+  // A sales-only plan has new prices only, besides the ones kept from its earlier Polar products.
+  const kind = (price: Price) =>
+    product.sales_only && price.kind === "new" ? null : priceKinds[price.kind];
   const mapButton = `map-price-${plan.id}`;
   const actionButton = (price: Price) => `price-actions-${price.id}`;
   const remapButton = (price: Price) => `remap-price-${price.id}`;
@@ -281,7 +284,9 @@ function ProviderPrices({
       </div>
       {prices.length + removed.length === 0 ? (
         <p className="text-muted">
-          No provider prices. Checkouts and webhooks can't find this plan yet.
+          {product.sales_only
+            ? "No provider prices. Polar orders can't find this plan yet."
+            : "No provider prices. Checkouts and webhooks can't find this plan yet."}
         </p>
       ) : !connections.data ? (
         connections.error ? (
@@ -306,14 +311,16 @@ function ProviderPrices({
                 const connection = connectionFor(price);
                 const provider = connection ? providerName(connection.provider) : "Provider";
                 const amount = formatMoney(price.amount, price.currency);
-                const priceName = `${provider} ${priceKinds[price.kind].toLowerCase()} (${amount})`;
+                const priceName = `${provider} ${(kind(price) ?? "price").toLowerCase()} (${amount})`;
                 return {
                   key: price.id,
                   cells: [
                     <>
                       {name(price)}
                       <div className="text-[13px] text-muted">
-                        {priceKinds[price.kind]} · {billing(price.interval, price.interval_count)}
+                        {[kind(price), billing(price.interval, price.interval_count)]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </div>
                     </>,
                     amount,
@@ -359,7 +366,7 @@ function ProviderPrices({
                 {prices.map((price) => (
                   <li key={price.id}>
                     <div className="mb-1 text-muted">
-                      {name(price)} {priceKinds[price.kind]}
+                      {name(price)} {kind(price)}
                     </div>
                     <Facts
                       items={[
