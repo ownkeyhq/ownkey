@@ -282,6 +282,7 @@ export type OverviewSummary = Omit<
     top_products: (PublicOverviewSummary["top_products"][number] & {
       missing_count: number;
       known_count: number;
+      sales_only: boolean;
     })[];
   };
 

@@ -174,8 +174,8 @@ describe("a sales-only product beside a licensed one", () => {
     const summary = await op("overview.summaryForDashboard", { basis: "sales" });
     expect(summary.new_licenses.count).toBe(1);
     expect(summary.top_products).toMatchObject([
-      { name: "Lazy Blocks Pro", amount: 4118, new_licenses: 1 },
-      { name: "Poise", amount: 1900, new_licenses: 0 },
+      { name: "Lazy Blocks Pro", amount: 4118, new_licenses: 1, sales_only: false },
+      { name: "Poise", amount: 1900, new_licenses: 0, sales_only: true },
     ]);
     const chart = await op("overview.chart", { basis: "sales" });
     expect(chart.products).toMatchObject([
@@ -533,6 +533,55 @@ describe("moving a subscription between products", () => {
     expect(await subscriptionRow("sub_t")).toMatchObject({ license_id: id, plan_id: null });
   });
 
+  it("keeps a late order of the first product off a subscription that moved twice", async () => {
+    await mapPlan(await createProduct("Second"), "Second", "prod-second");
+    const second = (daysAgo: number) => sub("sub_u", "prod-second", { modifiedAt: ago(daysAgo) });
+    await deliver("order.paid", licensedFirst("ord_u1", "sub_u"));
+    await deliver("order.paid", cycle("ord_u3", 3, false, "sub_u"));
+    await deliver("subscription.updated", second(2));
+    await deliver("order.paid", cycle("ord_u2", 4, true, "sub_u"));
+    await deliver("order.paid", {
+      ...cycle("ord_u4", 1, true, "sub_u"),
+      product_id: "prod-second",
+      subscription: second(1),
+    });
+    const [first, issued] = [await paymentRow("ord_u1"), await paymentRow("ord_u4")];
+    expect(await paymentRow("ord_u2")).toMatchObject({ license_id: first?.license_id });
+    expect(issued?.license_id).not.toBeNull();
+    expect(issued?.license_id).not.toBe(first?.license_id);
+    expect(await subscriptionRow("sub_u")).toMatchObject({ license_id: issued?.license_id });
+  });
+
+  it("does not link the key of a late migration event after a move", async () => {
+    const old = newId("sub");
+    await deliver("order.paid", order("ord_v1", { product: licensedPolarProduct }));
+    const { id } = await licenseOfOrder(world.seller.sellerId, "ord_v1");
+    await env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status)
+       VALUES (?, ?, ?, ?, 'lemon-1', 'ended')`,
+    )
+      .bind(old, world.seller.sellerId, id, world.lsConnection)
+      .run();
+    await deliver("subscription.updated", sub("sub_v", undefined, { modifiedAt: ago(1) }));
+    await deliverPolar(
+      world.connection,
+      event("subscription.migrated", licensedSub("sub_v", { modifiedAt: ago(2) }), {
+        provider: "lemonsqueezy",
+        provider_subscription_id: "lemon-1",
+      }),
+    );
+    expect(await subscriptionRow("sub_v")).toMatchObject({
+      license_id: null,
+      plan_id: sales.plan.id,
+    });
+    expect(
+      await rows(
+        "SELECT status FROM provider_events WHERE seller_id = ? AND type = 'subscription.migrated'",
+        world.seller.sellerId,
+      ),
+    ).toEqual([{ status: "processed" }]);
+  });
+
   it("issues one key when two orders after a move are processed together", async () => {
     await deliver(
       "order.paid",
@@ -792,6 +841,25 @@ describe("importing past Polar sales", () => {
 
     await deliver("order.paid", sale("ord_young", { createdAt: ago(0.001) }));
     expect(await kinds()).toEqual(["sale"]);
+  });
+
+  it("keeps a subscription that has moved to a licensed product ready for its key", async () => {
+    const now = sub("sub_w", licensedPolarProduct, { modifiedAt: ago(1) });
+    polar.orderList.push(sale("ord_w1", { createdAt: ago(40), subscription: now }));
+    expect((await importPage()).body.imported).toBe(1);
+    expect(await subscriptionRow("sub_w")).toMatchObject({ license_id: null, plan_id: null });
+    await deliver(
+      "order.paid",
+      order("ord_w2", {
+        product: licensedPolarProduct,
+        reason: "subscription_cycle",
+        createdAt: ago(2),
+        subscription: { ...now, modified_at: ago(2) },
+      }),
+    );
+    const { license_id } = (await paymentRow("ord_w2")) as Json;
+    expect(license_id).not.toBeNull();
+    expect(await subscriptionRow("sub_w")).toMatchObject({ license_id });
   });
 
   it("leaves out orders of a Polar product that now sells licenses", async () => {

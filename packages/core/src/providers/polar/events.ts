@@ -318,6 +318,18 @@ function keyOfPlan(s: Scope, subscriptionId: string, planId: string, paidAt: str
     ORDER BY p.paid_at > ${paidAt}, p.paid_at DESC, p.id DESC LIMIT 1)`;
 }
 
+/** Whether a sales-only order came after this one, so this one's key no longer renews with it. */
+function soldOnLater(s: Scope, subscriptionId: string, paidAt: string): SQL {
+  if (!s.salesOnly) return sql`0`;
+  return sql`EXISTS (SELECT 1 FROM payments p WHERE p.connection_id = ${s.connectionId}
+    AND p.external_subscription_id = ${subscriptionId} AND p.plan_id IS NOT NULL AND p.paid_at > ${paidAt})`;
+}
+
+/** The sales-only plan of an order's embedded snapshot, which may be on another product by now. */
+function planOfSnapshot(order: PolarOrder, sub: PolarSubscription, planId: string): string | null {
+  return order.product_id === null || order.product_id === sub.product_id ? planId : null;
+}
+
 type CheckoutRow = typeof checkouts.$inferSelect;
 
 async function checkoutOf(
@@ -792,7 +804,7 @@ export function pastSaleRecords(s: Scope, order: PolarOrder, planId: string): St
           sql`NULL`,
           sql`NOT EXISTS (SELECT 1 FROM subscriptions WHERE connection_id = ${s.connectionId}
             AND external_subscription_id = ${sub.id})`,
-          planId,
+          planOfSnapshot(order, sub, planId),
         )
       : []),
   ];
@@ -1055,11 +1067,14 @@ async function orderPaid(
   }
   if (order.subscription) {
     // A recorded order linked its key then, and the subscription may have left it since.
-    const renewed = sold?.recorded ? sql`NULL` : license;
+    const renewed = sold?.recorded
+      ? sql`NULL`
+      : sql`CASE WHEN NOT ${soldOnLater(s, order.subscription.id, paidAt)} THEN ${license} END`;
+    const salePlanId = sale && planOfSnapshot(order, order.subscription, sale.id);
     out.push(
       ...polarSubscriptionNotices(s, order.subscription),
-      ...(sale
-        ? salesOnlySubscriptionRecords(s, order.subscription, sale.id)
+      ...(salePlanId
+        ? salesOnlySubscriptionRecords(s, order.subscription, salePlanId)
         : subscriptionRecords(s, order.subscription, renewed)),
     );
   } else if (order.subscription_id !== null) {
@@ -1069,7 +1084,8 @@ async function orderPaid(
         sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
           WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${order.subscription_id}
             AND license_id IS NULL AND ${license} IS NOT NULL
-            ${s.salesOnly ? sql`AND plan_id IS NULL` : sql``}`,
+            ${s.salesOnly ? sql`AND plan_id IS NULL` : sql``}
+            AND NOT ${soldOnLater(s, order.subscription_id, paidAt)}`,
       ),
     );
   }
@@ -1224,6 +1240,10 @@ async function subscriptionMigrated(
   );
   const alreadyLinked = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey}
     AND license_id = ${license} AND migrated_from_id = ${old.id})`;
+  // The seller has moved the subscription to a sales-only product since.
+  const movedOn = s.salesOnly
+    ? sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey} AND plan_id IS NOT NULL)`
+    : sql`0`;
   const matchStillCurrent = sql`${snapshotMatches}
       AND EXISTS (SELECT 1 ${predecessors} AND src.id = ${old.id} AND src.license_id = ${license})
       AND NOT EXISTS (SELECT 1 ${predecessors} AND src.license_id <> ${license})`;
@@ -1241,7 +1261,7 @@ async function subscriptionMigrated(
           s.d1,
           sql`UPDATE subscriptions SET license_id = ${license}, migrated_from_id = ${old.id}, updated_at = ${s.now}
             WHERE ${subscriptionKey} AND (license_id IS NULL OR license_id = ${license})
-              AND migrated_from_id IS NULL AND (${linkAllowed})`,
+              AND migrated_from_id IS NULL AND NOT ${movedOn} AND (${linkAllowed})`,
         ),
         ...subscriptionLinkRecords(s, sub.id, license, sql`${alreadyLinked} AND NOT ${hasMatch}`),
       ]
@@ -1249,7 +1269,7 @@ async function subscriptionMigrated(
   return {
     statements: [queueConflict, ...queuedSnapshot, ...records],
     followUp: null,
-    processedWhen: sql`${hasMatch} OR ${alreadyLinked}`,
+    processedWhen: sql`${hasMatch} OR ${alreadyLinked} OR ${movedOn}`,
   };
 }
 

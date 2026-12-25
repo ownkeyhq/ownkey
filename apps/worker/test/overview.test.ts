@@ -1493,6 +1493,7 @@ describe("overview.chart", () => {
           new_licenses: 2,
           missing_count: 1,
           known_count: 4,
+          sales_only: false,
         },
         expect.objectContaining({
           product_id: "prd_chart_p2",

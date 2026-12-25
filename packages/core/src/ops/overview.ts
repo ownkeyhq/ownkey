@@ -107,6 +107,7 @@ const dashboardSummaryOutput = summaryOutput.extend({
     summaryOutput.shape.top_products.element.extend({
       missing_count: z.int(),
       known_count: z.int(),
+      sales_only: z.boolean(),
     }),
   ),
 });
@@ -191,6 +192,8 @@ const historyOutput = z.object({
 
 export const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
 export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new' AND ${salesOnlyPlanId()} IS NULL)`;
+
+const soldWithoutLicenses = sql<number>`min(${salesOnlyPlanId()} IS NOT NULL)`.as("sales_only");
 
 type CurrencyTotals = {
   hasActivity: boolean;
@@ -335,6 +338,7 @@ async function summarize(
         currency: payments.currency,
         ...paymentTotals,
         newLicenses: newLicenseCount,
+        salesOnly: soldWithoutLicenses,
       })
       .from(payments)
       .innerJoin(connections, paymentConnection)
@@ -349,6 +353,7 @@ async function summarize(
         currency: adjustments.currency,
         ...refundTotals,
         newLicenses: sql<number>`0`.as("new_licenses"),
+        salesOnly: soldWithoutLicenses,
       })
       .from(adjustments)
       .innerJoin(connections, refundConnection)
@@ -459,6 +464,7 @@ async function summarize(
       missing_count: 0,
       known_count: 0,
       new_licenses: 0,
+      sales_only: true,
     };
     if (row.currency === currency) {
       product.amount += row.amount;
@@ -466,6 +472,7 @@ async function summarize(
       product.known_count += row.known;
     }
     product.new_licenses += row.newLicenses;
+    product.sales_only &&= row.salesOnly === 1;
     byProduct.set(row.productId, product);
   }
   const topProducts = [...byProduct.values()]

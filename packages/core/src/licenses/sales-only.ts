@@ -28,7 +28,8 @@ export const paidProductId = sql<string | null>`coalesce(
 
 export function missingSalesOnly(error: unknown): boolean {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    if (/no such column: \S*(payments\.plan_id|sales_only)/.test(cause.message)) return true;
+    if (/no such column: \S*((payments|subscriptions)\.plan_id|sales_only)/.test(cause.message))
+      return true;
   }
   return false;
 }

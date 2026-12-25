@@ -88,6 +88,8 @@ it("sells licenses and reports them before the sales-only migration", async () =
   expect((await op("customers.listSummaries", { product })).customers).toMatchObject([
     { id: license.customer_id, status: "active", license_count: 1 },
   ]);
+  const run_id = crypto.randomUUID();
+  expect((await api(world.seller.admin, "POST", "/v1/exports", { run_id })).status).toBe(200);
   const customer = `/v1/customers/${license.customer_id}`;
   expect((await api(world.seller.read, "GET", `${customer}/subscriptions`)).body).toEqual({
     subscriptions: [],

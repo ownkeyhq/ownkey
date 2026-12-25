@@ -2,7 +2,7 @@ import { reportBuckets } from "@ownkey/core/report-buckets";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { formatMoney } from "../../../shared/format.ts";
-import type { DashboardOutput, Output, OverviewSummary } from "../../api.ts";
+import type { DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import {
@@ -202,7 +202,9 @@ export function Overview() {
                 products={shown.summary.top_products}
                 chart={shown.chart}
                 color={chartColor}
-                catalog={new Map(products.data?.products.map((product) => [product.id, product]))}
+                logos={
+                  new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
+                }
               />
             </Updating>
           ) : null}
@@ -216,12 +218,12 @@ function TopProducts({
   products,
   chart,
   color,
-  catalog,
+  logos,
 }: {
   products: OverviewSummary["top_products"];
   chart: DashboardOutput<"overview.chart"> | undefined;
   color: string;
-  catalog: Map<string, Output<"products.list">["products"][number]>;
+  logos: Map<string, string | null>;
 }) {
   const navigate = useNavigate({ from: "/overview" });
   const currency = products[0]?.currency;
@@ -265,10 +267,7 @@ function TopProducts({
           cells: [
             <span key="name" className="flex min-w-0 items-start gap-2">
               <BrandLogoTile
-                brand={{
-                  name: product.name,
-                  logo_url: catalog.get(product.product_id)?.logo_url ?? null,
-                }}
+                brand={{ name: product.name, logo_url: logos.get(product.product_id) ?? null }}
                 className="mt-px"
               />
               <Truncate>{product.name}</Truncate>
@@ -279,10 +278,7 @@ function TopProducts({
                 {product.currency ? formatMoney(product.amount, product.currency) : "0"}
               </span>
             </span>,
-            // Without the product list, a zero may belong to a sales-only product.
-            (catalog.get(product.product_id)?.sales_only ?? product.new_licenses === 0)
-              ? "—"
-              : product.new_licenses.toLocaleString("en"),
+            product.sales_only ? "—" : product.new_licenses.toLocaleString("en"),
           ],
         }))}
       />
