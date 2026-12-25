@@ -324,10 +324,12 @@ export function scrollDrawerSection(sections: HTMLElement | null, id?: string) {
   const top = body.getBoundingClientRect().top;
   const position = (element: Element) => element.getBoundingClientRect().top - top + body.scrollTop;
   const desired = position(anchor);
+  const end =
+    (anchor.lastElementChild ?? anchor).getBoundingClientRect().bottom - top + body.scrollTop;
   const maxTop = body.scrollHeight - body.clientHeight;
   const start = Array.from(sections.children).findLast((section) => {
     const sectionTop = position(section);
-    return sectionTop <= Math.min(desired, maxTop) && desired - sectionTop < body.clientHeight - 40;
+    return sectionTop <= Math.min(desired, maxTop) && end - sectionTop <= body.clientHeight;
   });
   body.scrollTop = desired <= maxTop || !start ? desired : position(start);
 }
