@@ -180,7 +180,7 @@ function PlanDetails({
           ["Plan ID", <Mono key="plan-id">{plan.id}</Mono>],
         ]}
       />
-      {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
+      {plan.kind === "bundle" && !product.sales_only ? <Grants ids={plan.grants} /> : null}
       <ProviderPrices plan={plan} plans={plans} product={product} />
     </div>
   );

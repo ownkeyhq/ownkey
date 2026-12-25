@@ -2,7 +2,7 @@ import { reportBuckets } from "@ownkey/core/report-buckets";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { formatMoney } from "../../../shared/format.ts";
-import type { DashboardOutput, OverviewSummary } from "../../api.ts";
+import type { DashboardOutput, Output, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import {
@@ -202,9 +202,7 @@ export function Overview() {
                 products={shown.summary.top_products}
                 chart={shown.chart}
                 color={chartColor}
-                logos={
-                  new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
-                }
+                catalog={new Map(products.data?.products.map((product) => [product.id, product]))}
               />
             </Updating>
           ) : null}
@@ -218,12 +216,12 @@ function TopProducts({
   products,
   chart,
   color,
-  logos,
+  catalog,
 }: {
   products: OverviewSummary["top_products"];
   chart: DashboardOutput<"overview.chart"> | undefined;
   color: string;
-  logos: Map<string, string | null>;
+  catalog: Map<string, Output<"products.list">["products"][number]>;
 }) {
   const navigate = useNavigate({ from: "/overview" });
   const currency = products[0]?.currency;
@@ -267,7 +265,10 @@ function TopProducts({
           cells: [
             <span key="name" className="flex min-w-0 items-start gap-2">
               <BrandLogoTile
-                brand={{ name: product.name, logo_url: logos.get(product.product_id) ?? null }}
+                brand={{
+                  name: product.name,
+                  logo_url: catalog.get(product.product_id)?.logo_url ?? null,
+                }}
                 className="mt-px"
               />
               <Truncate>{product.name}</Truncate>
@@ -278,7 +279,9 @@ function TopProducts({
                 {product.currency ? formatMoney(product.amount, product.currency) : "0"}
               </span>
             </span>,
-            product.new_licenses.toLocaleString("en"),
+            catalog.get(product.product_id)?.sales_only
+              ? "—"
+              : product.new_licenses.toLocaleString("en"),
           ],
         }))}
       />

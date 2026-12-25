@@ -80,7 +80,8 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
   );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [confirming, setConfirming] = useState(false);
-  const bundle = draft.kind === "bundle";
+  const salesOnly = product.sales_only;
+  const bundle = draft.kind === "bundle" && !salesOnly;
   const lifetime = draft.billing.unit === null;
   const validCurrency = isCurrency(draft.currency);
   const amountCurrency = validCurrency ? draft.currency : "USD";
@@ -119,7 +120,6 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
   );
   const brands = useOp("brands.list", {});
   const warnings = useOp("connections.listPriceWarnings", {});
-  const salesOnly = product.sales_only;
   const checkout = brands.data?.brands.find(
     ({ id }) => id === product.brand_id,
   )?.checkout_connection_id;
@@ -493,8 +493,8 @@ function BundleProducts({
   const messageId = useId();
   const siblings =
     products.data?.products.filter(
-      ({ id, brand_id }) =>
-        id !== product.id && (brand_id === product.brand_id || granted.includes(id)),
+      ({ id, brand_id, sales_only }) =>
+        id !== product.id && !sales_only && (brand_id === product.brand_id || granted.includes(id)),
     ) ?? [];
 
   return (
