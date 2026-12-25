@@ -1,6 +1,12 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { type ConnectionRow, payments, plans, providerPrices } from "../../db/schema";
+import {
+  type ConnectionRow,
+  payments,
+  plans,
+  providerPrices,
+  subscriptions,
+} from "../../db/schema";
 import { insertRefund, type Statement } from "../../licenses/ledger";
 import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
@@ -23,20 +29,35 @@ export async function importPolarSales(
   page: number,
 ): Promise<{ imported: number; nextPage: number | null }> {
   const mappings = await ctx.db
-    .select({ planId: providerPrices.planId, polarProduct: providerPrices.externalProductId })
+    .select({
+      planId: providerPrices.planId,
+      productId: plans.productId,
+      kind: providerPrices.kind,
+      polarProduct: providerPrices.externalProductId,
+    })
     .from(providerPrices)
     .innerJoin(plans, eq(plans.id, providerPrices.planId))
     .where(
       and(
         eq(providerPrices.connectionId, connection.id),
-        eq(plans.productId, productId),
         inArray(providerPrices.kind, ["new", "renewal"]),
         isNotNull(providerPrices.externalProductId),
       ),
     )
     // A current mapping wins over one kept from an earlier Polar product.
     .orderBy(eq(providerPrices.kind, "new"), providerPrices.id);
-  const planOf = new Map(mappings.map(({ planId, polarProduct }) => [polarProduct, planId]));
+  const planOf = new Map(
+    mappings
+      .filter((mapping) => mapping.productId === productId)
+      .map(({ planId, polarProduct }) => [polarProduct, planId]),
+  );
+  const shared = new Set<string | null>();
+  for (const mapping of mappings) {
+    if (mapping.productId === productId) continue;
+    // Another product sells it now, so its orders are not this product's.
+    if (mapping.kind === "new") planOf.delete(mapping.polarProduct);
+    else shared.add(mapping.polarProduct);
+  }
   if (planOf.size === 0) {
     throw new Refusal(
       "plan_not_mapped",
@@ -74,8 +95,24 @@ export async function importPolarSales(
     now: ctx.now().toISOString(),
   };
   const settledBefore = ctx.now().getTime() - settledAfterMs;
-  const orders = answer.data.items.filter(
+  const settled = answer.data.items.filter(
     (order) => order.paid && Date.parse(order.created_at) < settledBefore,
+  );
+  const keyed = await ctx.db
+    .select({ id: subscriptions.externalSubscriptionId })
+    .from(subscriptions)
+    .where(
+      and(
+        eq(subscriptions.connectionId, connection.id),
+        isNotNull(subscriptions.licenseId),
+        sql`${subscriptions.externalSubscriptionId} IN (SELECT value FROM json_each(${JSON.stringify(settled.map((order) => order.subscription_id))}))`,
+      ),
+    );
+  const paysForKey = new Set(keyed.map(({ id }) => id));
+  const orders = settled.filter(
+    // Keys sold before the Polar product changed hands still renew with it.
+    ({ product_id, subscription_id }) =>
+      !shared.has(product_id) || subscription_id === null || !paysForKey.has(subscription_id),
   );
   const known = await ctx.db
     .select({ id: payments.externalPaymentId })

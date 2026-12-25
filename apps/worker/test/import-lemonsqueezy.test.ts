@@ -330,6 +330,13 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(fake.downloads).toEqual([]);
   });
 
+  it("leaves a sales-only product unmapped", async () => {
+    await api(seller.admin, "PATCH", "/v1/products/ghost-kit-pro", { sales_only: true });
+    const done = await runUntilDone(ghostKit, ["catalog"]);
+    expect(done.runs[0].counts).toEqual({ products_unmapped: 1 });
+    expect(await count("plans")).toBe(0);
+  });
+
   it("creates one plan per published variant and skips the hidden Default", async () => {
     const done = await runUntilDone(ghostKit, ["catalog"]);
     expect(done.runs[0].counts).toEqual({ products_mapped: 1, plans_created: 3 });

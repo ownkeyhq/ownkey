@@ -15,7 +15,7 @@ import { newId } from "../../ids";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { createRelease, purgeLatest } from "../../ops/releases";
-import { chunks } from "../../ops/shared";
+import { chunks, withProductFields } from "../../ops/shared";
 import { suffixed } from "../../releases/choose";
 import { compareVersions, isVersion } from "../../releases/semver";
 import { type PreparedReservation, storeAsset, withReservedAssets } from "../../releases/store";
@@ -88,13 +88,17 @@ function bump(counts: Counts, name: string, by = 1) {
   counts[name] = (counts[name] ?? 0) + by;
 }
 
+/** The products an import may give licenses. */
 async function brandProducts(s: Session): Promise<ProductRow[]> {
-  return s.ctx.db
-    .select({ id: products.id, slug: products.slug, name: products.name })
-    .from(products)
-    .where(
-      and(eq(products.sellerId, s.ctx.auth.sellerId), eq(products.brandId, s.connection.brandId)),
-    );
+  const rows = await withProductFields(({ salesOnly }) =>
+    s.ctx.db
+      .select({ id: products.id, slug: products.slug, name: products.name, salesOnly })
+      .from(products)
+      .where(
+        and(eq(products.sellerId, s.ctx.auth.sellerId), eq(products.brandId, s.connection.brandId)),
+      ),
+  );
+  return rows.filter(({ salesOnly }) => !salesOnly);
 }
 
 function matchProduct(
