@@ -132,7 +132,7 @@ uses the kit and adds no parallel component.
   Custom dates, whose panel picks whole months above exact From and To dates. The button names the
   chosen dates; no date field sits in the toolbar. Column headings do not repeat the period.
 - A period in the past ends on its last day: current values, such as Valid licenses, show that
-  day's value and say so ("On 30 Nov"), and nothing reads "today" or "so far".
+  day's value and say so ("On 30 Nov", or a column "Valid on 30 Nov"), and nothing reads "today" or "so far".
 - License and payment rows show the product's 14px logo before the product line.
 - In customer lists, country flags match the avatar diameter and overlap its right side by 25%,
   with a 1.25px cutout. Reserve the flag space so customer names line up even without a flag.

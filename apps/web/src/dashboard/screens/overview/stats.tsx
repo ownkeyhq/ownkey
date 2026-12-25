@@ -43,7 +43,7 @@ function statHint(trend: Trend | undefined, details: string[] = [], scope?: stri
     ? `${signedCount.format(delta).replace("-", "−")}${trend?.suffix ?? ""}`
     : "";
   const words = [trend?.text, ...details].filter(Boolean).join(" · ");
-  const prefix = scope ? `${scope} · ` : "";
+  const prefix = scope && (change || words) ? `${scope} · ` : (scope ?? "");
   const title = `${prefix}${change ? `${change} ` : ""}${words}`;
   return (
     <Truncate title={title} className="line-clamp-2 whitespace-normal">
@@ -125,7 +125,9 @@ export function OverviewStats({
 }) {
   // The histories load beside the summary, so one of them can still cover the previous period.
   const ofPeriod = (days: History) =>
-    days?.[0]?.date === summary.from.slice(0, 10) ? days : undefined;
+    days?.[0]?.date === summary.from.slice(0, 10) && days.at(-1)?.date === summary.to.slice(0, 10)
+      ? days
+      : undefined;
   const validHistory = ofPeriod(validDays);
   const siteHistory = ofPeriod(siteDays);
   const [main, ...others] = summary.revenue;

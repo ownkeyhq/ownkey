@@ -11,9 +11,8 @@ import {
   formatDates,
   monthEnd,
   type PeriodSearch,
-  periodDates,
   periods,
-  rollingPeriods,
+  shownDates,
 } from "./period.ts";
 import { useSearchChoice } from "./search-choice.ts";
 
@@ -92,7 +91,7 @@ export function PeriodFilter({ report, period, from, to }: PeriodSearch & { repo
         >
           <CustomDates
             report={report}
-            shown={shownDates({ period: period ?? (report ? "30d" : undefined), from, to })}
+            shown={shownDates({ period, from, to }, report)}
             onApply={(next) => {
               dates.onChange(next);
               setOpen(false);
@@ -102,14 +101,6 @@ export function PeriodFilter({ report, period, from, to }: PeriodSearch & { repo
       </Popover.Portal>
     </Popover.Root>
   );
-}
-
-/** The dates of what the page shows now, to start a custom range from. */
-function shownDates(search: PeriodSearch) {
-  const rolling = rollingPeriods.find(({ value }) => value === search.period);
-  if (!rolling) return periodDates(search);
-  const now = Date.now();
-  return { from: dayOf(now, 1 - rolling.days), to: dayOf(now) };
 }
 
 function CustomDates({
@@ -124,6 +115,7 @@ function CustomDates({
   const today = dayOf(Date.now());
   const [from, setFrom] = useState(shown.from ?? "");
   const [to, setTo] = useState(shown.to ?? "");
+  const thisYear = Number(today.slice(0, 4));
   const [year, setYear] = useState(Number((shown.to ?? shown.from ?? today).slice(0, 4)));
   // The month a first click chose, until a second click makes it one end of the range.
   const [start, setStart] = useState<string>();
@@ -138,16 +130,20 @@ function CustomDates({
     setError(undefined);
   }
 
-  function apply(event: FormEvent) {
+  function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // A half-typed date reads as an empty one, which would leave that end of a list open.
+    const unfinished = Array.from(event.currentTarget.querySelectorAll("input")).some(
+      ({ validity }) => validity.badInput,
+    );
     const next = { from: from || undefined, to: to || undefined };
-    const problem = datesError(next, report);
+    const problem = unfinished ? "Finish the date or clear it." : datesError(next, report);
     if (problem) setError(problem);
     else onApply(next);
   }
 
   const arrow =
-    "grid size-8 cursor-pointer place-items-center rounded-full enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40";
+    "grid size-8 cursor-pointer place-items-center rounded-full not-aria-disabled:hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
   return (
     <form onSubmit={apply} noValidate>
       <div className="flex items-center justify-between">
@@ -166,8 +162,9 @@ function CustomDates({
           type="button"
           aria-label="Next year"
           className={arrow}
-          disabled={year >= Number(today.slice(0, 4))}
-          onClick={() => setYear(year + 1)}
+          // Not `disabled`, which would drop the keyboard focus on reaching this year.
+          aria-disabled={year >= thisYear}
+          onClick={() => setYear(Math.min(year + 1, thisYear))}
         >
           <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>

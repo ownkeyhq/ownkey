@@ -118,7 +118,7 @@ export function FilterMenu({
           "inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-(--radius-pill) border border-border px-3 enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40",
           showLabel ? "min-[760px]:max-w-[240px]" : "max-w-[min(240px,calc(100%-36px))] shrink-0",
           // Dates of two years stay whole.
-          text && "min-[760px]:max-w-[280px]",
+          text && "min-[760px]:max-w-[300px]",
         )}
         aria-label={
           values

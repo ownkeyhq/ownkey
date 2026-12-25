@@ -47,14 +47,17 @@ export function datesError({ from, to }: PeriodSearch, report: boolean) {
   if (from && to && to < from) return "The end can't be before the start.";
   if (!report) return;
   if (!from || !to) return "Choose a start and an end.";
+  if (to > dayOf(Date.now())) return "The end can't be in the future.";
   // 366 days, so that a leap year fits.
   if (Date.parse(to) - Date.parse(from) >= 366 * dayMs) return "Choose a year or less.";
 }
 
+/** A report drops dates it can't cover. A list keeps them, so a bad link never reads as all time. */
 export function periodSearch(search: Record<string, unknown>, report: boolean): PeriodSearch {
   const from = dateSearch(search.from);
   const to = dateSearch(search.to);
-  if ((from || to) && !datesError({ from, to }, report)) return { period: undefined, from, to };
+  if ((from || to) && !(report && datesError({ from, to }, report)))
+    return { period: undefined, from, to };
   const period = periods.find(({ value }) => value === search.period)?.value;
   return { period, from: undefined, to: undefined };
 }
@@ -73,6 +76,27 @@ export function reportPeriod(search: PeriodSearch) {
   const { from, to } = periodDates(search);
   if (from && to) return { from, to };
   return { period: rollingPeriods.find(({ value }) => value === search.period)?.value ?? "30d" };
+}
+
+/** When a rolling period of a list starts: a calendar year back for 12 months. */
+export function rollingStart(period: string | undefined, time: number) {
+  const rolling = rollingPeriods.find(({ value }) => value === period);
+  if (rolling?.value !== "12m") return rolling && shiftDays(time, -rolling.days);
+  const start = new Date(time);
+  const month = start.getUTCMonth();
+  start.setUTCFullYear(start.getUTCFullYear() - 1);
+  if (start.getUTCMonth() !== month) start.setUTCDate(0);
+  return start.toISOString();
+}
+
+/** The dates of what the page shows now, to start a custom range from. */
+export function shownDates(search: PeriodSearch, report: boolean) {
+  const now = Date.now();
+  const period = report ? reportPeriod(search).period : search.period;
+  const rolling = rollingPeriods.find(({ value }) => value === period);
+  if (!rolling) return periodDates(search);
+  const from = report ? shiftDays(now, 1 - rolling.days) : rollingStart(period, now);
+  return { from: from?.slice(0, 10), to: dayOf(now) };
 }
 
 const range = new Intl.DateTimeFormat("en-GB", {

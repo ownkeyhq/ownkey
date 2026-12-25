@@ -1,8 +1,8 @@
 import type { DashboardInput } from "../../api.ts";
 import { parseList } from "../../kit/filter-values.ts";
-import { type PeriodSearch, periodDates, shiftDays } from "../../kit/period.ts";
+import { type PeriodSearch, periodDates, rollingStart, shiftDays } from "../../kit/period.ts";
 import { listQuery } from "../../query.ts";
-import { paymentProviders, paymentTypes, rollingStart } from "./filters.ts";
+import { paymentProviders, paymentTypes } from "./filters.ts";
 
 export const paymentPageSize = 50;
 
