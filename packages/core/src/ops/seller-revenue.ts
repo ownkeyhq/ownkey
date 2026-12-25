@@ -1,6 +1,13 @@
 import { and, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { connections, historicalPaddleAdjustments, payments, refunds } from "../db/schema";
+import {
+  connections,
+  historicalPaddleAdjustments,
+  licenses,
+  payments,
+  products,
+  refunds,
+} from "../db/schema";
 import { hasPaymentMoneyColumns } from "../licenses/ledger";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
 import type { OpContext } from "./context";
@@ -14,6 +21,19 @@ function rollup(value: SQL, confirmed: SQL = value) {
     known: sql<number>`count(${confirmed})`,
     missing: sql<number>`count(*) - count(${confirmed})`,
   };
+}
+
+/**
+ * One provider account can serve several brands, so a payment belongs to its product's brand. A
+ * payment without a license belongs to its connection's brand. The query must join `connections`.
+ */
+export function paymentOfBrand(brand: string) {
+  return sql`coalesce((
+    SELECT ${products.brandId} FROM ${licenses}
+    JOIN ${products} ON ${products.id} = ${licenses.productId}
+      AND ${products.sellerId} = ${licenses.sellerId}
+    WHERE ${licenses.id} = ${payments.licenseId} AND ${licenses.sellerId} = ${payments.sellerId}
+  ), ${connections.brandId}) = ${brand}`;
 }
 
 export async function revenueScope(
@@ -98,20 +118,20 @@ export async function revenueScope(
     );
   };
   const adjustments = db.$with("revenue_debits").as(adjustmentRows());
-  const connectionFilters = and(
-    brand === undefined ? undefined : eq(connections.brandId, brand),
-    provider === undefined ? undefined : eq(connections.provider, provider),
+  const ofBrand = brand === undefined ? undefined : paymentOfBrand(brand);
+  const ofProvider = provider === undefined ? undefined : eq(connections.provider, provider);
+  const ofSale = and(ofBrand, basis === "legacy" ? undefined : ofProvider);
+  const adjustmentFilters = and(
+    basis === "legacy" ? ofProvider : undefined,
+    ofSale &&
+      sql`EXISTS (
+        SELECT 1 FROM ${payments} JOIN ${connections}
+          ON ${connections.id} = ${payments.connectionId}
+          AND ${connections.sellerId} = ${payments.sellerId}
+        WHERE ${payments.id} = ${adjustments.paymentId} AND ${payments.sellerId} = ${sellerId}
+          AND ${ofSale}
+      )`,
   );
-  const adjustmentFilters =
-    basis !== "legacy" && (brand !== undefined || provider !== undefined)
-      ? sql`EXISTS (
-        SELECT 1 FROM payments sale JOIN connections sale_connection
-          ON sale_connection.id = sale.connection_id AND sale_connection.seller_id = sale.seller_id
-        WHERE sale.id = ${adjustments.paymentId} AND sale.seller_id = ${sellerId}
-          ${brand === undefined ? sql.empty() : sql`AND sale_connection.brand_id = ${brand}`}
-          ${provider === undefined ? sql.empty() : sql`AND sale_connection.provider = ${provider}`}
-      )`
-      : connectionFilters;
   return {
     adjustmentRows,
     adjustments,
@@ -133,7 +153,8 @@ export async function revenueScope(
         eq(payments.sellerId, sellerId),
         gte(payments.paidAt, start),
         lte(payments.paidAt, end),
-        connectionFilters,
+        ofBrand,
+        ofProvider,
       ),
     refundWindow: (start: string, end: string) =>
       and(gte(adjustments.refundedAt, start), lte(adjustments.refundedAt, end), adjustmentFilters),

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { customers, payments } from "../db/schema";
 import { normalizeKey } from "../licenses/access";
 import type { OpContext } from "./context";
-import { reportBasis, revenueScope } from "./seller-revenue";
+import { paymentOfBrand, reportBasis, revenueScope } from "./seller-revenue";
 import { currency, id, timestamps } from "./shared";
 
 export const customerOut = z.object({
@@ -119,8 +119,9 @@ export async function readCustomerSummaries(
   const paymentDebits = sql`FROM (${adjustmentRows(sql`${payments.id}`).getSQL()}) r
     WHERE r.currency = ${payments.currency}`;
   const paymentScope = sql`
-    JOIN connections c ON c.id = payments.connection_id AND c.seller_id = payments.seller_id
-    WHERE payments.seller_id = ${sellerId} ${brand ? sql`AND c.brand_id = ${brand}` : sql.empty()}`;
+    JOIN connections ON connections.id = payments.connection_id
+      AND connections.seller_id = payments.seller_id
+    WHERE payments.seller_id = ${sellerId} ${brand ? sql`AND ${paymentOfBrand(brand)}` : sql.empty()}`;
   const scoped = sql`
     scoped_licenses AS NOT MATERIALIZED (
       SELECT l.* FROM licenses l
