@@ -349,7 +349,10 @@ function licenseTable<T extends Record<string, SQLiteColumnBuilderBase>>(extra: 
 export const licenses = licenseTable({});
 
 export function migratedLicenseTable() {
-  return licenseTable({ remindersOptedOutAt: text("reminders_opted_out_at") });
+  return licenseTable({
+    remindersOptedOutAt: text("reminders_opted_out_at"),
+    disabledSpans: text("disabled_spans", { mode: "json" }).$type<[string, string][]>(),
+  });
 }
 
 export const payments = sqliteTable(
@@ -573,39 +576,50 @@ export const matchQueue = sqliteTable(
   (t) => [index("match_queue_seller_resolved_idx").on(t.sellerId, t.resolvedAt)],
 );
 
-export const activations = sqliteTable(
-  "activations",
-  {
-    ...owned("act"),
-    licenseId: text("license_id")
-      .notNull()
-      .references(() => licenses.id),
-    productId: text("product_id")
-      .notNull()
-      .references(() => products.id),
-    instanceId: text("instance_id").notNull(),
-    siteUrl: text("site_url").notNull(),
-    siteUrlNormalized: text("site_url_normalized").notNull(),
-    kind: text("kind", { enum: ["production", "staging", "local", "machine"] }).notNull(),
-    fingerprintHash: text("fingerprint_hash"),
-    reportedEnvironment: text("reported_environment"),
-    firstSeenAt: text("first_seen_at").notNull(),
-    lastSeenAt: text("last_seen_at").notNull(),
-    deactivatedAt: text("deactivated_at"),
-  },
-  (t) => [
-    uniqueIndex("activations_active_site_unique")
-      .on(t.licenseId, t.productId, t.siteUrlNormalized)
-      .where(sql`${t.deactivatedAt} IS NULL`),
-    uniqueIndex("activations_active_machine_unique")
-      .on(t.licenseId, t.productId, t.fingerprintHash)
-      .where(
-        sql`${t.kind} = 'machine' AND ${t.deactivatedAt} IS NULL AND ${t.fingerprintHash} IS NOT NULL`,
-      ),
-    uniqueIndex("activations_license_instance_unique").on(t.licenseId, t.instanceId),
-    index("activations_seller_kind_idx").on(t.sellerId, t.kind, t.deactivatedAt),
-  ],
-);
+function activationTable<T extends Record<string, SQLiteColumnBuilderBase>>(extra: T) {
+  return sqliteTable(
+    "activations",
+    {
+      ...owned("act"),
+      licenseId: text("license_id")
+        .notNull()
+        .references(() => licenses.id),
+      productId: text("product_id")
+        .notNull()
+        .references(() => products.id),
+      instanceId: text("instance_id").notNull(),
+      siteUrl: text("site_url").notNull(),
+      siteUrlNormalized: text("site_url_normalized").notNull(),
+      kind: text("kind", { enum: ["production", "staging", "local", "machine"] }).notNull(),
+      fingerprintHash: text("fingerprint_hash"),
+      reportedEnvironment: text("reported_environment"),
+      firstSeenAt: text("first_seen_at").notNull(),
+      lastSeenAt: text("last_seen_at").notNull(),
+      deactivatedAt: text("deactivated_at"),
+      ...extra,
+    },
+    (t) => [
+      uniqueIndex("activations_active_site_unique")
+        .on(t.licenseId, t.productId, t.siteUrlNormalized)
+        .where(sql`${t.deactivatedAt} IS NULL`),
+      uniqueIndex("activations_active_machine_unique")
+        .on(t.licenseId, t.productId, t.fingerprintHash)
+        .where(
+          sql`${t.kind} = 'machine' AND ${t.deactivatedAt} IS NULL AND ${t.fingerprintHash} IS NOT NULL`,
+        ),
+      uniqueIndex("activations_license_instance_unique").on(t.licenseId, t.instanceId),
+      index("activations_seller_kind_idx").on(t.sellerId, t.kind, t.deactivatedAt),
+    ],
+  );
+}
+
+export const activations = activationTable({});
+
+export function migratedActivationTable() {
+  return activationTable({
+    inactiveSpans: text("inactive_spans", { mode: "json" }).$type<[string, string][]>(),
+  });
+}
 
 export const lemonInstanceIds = sqliteTable(
   "lemon_instance_ids",

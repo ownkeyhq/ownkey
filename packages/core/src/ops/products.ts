@@ -426,7 +426,7 @@ async function productStats(
     (wanted && currencies.includes(wanted) ? wanted : currencies[0]) ?? ranked[0]?.currency ?? null;
 
   const history = await licenseHistory(
-    db,
+    ctx,
     { sellerId, brand, from: from.slice(0, 10), to: now.slice(0, 10), now },
     { series: ["valid"] },
   );

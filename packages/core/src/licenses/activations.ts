@@ -6,6 +6,7 @@ import { normalizeSiteUrl, type SiteKind, siteKind } from "../sites/patterns";
 import { type LicenseForProduct, mayDownload } from "./access";
 import { statement } from "./ledger";
 import { lemonInstanceIdsAvailable } from "./lemon-instance-ids";
+import { keepsOffSpans, withOffSpan } from "./off-spans";
 
 const dayMs = 24 * 60 * 60 * 1000;
 export const siteActivation = sql`${activations.kind} <> 'machine'`;
@@ -162,9 +163,12 @@ export async function activate(
         WHERE license_id = ${license.id} AND instance_id = activations.instance_id AND release_id IS NOT NULL)
       THEN ${crypto.randomUUID()} ELSE activations.instance_id END`
     : sql`instance_id`;
+  const spans = (await keepsOffSpans(d1))
+    ? sql`inactive_spans = ${withOffSpan(sql`inactive_spans`, sql`deactivated_at`, at, sql`first_seen_at`)},`
+    : sql``;
   const reactivate = statement(
     d1,
-    sql`UPDATE activations SET deactivated_at = NULL, kind = ${kind}, site_url = ${siteUrl.trim()},
+    sql`UPDATE activations SET ${spans} deactivated_at = NULL, kind = ${kind}, site_url = ${siteUrl.trim()},
       reported_environment = ${reportedEnvironment}, last_seen_at = ${at}, updated_at = ${at},
       instance_id = ${reactivatedInstanceId}
     WHERE id = (${inactive}) AND ${canReactivate}`,
