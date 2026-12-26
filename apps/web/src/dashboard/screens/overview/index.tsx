@@ -25,7 +25,6 @@ import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart } from "./chart.tsx";
-import { useChartColor } from "./chart-color.ts";
 import { chartInput, historyInput, reportInput } from "./reports.ts";
 import { Setup } from "./setup.tsx";
 import { OverviewLoading, OverviewStats } from "./stats.tsx";
@@ -41,7 +40,6 @@ export function Overview() {
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "\u00a0";
   const { filter: brand, filterReady, selected, brands } = useBrandSelection();
-  const chartColor = useChartColor(selected?.colors?.primary);
 
   const connections = useOp("connections.list", {});
   const activityConnections = useActivityConnections();
@@ -159,7 +157,6 @@ export function Overview() {
                 siteHistory={shown.siteHistory}
                 brand={brand}
                 hasProvider={shown.hasProvider}
-                color={chartColor}
               />
               {chart.isError && !chart.data ? (
                 <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
@@ -182,7 +179,6 @@ export function Overview() {
                   pendingPoints={updating ? points : undefined}
                   onPoints={pointsChoice.onChange}
                   onPointsIntent={pointsChoice.onIntent}
-                  color={chartColor}
                 />
               ) : null}
             </Updating>
@@ -201,7 +197,6 @@ export function Overview() {
               <TopProducts
                 products={shown.summary.top_products}
                 chart={shown.chart}
-                color={chartColor}
                 logos={
                   new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
                 }
@@ -217,12 +212,10 @@ export function Overview() {
 function TopProducts({
   products,
   chart,
-  color,
   logos,
 }: {
   products: OverviewSummary["top_products"];
   chart: DashboardOutput<"overview.chart"> | undefined;
-  color: string;
   logos: Map<string, string | null>;
 }) {
   const navigate = useNavigate({ from: "/overview" });
@@ -239,7 +232,7 @@ function TopProducts({
     return (
       <Sparkline
         points={charted.bucket === "day" ? trailingAverage(points) : points}
-        color={color}
+        color="var(--chart)"
         className="h-6 w-24 max-[760px]:hidden"
       />
     );

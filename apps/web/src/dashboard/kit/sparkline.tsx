@@ -16,7 +16,11 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
 const lineColor = (color: string) => `var(--sparkline, ${color})`;
 const systemColor = "forced-colors:[--sparkline:CanvasText]";
 
-/** The daily line of a stat card. The cards of a page read the same day together. */
+/**
+ * The daily line of a stat card. The cards of a page read the same day together, and one tooltip
+ * marks each value with the color of its line. In forced colors all lines look the same, so the
+ * marks are left out.
+ */
 export function StatSparkline({
   label,
   points,
@@ -34,7 +38,10 @@ export function StatSparkline({
   return (
     <Chart
       group="stats"
-      className={cn("focus-visible:outline-primary", systemColor)}
+      className={cn(
+        "focus-visible:outline-primary forced-colors:[&_.re-chart-tip_i]:hidden",
+        systemColor,
+      )}
       chart={sparkline({
         label,
         labels: points.map(({ date }) =>

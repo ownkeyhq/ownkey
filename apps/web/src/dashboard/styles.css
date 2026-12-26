@@ -67,6 +67,10 @@
     --re-chart-grid: light-dark(#cfcfcb, #46464a);
     --re-chart-cross: light-dark(#a9a9a6, #6a6a70);
     --re-chart-tip: light-dark(#232325, #333336);
+    --re-chart-violet: light-dark(#7449c4, #c4b0fb);
+    --re-chart-orange: light-dark(#e66e20, #fe9652);
+    --re-chart-amber: light-dark(#c98600, #f1ba4b);
+    --re-chart-red: light-dark(#db423c, #f5746d);
   }
 }
 

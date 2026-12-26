@@ -1,6 +1,5 @@
 import { bucketFits, type ReportBucket } from "@ownkey/core/report-buckets";
 import { Chart } from "@reuse-sh/charts/react";
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import type { OverviewChart as ChartData } from "../../api.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
@@ -8,7 +7,7 @@ import { FilterMenu } from "../../kit/filter-menu.tsx";
 import { Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { type Breakdown, revenueBars, revenueLine, seriesOf, showMoney } from "./bars.ts";
-import { spanWords } from "./stats.tsx";
+import { change, Delta, spanWords } from "./stats.tsx";
 
 const points = [
   { value: "day", label: "Daily" },
@@ -35,7 +34,6 @@ export function OverviewChart({
   pendingPoints,
   onPoints,
   onPointsIntent,
-  color,
 }: {
   chart: ChartData;
   pendingCurrency: string | undefined;
@@ -46,7 +44,6 @@ export function OverviewChart({
   pendingPoints: ReportBucket | undefined;
   onPoints: (points: string) => void;
   onPointsIntent: (points: string) => void;
-  color: string;
 }) {
   const captionId = useId();
   const metric = "Revenue";
@@ -64,17 +61,14 @@ export function OverviewChart({
   );
   const show = (amount: number) => showMoney(amount, currency);
   const total = show(chart.amount);
-  const change = ((chart.amount - chart.previous_amount) / Math.abs(chart.previous_amount)) * 100;
-  const delta =
-    chart.previous_amount === 0 || chart.missing_count > 0 || chart.previous_missing_count > 0
-      ? undefined
-      : Math.sign(change) * Math.round(Math.abs(change));
+  const trend = change(chart.amount, chart.previous_amount);
+  const before = `${show(chart.previous_amount)} ${chart.buckets.length === 1 ? "on" : "in"} ${prior}`;
 
   const empty = series.every(({ count }) => count === 0);
   const compare = breakdown === "total";
   const drawn = useMemo(
-    () => (compare ? revenueLine(chart, color) : revenueBars(chart, series)),
-    [chart, series, compare, color],
+    () => (compare ? revenueLine(chart, "var(--chart)") : revenueBars(chart, series)),
+    [chart, series, compare],
   );
   const named = compare && (drawn.legend?.length ?? 0) > 1;
   const pointOptions = points.map((option) => ({
@@ -104,29 +98,13 @@ export function OverviewChart({
               </p>
               <p className="mt-1 text-[13px] text-muted">
                 {span}
-                {delta ? (
+                {trend?.delta ? (
                   <>
                     {" · "}
-                    <span className={delta > 0 ? "text-ok" : "text-danger"}>
-                      {delta > 0 ? (
-                        <ArrowUp
-                          size={12}
-                          className="mr-0.5 inline align-[-0.125em]"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <ArrowDown
-                          size={12}
-                          className="mr-0.5 inline align-[-0.125em]"
-                          aria-hidden="true"
-                        />
-                      )}
-                      {Math.abs(delta).toLocaleString("en")}%
-                    </span>{" "}
-                    vs {prior}
+                    <Delta trend={trend} /> vs {before}
                   </>
                 ) : chart.previous_amount !== 0 ? (
-                  ` · ${show(chart.previous_amount)} ${chart.buckets.length === 1 ? "on" : "in"} ${prior}`
+                  ` · ${before}`
                 ) : null}
               </p>
             </div>
