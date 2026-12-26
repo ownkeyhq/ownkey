@@ -32,6 +32,7 @@ import {
   type ActivityConnection,
   ConnectionName,
   distinguishConnections,
+  takesPurchases,
 } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { PriceWarning } from "../price-warning.tsx";
@@ -114,7 +115,7 @@ export function Connections() {
           ]}
           groups={groups.map(({ brand, connections }) => {
             const checkout = connections.find(
-              ({ id, state }) => id === brand.checkout_connection_id && state === "active",
+              (item) => item.id === brand.checkout_connection_id && takesPurchases(item),
             );
             return {
               key: brand.id,
@@ -248,7 +249,8 @@ function ConnectionDrawer({
 }) {
   const [notice, setNotice] = useState<ConnectionNotice>();
   const [credentialRevision, setCredentialRevision] = useState(0);
-  const checkout = connection && brand?.checkout_connection_id === connection.id;
+  const checkout =
+    connection && brand?.checkout_connection_id === connection.id && takesPurchases(connection);
   const onSaved = (message: string) => setNotice({ message });
 
   return (

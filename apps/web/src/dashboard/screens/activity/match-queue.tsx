@@ -162,7 +162,8 @@ export function MatchQueue() {
                   cells: [
                     <ConnectionCell
                       key="connection"
-                      connection={connections.data?.get(item.connection_id)}
+                      id={item.connection_id}
+                      connections={connections.data}
                     />,
                     <span key="subscription" className="block w-0 min-w-full">
                       <Mono>

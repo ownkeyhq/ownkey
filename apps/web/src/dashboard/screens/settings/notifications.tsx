@@ -175,9 +175,12 @@ function Devices({
 
   async function turnOff(current: PushDevice) {
     await (await currentSubscription())?.unsubscribe();
-    await op("notifications.removeDevice", { device: current.id });
-    await refreshSettings();
-    onEndpoint(null);
+    try {
+      await op("notifications.removeDevice", { device: current.id });
+      await refreshSettings();
+    } finally {
+      onEndpoint(null);
+    }
   }
 
   let blocked: string | undefined;

@@ -28,6 +28,11 @@ export function distinguishConnections(connections: readonly Connection[]): Acti
   });
 }
 
+/** Whether the server lets a brand sell through this connection. */
+export function takesPurchases({ state, capabilities }: Connection) {
+  return state === "active" && capabilities.new_payments;
+}
+
 export function useActivityConnections() {
   const connections = useOp("connections.list", {});
   const brands = useOp("brands.list", {});
@@ -73,13 +78,21 @@ export const connectionColumn = {
 };
 
 /** Names the provider and brand, or shows only the provider's mark where the table is narrow. */
-export function ConnectionCell({ connection }: { connection: NamedConnection }) {
+export function ConnectionCell({
+  id,
+  connections,
+}: {
+  id: string;
+  connections: ReadonlyMap<string, ActivityConnection> | undefined;
+}) {
+  if (!connections) return null;
+  const connection = connections.get(id);
   return (
     <>
       <span className="block max-w-[240px] text-muted max-[1000px]:hidden">
         <ConnectionName connection={connection} />
       </span>
-      <span className="min-[1001px]:hidden">
+      <span className="min-[1000px]:hidden">
         <ProviderIcon
           provider={connection?.provider ?? "Unknown connection"}
           suffix={connection?.suffix ?? ""}

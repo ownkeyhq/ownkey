@@ -33,7 +33,7 @@ export function Notifications() {
         <>
           <ButtonPrimitive
             variant="ghost"
-            className="-ml-[17px] hover:bg-subtle last:-mr-[17px]"
+            className="-ml-[17px] hover:bg-subtle last:-mr-[17px] max-[760px]:-ml-4 max-[760px]:focus-visible:outline-offset-[-2px]"
             asChild
           >
             <Link to="/settings/notifications">Push settings</Link>

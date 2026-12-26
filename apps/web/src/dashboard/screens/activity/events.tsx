@@ -176,7 +176,7 @@ function EventsTable({
           key: event.id,
           onOpen: () => onOpen(event),
           cells: [
-            <ConnectionCell key="connection" connection={connection} />,
+            <ConnectionCell key="connection" id={event.connection_id} connections={connections} />,
             <span key="event" className="flex w-0 min-w-full flex-col gap-1">
               <Mono>
                 <Truncate>{event.type}</Truncate>

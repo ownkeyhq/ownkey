@@ -36,11 +36,22 @@ const scopeOptions = [
   { value: "proxy", label: scopes.proxy, hint: "Forward buyers’ IPs from your update server" },
 ] as const;
 
+function KeyName({ name, prefix }: Pick<ApiKey, "name" | "prefix">) {
+  return (
+    <span className="block min-w-0">
+      <Truncate>{name}</Truncate>
+      <span className="block truncate text-[13px] font-normal text-muted">
+        <Mono>{prefix}…</Mono>
+      </span>
+    </span>
+  );
+}
+
 const nameColumn = {
   key: "name",
   label: "Name",
   wide: true,
-  className: "w-full max-[760px]:w-auto max-[760px]:pr-2",
+  className: "w-full max-w-0 max-[760px]:w-auto max-[760px]:pr-2",
 };
 
 function formatLastUsed(iso: string, now: number): string {
@@ -61,8 +72,8 @@ export function ApiKeys() {
   const [showRevoked, setShowRevoked] = useState(false);
   const keys = list.data?.api_keys ?? [];
   const activeKeys = keys.filter((item) => !item.revoked_at);
-  const revokedKeys = keys.flatMap(({ id, name, revoked_at }) =>
-    revoked_at ? [{ id, name, revokedAt: revoked_at }] : [],
+  const revokedKeys = keys.flatMap(({ id, name, prefix, revoked_at }) =>
+    revoked_at ? [{ id, name, prefix, revokedAt: revoked_at }] : [],
   );
   const selected = keys.find((item) => item.id === id);
   const now = Date.now();
@@ -119,12 +130,7 @@ export function ApiKeys() {
                 key: item.id,
                 onOpen: () => open(item.id),
                 cells: [
-                  <span key="name" className="block min-w-0">
-                    <Truncate>{item.name}</Truncate>
-                    <span className="block truncate text-[13px] font-normal text-muted">
-                      <Mono>{item.prefix}…</Mono>
-                    </span>
-                  </span>,
+                  <KeyName key="name" name={item.name} prefix={item.prefix} />,
                   scopes[item.scope],
                   item.last_used_at ? (
                     formatLastUsed(item.last_used_at, now)
@@ -170,7 +176,7 @@ export function ApiKeys() {
                     key: item.id,
                     onOpen: () => open(item.id),
                     cells: [
-                      <Truncate key="name">{item.name}</Truncate>,
+                      <KeyName key="name" name={item.name} prefix={item.prefix} />,
                       formatDate(item.revokedAt),
                     ],
                   }))}

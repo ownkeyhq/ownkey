@@ -140,7 +140,7 @@ uses the kit and adds no parallel component.
 - When each group of a table is a thing of its own, such as a brand with its connections, use
   `sections`: the group's name is a 15px heading over its own divided rows, 36px below the group
   before it. A problem of the whole group and the link that fixes it sit beside the heading.
-- Activity lists name the provider and the brand. At 1000px and below only the provider's mark
+- Activity lists name the provider and the brand. Below 1000px only the provider's mark
   stays, with the name in its tooltip. A column that does not fit moves under the row's name
   instead of pushing the table sideways.
 - A tab names the work that waits behind it ("2 failed"), for the brand picked in the header.
@@ -155,7 +155,7 @@ uses the kit and adds no parallel component.
   right), not cards. When a missing value stops a connection from working, a bordered notice
   with the primary action comes first in its drawer.
 - A limit is one bar: the amount used and the limit on the left, what is left or over on the
-  right. Over the limit the bar and the amount turn `--warn`.
+  right. Over the limit the bar and the amount over it turn `--warn`.
 - Group up to four stats in one divided surface.
 - A stat may carry hint lines under its label (13px, `--muted`): the change from the previous
   period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers.

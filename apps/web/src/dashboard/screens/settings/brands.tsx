@@ -29,6 +29,7 @@ import {
   type ActivityConnection,
   ConnectionName,
   distinguishConnections,
+  takesPurchases,
 } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { PriceWarning } from "../price-warning.tsx";
@@ -85,7 +86,12 @@ export function Brands() {
         <Table
           chevron
           head={[
-            { key: "name", label: "Name", wide: true, className: "w-full max-w-0" },
+            {
+              key: "name",
+              label: "Name",
+              wide: true,
+              className: "w-full max-w-0 max-[760px]:max-w-0",
+            },
             {
               key: "checkout",
               label: "Checkout",
@@ -93,28 +99,31 @@ export function Brands() {
               className: "min-w-[240px] max-[760px]:min-w-0",
             },
           ]}
-          rows={visible.map((item) => ({
-            key: item.id,
-            onOpen: () => open(item.id),
-            cells: [
-              <span key="name" className="flex min-w-0 items-start gap-2">
-                <BrandLogoTile brand={item} />
-                <span className="min-w-0">
-                  <Truncate>{item.name}</Truncate>
-                  <Truncate className="text-[13px] font-normal text-muted">
-                    {item.domain ?? "No domain"}
-                  </Truncate>
-                </span>
-              </span>,
-              item.checkout_connection_id ? (
-                <ConnectionName key="checkout" connection={byId.get(item.checkout_connection_id)} />
-              ) : (
-                <Status key="checkout" tone="warn">
-                  No checkout
-                </Status>
-              ),
-            ],
-          }))}
+          rows={visible.map((item) => {
+            const checkout = byId.get(item.checkout_connection_id ?? "");
+            return {
+              key: item.id,
+              onOpen: () => open(item.id),
+              cells: [
+                <span key="name" className="flex min-w-0 items-start gap-2">
+                  <BrandLogoTile brand={item} />
+                  <span className="min-w-0">
+                    <Truncate>{item.name}</Truncate>
+                    <Truncate className="text-[13px] font-normal text-muted">
+                      {item.domain ?? "No domain"}
+                    </Truncate>
+                  </span>
+                </span>,
+                checkout && takesPurchases(checkout) ? (
+                  <ConnectionName key="checkout" connection={checkout} />
+                ) : (
+                  <Status key="checkout" tone="warn">
+                    No checkout
+                  </Status>
+                ),
+              ],
+            };
+          })}
         />
       ) : (
         <Empty
@@ -252,15 +261,13 @@ function CheckoutConnection({
   const current = connections.find((connection) => connection.id === choice);
   const savedConnection = connections.find((connection) => connection.id === saved);
   const checkoutOptions = connections
-    .filter(
-      ({ brand_id, state, capabilities }) =>
-        brand_id === brand.id && state === "active" && capabilities.new_payments,
-    )
+    .filter((connection) => connection.brand_id === brand.id && takesPurchases(connection))
     .map(({ id, label, has_webhook_secret }) => {
       const disabled = !has_webhook_secret;
       return { value: id, label: disabled ? `${label} · No webhook secret` : label, disabled };
     });
   const choices = [{ value: none, label: "None" }, ...checkoutOptions];
+  const unusable = savedConnection !== undefined && !takesPurchases(savedConnection);
   const noCheckout = saved === null && !checkoutOptions.some((option) => !option.disabled);
   const missingSecret = noCheckout && checkoutOptions.some((option) => option.disabled);
   const value = choice ?? none;
@@ -335,6 +342,12 @@ function CheckoutConnection({
           <LoadFailure error={warnings.error} retry={() => void warnings.refetch()} />
         </div>
       ) : null}
+      {unusable ? (
+        <p className="ok-text-links mt-3 text-[13px] text-warn wrap-anywhere">
+          Buyers cannot check out, because {savedConnection.label} takes no new purchases.{" "}
+          <Link to="/settings/connections">View connections</Link>
+        </p>
+      ) : null}
       {noCheckout ? (
         <p className="ok-text-links mt-3 text-[13px] text-muted">
           This brand has no connection that can take payments.
@@ -346,7 +359,7 @@ function CheckoutConnection({
           )}
         </p>
       ) : null}
-      {savedConnection?.capabilities.new_payments && !savedConnection.has_webhook_secret ? (
+      {savedConnection && !unusable && !savedConnection.has_webhook_secret ? (
         <p className="ok-text-links mt-3 text-[13px] text-warn" role="alert">
           Buyers can pay, but Ownkey cannot issue their keys until this connection's webhook secret
           is set.{" "}

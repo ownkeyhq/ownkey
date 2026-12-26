@@ -41,8 +41,9 @@ export function ActivityTabs() {
           >
             {label}
             {count ? (
-              <span className="ml-1.5 rounded-full bg-plate px-1.5 text-xs text-muted tabular-nums">
-                {count >= activityLimit ? `${activityLimit}+` : count} {state}
+              <span className="ml-1.5 rounded-full bg-plate px-1.5 text-xs whitespace-nowrap text-muted tabular-nums">
+                {count >= activityLimit ? `${activityLimit}+` : count}
+                <span className={count < 100 ? undefined : "max-[359px]:sr-only"}> {state}</span>
               </span>
             ) : null}
           </Link>

@@ -118,12 +118,14 @@ export function Imports() {
         ) : null
       }
     >
-      {!allBrands || !stores || edd.isPending ? (
+      {!allBrands || !stores ? (
         loading
       ) : (
         <>
           {edd.error && !edd.data ? (
-            <LoadFailure error={edd.error} retry={() => void edd.refetch()} />
+            <div className="mb-4">
+              <LoadFailure error={edd.error} retry={() => void edd.refetch()} />
+            </div>
           ) : null}
           {rows.length ? (
             <Table
@@ -167,6 +169,7 @@ export function Imports() {
               action={defaultBrand ? null : <Link to="/settings/brands">Open brands</Link>}
             />
           ) : null}
+          {edd.isPending ? <Skeleton label="Loading EDD stores…" /> : null}
         </>
       )}
       {allBrands ? (
@@ -232,6 +235,9 @@ function EddLastImport({ source }: { source: string }) {
     queryFn: () => read("imports.edd.listJobs", { source, limit: 200 }),
   });
   if (!data) return <span className="text-muted">{error ? "Could not load" : "Loading…"}</span>;
-  const date = data.jobs.find(({ status }) => status === "done")?.finishedAt;
+  const date = data.jobs
+    .flatMap(({ status, finishedAt }) => (status === "done" && finishedAt ? [finishedAt] : []))
+    .toSorted()
+    .at(-1);
   return date ? <ImportedOn date={date} /> : <span className="text-muted">Not imported</span>;
 }
