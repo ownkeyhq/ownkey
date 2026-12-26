@@ -85,7 +85,8 @@ export function ConnectionCell({
   id: string;
   connections: ReadonlyMap<string, ActivityConnection> | undefined;
 }) {
-  if (!connections) return null;
+  // Holds the column's width until the names load.
+  if (!connections) return <span className="block w-[240px] max-[1000px]:w-4">&nbsp;</span>;
   const connection = connections.get(id);
   return (
     <>
