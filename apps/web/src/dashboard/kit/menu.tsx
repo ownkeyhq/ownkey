@@ -1,5 +1,6 @@
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { ChevronDown } from "lucide-react";
 import { useRef } from "react";
 import {
   DropdownMenu,
@@ -23,10 +24,13 @@ export function Menu({
   items,
   label = "More actions",
   inline = false,
+  primary = false,
 }: {
   items: readonly MenuItem[];
   label?: string;
   inline?: boolean;
+  /** Shows the label on a primary button. */
+  primary?: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const picked = useRef<(() => void) | undefined>(undefined);
@@ -34,14 +38,26 @@ export function Menu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          ref={trigger}
-          aria-label={label}
-          variant={inline ? "ghost" : "secondary"}
-          className={inline ? "h-8 w-8 px-0 text-muted" : "w-9 px-0"}
-        >
-          <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
-        </Button>
+        {primary ? (
+          <Button ref={trigger} variant="primary">
+            {label}
+            <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" className="-mr-1" />
+          </Button>
+        ) : (
+          <Button
+            ref={trigger}
+            aria-label={label}
+            variant={inline ? "ghost" : "secondary"}
+            className={inline ? "h-8 w-8 px-0 text-muted" : "w-9 px-0"}
+          >
+            <HugeiconsIcon
+              icon={MoreHorizontalIcon}
+              size={16}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

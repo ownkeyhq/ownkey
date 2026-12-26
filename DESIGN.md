@@ -77,8 +77,8 @@ Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 40px, `--gap-s
   dialogs). Primary buttons are pills.
 - Focus: a 2px `--primary` outline with 2px offset on every interactive element.
 - Icons: hugeicons (`@hugeicons/react`, `@hugeicons/core-free-icons`) at 16px, stroke 1.5;
-  chevrons and arrows from `lucide-react`. Provider marks (Lemon Squeezy, Paddle, Polar, EDD)
-  are monochrome in `currentColor` (`apps/web/src/shared/provider-mark.tsx`).
+  chevrons and arrows from `lucide-react`. Provider marks (Lemon Squeezy, Paddle, Polar,
+  Stripe, EDD) are monochrome in `currentColor` (`apps/web/src/shared/provider-mark.tsx`).
 
 ### Components
 
@@ -137,6 +137,13 @@ uses the kit and adds no parallel component.
 - A period in the past ends on its last day: current values, such as Valid licenses, show that
   day's value and say so ("On 30 Nov", or a column "Valid on 30 Nov"), and nothing reads "today" or "so far".
 - License and payment rows show the product's 14px logo before the product line.
+- When each group of a table is a thing of its own, such as a brand with its connections, use
+  `sections`: the group's name is a 15px heading over its own divided rows, 36px below the group
+  before it. A problem of the whole group and the link that fixes it sit beside the heading.
+- Activity lists name the provider and the brand. Below 1000px only the provider's mark
+  stays, with the name in its tooltip. A column that does not fit moves under the row's name
+  instead of pushing the table sideways.
+- A tab names the work that waits behind it ("2 failed"), for the brand picked in the header.
 - In customer lists, country flags match the avatar diameter and overlap its right side by 25%,
   with a 1.25px cutout. Reserve the flag space so customer names line up even without a flag.
   In a detail header, keep the avatar separate and put the flag beside the country name.
@@ -145,7 +152,10 @@ uses the kit and adds no parallel component.
 - Native disclosures hide the browser marker and end their label with a 15px muted chevron
   that turns 180° while open.
 - Settings are plain rows (label and one line of help on the left, value or control on the
-  right), not cards.
+  right), not cards. When a missing value stops a connection from working, a bordered notice
+  with the primary action comes first in its drawer.
+- A limit is one bar: the amount used and the limit on the left, what is left or over on the
+  right. Over the limit the bar and the amount over it turn `--warn`.
 - Group up to four stats in one divided surface.
 - A stat may carry hint lines under its label (13px, `--muted`): the change from the previous
   period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers.
@@ -213,7 +223,7 @@ uses the kit and adds no parallel component.
   Search shows the platform key shortcut in the interface font without a border.
 - One content column, centered, max 1200px, `--page-pad` on the sides.
 - Detail and edits open in a right drawer, 560px wide and full width below 640px, over a scrim.
-  A form replaces the drawer's view with Back; drawers never stack. Esc closes the innermost
+  A form replaces the drawer's view with Back, and Close keeps its place; drawers never stack. Esc closes the innermost
   layer (palette, then dialog, then form, then drawer) and focus returns to its opener.
 - Below 760px the sidebar becomes a top bar with the logo, the theme button and a Menu button
   that opens the same sidebar as a sheet.

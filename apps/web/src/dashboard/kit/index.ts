@@ -2,7 +2,7 @@ export { ProviderMark, providerName } from "../../shared/provider-mark.tsx";
 export { Status, type Tone } from "../../shared/Status.tsx";
 export { Button, WriteButton } from "./button.tsx";
 export { Confirm } from "./confirm.tsx";
-export { count, Empty, Facts, Mono, Rows, Section, Truncate } from "./content.tsx";
+export { count, Empty, Facts, Mono, Rows, rowEdge, Section, Truncate } from "./content.tsx";
 export { CopyButton } from "./copy-button.tsx";
 export { Drawer, DrawerForm, useDrawerView } from "./drawer.tsx";
 export { Choice, Field, Input, SearchField } from "./field.tsx";

@@ -28,6 +28,11 @@ export function distinguishConnections(connections: readonly Connection[]): Acti
   });
 }
 
+/** Whether the server lets a brand sell through this connection. */
+export function takesPurchases({ state, capabilities }: Connection) {
+  return state === "active" && capabilities.new_payments;
+}
+
 export function useActivityConnections() {
   const connections = useOp("connections.list", {});
   const brands = useOp("brands.list", {});
@@ -56,20 +61,44 @@ export function useActivityConnections() {
   };
 }
 
-export function ConnectionName({
-  connection,
-  compact = false,
+type NamedConnection = Pick<ActivityConnection, "provider" | "suffix"> | undefined;
+
+export function ConnectionName({ connection }: { connection: NamedConnection }) {
+  return connection ? (
+    <ProviderLabel provider={connection.provider} suffix={connection.suffix} />
+  ) : (
+    <span className="text-muted">Unknown connection</span>
+  );
+}
+
+export const connectionColumn = {
+  key: "connection",
+  label: <span className="max-[1000px]:sr-only">Connection</span>,
+  className: "w-px pr-8 max-[1000px]:pr-2",
+};
+
+/** Names the provider and brand, or shows only the provider's mark where the table is narrow. */
+export function ConnectionCell({
+  id,
+  connections,
 }: {
-  connection: Pick<ActivityConnection, "provider" | "suffix"> | undefined;
-  compact?: boolean;
+  id: string;
+  connections: ReadonlyMap<string, ActivityConnection> | undefined;
 }) {
-  if (!connection) {
-    return compact ? (
-      <ProviderIcon provider="Unknown connection" />
-    ) : (
-      <span className="text-muted">Unknown connection</span>
-    );
-  }
-  const Label = compact ? ProviderIcon : ProviderLabel;
-  return <Label provider={connection.provider} suffix={connection.suffix} />;
+  // Holds the column's width until the names load.
+  if (!connections) return <span className="block w-[240px] max-[1000px]:w-4">&nbsp;</span>;
+  const connection = connections.get(id);
+  return (
+    <>
+      <span className="block max-w-[240px] text-muted max-[1000px]:hidden">
+        <ConnectionName connection={connection} />
+      </span>
+      <span className="min-[1000px]:hidden">
+        <ProviderIcon
+          provider={connection?.provider ?? "Unknown connection"}
+          suffix={connection?.suffix ?? ""}
+        />
+      </span>
+    </>
+  );
 }

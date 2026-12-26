@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { Notification } from "../../api.ts";
+import { Button as ButtonPrimitive } from "../../components/ui/button.tsx";
 import { Button, Empty, ListPages, Page, Table, Truncate, useBusyAction } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
@@ -29,15 +30,24 @@ export function Notifications() {
     <Page
       title="Notifications"
       actions={
-        unread > 0 || markAll.busy ? (
-          <Button
-            busy={markAll.busy}
-            busyLabel="Marking…"
-            onClick={() => void markAll.run(() => markRead.mutateAsync({}))}
+        <>
+          <ButtonPrimitive
+            variant="ghost"
+            className="-ml-[17px] hover:bg-subtle last:-mr-[17px] max-[760px]:-ml-4 max-[760px]:last:-mr-4 max-[760px]:focus-visible:outline-offset-[-2px]"
+            asChild
           >
-            Mark all as read
-          </Button>
-        ) : null
+            <Link to="/settings/notifications">Push settings</Link>
+          </ButtonPrimitive>
+          {unread > 0 || markAll.busy ? (
+            <Button
+              busy={markAll.busy}
+              busyLabel="Marking…"
+              onClick={() => void markAll.run(() => markRead.mutateAsync({}))}
+            >
+              Mark all as read
+            </Button>
+          ) : null}
+        </>
       }
     >
       {markAll.error ? (
@@ -55,7 +65,6 @@ export function Notifications() {
         <Empty
           title="No notifications yet"
           text="New sales, renewals, refunds and subscription changes appear here."
-          action={<Link to="/settings/notifications">Notification settings</Link>}
         />
       ) : (
         <ListPages list={list} more="Show more" size="sm">

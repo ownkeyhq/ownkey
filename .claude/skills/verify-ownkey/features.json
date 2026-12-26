@@ -54,10 +54,10 @@
       "url": "^/settings/data-export$",
       "steps": [
         { "click": "role=button[name=\"Create export\"s]" },
-        { "download": "role=link[name=\"JSON\"s]", "filename": "ownkey-export.json" },
-        { "download": "role=link[name=\"CSV ZIP\"s]", "filename": "ownkey-export.zip" }
+        { "download": "role=link[name=\"Download JSON\"s]", "filename": "ownkey-export.json" },
+        { "download": "role=link[name=\"Download CSV\"s]", "filename": "ownkey-export.zip" }
       ],
-      "proof": ["role=link[name=\"JSON\"s]", "role=link[name=\"CSV ZIP\"s]"],
+      "proof": ["role=link[name=\"Download JSON\"s]", "role=link[name=\"Download CSV\"s]"],
       "seller": "full",
       "writes": true,
       "code": [
@@ -173,7 +173,7 @@
           ]
         }
       ],
-      "proof": ["text=\"Start\"", "role=button[name=\"Manage billing\"s]"],
+      "proof": ["text=/^Start/ >> visible=true", "role=button[name=\"Manage billing\"s]"],
       "seller": "empty",
       "code": ["apps/web/src/dashboard/screens/settings/usage.tsx"]
     },
@@ -1250,7 +1250,7 @@
     },
     {
       "id": "imports",
-      "title": "Show paused Lemon Squeezy imports",
+      "title": "List the stores to import from, with the one that stopped",
       "path": "/settings/brands",
       "route": "/settings/imports",
       "url": "^/settings/imports$",
@@ -1265,9 +1265,9 @@
       ],
       "proof": [
         "role=heading[name=/^Imports/]",
-        "role=row >> text=\"Paused at Payments\"",
-        "section:has(h2:text-is(\"Lemon Squeezy\")) >> tr:has-text(\"Paused at Payments\") >> text=\"Verification Workshop\"",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd/] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
+        "role=row >> text=\"Paused at Payments\" >> visible=true",
+        "tr:has-text(\"Paused at Payments\") >> text=\"Verification Workshop\"",
+        "role=button[name=/^Easy Digital Downloads · verification-edd/] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -1910,7 +1910,10 @@
       "url": "^/settings/imports/con_[\\w-]+\\?brand=brd_verifystudio$",
       "steps": [
         {
-          "click": "role=button[name=\"Connect Lemon Squeezy\"s] >> nth=0"
+          "click": "role=button[name=\"Add store\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Lemon Squeezy\"s]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Connect\"s]"
@@ -2040,15 +2043,15 @@
     },
     {
       "id": "imports-edd-table",
-      "title": "List EDD stores beneath Lemon Squeezy",
+      "title": "List EDD stores beside Lemon Squeezy with their last import",
       "path": "/settings/imports",
       "route": "/settings/imports",
       "url": "^/settings/imports$",
       "steps": [],
       "proof": [
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=heading[name=\"Easy Digital Downloads\"s]",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=/^Verification Studio for Independent Publishers/"
+        "role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
+        "tr:has-text(\"verification-edd\") >> text=/^Verification Studio for Independent Publishers/",
+        "tr:has-text(\"verification-edd\") >> text=\"Not imported\" >> visible=true"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -2064,7 +2067,7 @@
       "url": "^/settings/imports\\?source=con_verifyedd$",
       "steps": [
         {
-          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]"
+          "click": "role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]"
         },
         {
           "reload": true
@@ -2082,15 +2085,12 @@
     },
     {
       "id": "imports-edd-empty",
-      "title": "Offer Brands before adding an EDD store",
+      "title": "Offer Brands before adding a store",
       "path": "/settings/imports",
       "route": "/settings/imports",
       "url": "^/settings/imports$",
       "steps": [],
-      "proof": [
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> text=\"No EDD store added\"",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=link[name=\"Open brands\"s]"
-      ],
+      "proof": ["text=\"No stores yet\"", "role=link[name=\"Open brands\"s]"],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
         "packages/core/src/ops/imports-edd.ts",
@@ -2106,7 +2106,10 @@
       "url": "^/settings/imports\\?(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bsource=con_[\\w-]+\\b).+$",
       "steps": [
         {
-          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=\"Add EDD store\"s] >> nth=0"
+          "click": "role=button[name=\"Add store\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Easy Digital Downloads\"s]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Add store\"s]"
@@ -2613,10 +2616,15 @@
       "path": "/settings/imports",
       "route": "/settings/imports",
       "url": "^/settings/imports$",
-      "steps": [],
+      "steps": [
+        {
+          "click": "role=button[name=\"Add store\"s]"
+        }
+      ],
       "proof": [
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Add EDD store\")"
+        "tr:has-text(\"verification-edd\")",
+        "role=menu >> text=/^View only/",
+        "role=menuitem[name=\"Easy Digital Downloads\"s][disabled]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -6454,7 +6462,7 @@
       "steps": [],
       "proof": [
         "tbody:has(th[scope=rowgroup]:has-text(\"Verification Studio for Independent\")) >> tr:has-text(\"No webhook secret\") >> role=button[name=/^Polar · Test(?: |$)/]",
-        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Workshop\")) >> tr:has-text(\"Active · Legacy\") >> role=button[name=/^Lemon Squeezy(?: |$)/] >> svg[aria-hidden=\"true\"]"
+        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Workshop\")) >> tr:has-text(\"Closes \") >> role=button[name=/^Lemon Squeezy(?: |$)/] >> svg[aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
@@ -6826,7 +6834,7 @@
           "click": "role=dialog >> role=button[name=\"Add connection\"s]"
         },
         {
-          "wait": "role=dialog[name=/^Polar\\. Verification Studio/] >> text=\"Access token\""
+          "wait": "role=dialog[name=/^Polar\\.? Verification Studio/] >> text=\"Access token\""
         },
         {
           "click": "role=dialog >> role=button[name=\"Connection actions\"s]"
@@ -6847,7 +6855,7 @@
           "reload": true
         }
       ],
-      "proof": "tbody:has(th[scope=rowgroup]:has-text(\"Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
+      "proof": "tbody:has(th[scope=rowgroup]:has-text(\"Verification Studio for Independent\")) >> role=button[name=/^Polar · Test(?: |$)/]",
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
         "apps/web/src/dashboard/screens/settings/connection-form.tsx",
@@ -7047,7 +7055,7 @@
       "url": "^/settings/api-keys/apk_verifyread$",
       "steps": [
         {
-          "click": "role=button[name=\"Fixture read key\"s]"
+          "click": "role=button[name=/^Fixture read key/]"
         }
       ],
       "proof": "role=dialog[name=/^Fixture read key\\.?$/] >> text=\"ok_test_fake…\"",
@@ -7116,7 +7124,7 @@
           "hidden": "role=dialog[name=/^Copy your API key\\.?$/]"
         }
       ],
-      "proof": "role=row >> role=button[name=\"Verify feature create\"s]",
+      "proof": "role=row >> role=button[name=/^Verify feature create/] >> nth=0",
       "code": [
         "apps/web/src/dashboard/screens/settings/api-keys.tsx",
         "apps/web/src/dashboard/auth/session-state.ts",
