@@ -170,7 +170,7 @@ uses the kit and adds no parallel component.
   one sparkline marks that day on all of them, and one tooltip lists its date and every value.
   Each stat of a group has its own color, and the tooltip marks its value with a square of that
   color. Overview uses `--chart` for Revenue, `--series-new` for New licenses, and the library's
-  violet for Valid licenses and orange for Production sites. Licenses uses the same violet for
+  violet for Valid licenses, lighter in the light theme to show on the dark tooltip, and orange for Production sites. Licenses uses the same violet for
   Valid, amber for Expiring and red for Disabled. A brand color does not replace them, because it
   could match another stat.
   The Licenses stat cards form such a group over the last 30 days; a stat without stored

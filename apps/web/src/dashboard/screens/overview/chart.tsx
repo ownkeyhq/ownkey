@@ -62,8 +62,6 @@ export function OverviewChart({
   const show = (amount: number) => showMoney(amount, currency);
   const total = show(chart.amount);
   const trend = change(chart.amount, chart.previous_amount);
-  const before = `${show(chart.previous_amount)} ${chart.buckets.length === 1 ? "on" : "in"} ${prior}`;
-
   const empty = series.every(({ count }) => count === 0);
   const compare = breakdown === "total";
   const drawn = useMemo(
@@ -101,10 +99,10 @@ export function OverviewChart({
                 {trend?.delta ? (
                   <>
                     {" · "}
-                    <Delta trend={trend} /> vs {before}
+                    <Delta trend={trend} /> vs prior {show(chart.previous_amount)}
                   </>
                 ) : chart.previous_amount !== 0 ? (
-                  ` · ${before}`
+                  ` · ${show(chart.previous_amount)} ${chart.buckets.length === 1 ? "on" : "in"} ${prior}`
                 ) : null}
               </p>
             </div>

@@ -41,15 +41,14 @@ export function Delta({ trend }: { trend: Trend }) {
   );
 }
 
-function statHint(trend: Trend | undefined, details: string[] = [], scope?: string) {
-  if (!trend && !details.length && !scope) return undefined;
+/** The change comes first, because a narrow card cuts the end. */
+function statHint(trend: Trend | undefined, details: string[] = []) {
+  if (!trend && !details.length) return undefined;
   const change = trend?.delta ? signed(trend) : "";
   const words = [trend?.text, ...details].filter(Boolean).join(" · ");
-  const prefix = scope && (change || words) ? `${scope} · ` : (scope ?? "");
-  const title = `${prefix}${change ? `${change} ` : ""}${words}`;
+  const title = `${change ? `${change} ` : ""}${words}`;
   return (
     <Truncate title={title} className="line-clamp-2 whitespace-normal">
-      {prefix}
       {trend?.delta ? (
         <>
           <Delta trend={trend} />{" "}
@@ -132,10 +131,10 @@ export function OverviewStats({
   const validCount = ongoing ? licenses.count : validHistory?.at(-1)?.count;
   const siteCount = ongoing ? summary.production_sites : siteHistory?.at(-1)?.count;
   const valid = validCount?.toLocaleString("en") ?? "—";
-  const scope =
-    [hasProvider ? "All providers" : "", ongoing ? "" : `On ${formatDay(summary.to)}`]
-      .filter(Boolean)
-      .join(" · ") || undefined;
+  const scope = [
+    ...(ongoing ? [] : [`On ${formatDay(summary.to)}`]),
+    ...(hasProvider ? ["All providers"] : []),
+  ];
   const sinceStart = (count: number | undefined, history: History): Trend | undefined => {
     // A single day has no earlier one to count from.
     const atStart = history && history.length > 1 ? history[0]?.count : undefined;
@@ -151,11 +150,14 @@ export function OverviewStats({
         revenueChange || othersWithTransactions.length ? (
           <>
             {revenueChange}
-            {othersWithTransactions.map(({ amount, currency }) => (
-              <span key={currency} className="block">
-                {formatMoney(amount, currency)}
-              </span>
-            ))}
+            {othersWithTransactions.map(({ amount, previous_amount, currency }) => {
+              const trend = change(amount, previous_amount);
+              return (
+                <span key={currency} className="block">
+                  {formatMoney(amount, currency)} {trend?.delta ? <Delta trend={trend} /> : null}
+                </span>
+              );
+            })}
           </>
         ) : undefined,
       trend: main && (
@@ -196,11 +198,10 @@ export function OverviewStats({
           {valid}
         </Link>
       ),
-      hint: statHint(
-        sinceStart(validCount, validHistory),
-        ongoing ? [tierHint(licenses.tier, brand !== undefined)] : [],
-        scope,
-      ),
+      hint: statHint(sinceStart(validCount, validHistory), [
+        ...scope,
+        ...(ongoing ? [tierHint(licenses.tier, brand !== undefined)] : []),
+      ]),
       trend: validHistory && (
         <StatSparkline
           color="var(--re-chart-violet)"
@@ -213,7 +214,7 @@ export function OverviewStats({
     {
       label: "Production sites",
       value: siteCount?.toLocaleString("en") ?? "—",
-      hint: statHint(sinceStart(siteCount, siteHistory), [], scope),
+      hint: statHint(sinceStart(siteCount, siteHistory), scope),
       trend: siteHistory && (
         <StatSparkline
           color="var(--re-chart-orange)"
