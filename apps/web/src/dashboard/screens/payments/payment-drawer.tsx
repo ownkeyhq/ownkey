@@ -160,6 +160,11 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
           <PaymentLicense id={payment.license_id} customer={payment.customer_id} />
         </DrawerSection>
       ) : null}
+      {payment.plan_id ? (
+        <DrawerSection>
+          <PaymentProduct plan={payment.plan_id} />
+        </DrawerSection>
+      ) : null}
       {showCustomer && payment.customer_id ? (
         <DrawerSection>
           <DetailSection title="Customer">
@@ -233,12 +238,18 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
   );
 }
 
+const recordRoutes = {
+  license: "/licenses/$id",
+  customer: "/customers/$id",
+  product: "/products/$id",
+} as const;
+
 function RelatedRecord({
   kind,
   id,
   children,
 }: {
-  kind: "license" | "customer";
+  kind: "license" | "customer" | "product";
   id: string;
   children: ReactNode;
 }) {
@@ -246,9 +257,9 @@ function RelatedRecord({
     <ul className="ok-action-list" data-no-last-divider>
       <li className="ok-action-row">
         <Link
-          to={kind === "license" ? "/licenses/$id" : "/customers/$id"}
+          to={recordRoutes[kind]}
           params={{ id }}
-          search={kind === "license" ? {} : { tab: "payments" }}
+          search={kind === "customer" ? { tab: "payments" } : {}}
           className="ok-record-row grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-(--radius-row) py-2.5 text-left"
         >
           <span className="sr-only">Open {kind}</span>
@@ -262,6 +273,31 @@ function RelatedRecord({
         </Link>
       </li>
     </ul>
+  );
+}
+
+function PaymentProduct({ plan: planId }: { plan: string }) {
+  const products = useOp("products.list", {});
+  const plans = useOp("plans.list", {});
+  const plan = plans.data?.plans.find(({ id }) => id === planId);
+  const product = products.data?.products.find(({ id }) => id === plan?.product_id);
+  const failed = failedOf(products, plans);
+  return (
+    <DetailSection title="Product">
+      {failed?.error ? (
+        <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
+      ) : plan && product ? (
+        <RelatedRecord kind="product" id={product.id}>
+          <span className="block wrap-anywhere">
+            {product.name} · {plan.name}
+          </span>
+        </RelatedRecord>
+      ) : products.data && plans.data ? (
+        <p className="text-muted">Unknown product</p>
+      ) : (
+        <Skeleton label="Loading product…" />
+      )}
+    </DetailSection>
   );
 }
 

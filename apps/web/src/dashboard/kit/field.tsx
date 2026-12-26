@@ -53,12 +53,15 @@ export function Choice<T extends string>({
   options,
   onChange,
   help,
+  focused,
 }: {
   legend: string;
   value: NoInfer<T>;
   options: readonly { value: T; label: ReactNode; hint?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
   help?: ReactNode;
+  /** Focus the chosen option when the form opens. */
+  focused?: boolean;
 }) {
   const name = useId();
   return (
@@ -80,6 +83,7 @@ export function Choice<T extends string>({
               checked={option.value === value}
               disabled={option.disabled}
               onChange={() => onChange(option.value)}
+              data-autofocus={(focused && option.value === value) || undefined}
               className="sr-only"
             />
             <span className="font-medium">{option.label}</span>

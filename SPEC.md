@@ -15,13 +15,13 @@ to run Ownkey.
 | seller | an Ownkey account that owns its catalog and buyer data |
 | user | a person who signs in to the seller dashboard |
 | brand | a seller's brand: its own domain, account page, email sender, look, and its own provider connections |
-| product | a plugin, theme or app of a brand |
+| product | a plugin, theme or app of a brand. A sales-only product records its Polar sales and issues no licenses |
 | plan | a variant of a product: activation limit, billing interval, prices, mapping to provider prices |
 | customer | a buyer of the seller: name, email, country |
 | license | a key: product, plan, customer, paid-until date, locked renewal price, disabled flag |
 | period | one paid stretch of a license: start, end, the payment that paid for it |
 | activation | a site or machine where the key is active |
-| subscription | a subscription at a provider that pays for a license |
+| subscription | a subscription at a provider that pays for a license or a sales-only product |
 | payment | a ledger entry for money received: new purchase, renewal, upgrade. Refunds and chargebacks are separate entries that point at a payment |
 | checkout | an Ownkey-side request to pay for something (new purchase, renewal, upgrade) at a provider |
 | release | a version of a product: zip in R2, sha256, channel |
@@ -130,3 +130,9 @@ Imports and webhooks are idempotent: running one again reaches the same state.
 
 A payment, an imported period and its `paid_until` are written in one D1 batch.
 [rule-19 test](apps/worker/test/import-licenses.test.ts#L676)
+
+### rule-20
+
+A sale of a [sales-only product](docs/provider-reference.md#sales-only-products) records the customer and the payment, and
+never issues a license, sends the buyer an email or cancels the subscription at the provider. A product with licenses cannot
+become sales-only. [rule-20 test](apps/worker/test/sales-only.test.ts#L134)

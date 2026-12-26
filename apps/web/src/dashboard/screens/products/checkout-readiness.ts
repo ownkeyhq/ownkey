@@ -71,8 +71,31 @@ function planBlock(plan: Plan, own: readonly Plan[], connection: Connection): st
 export type CheckoutReadiness =
   { state: "unknown" } | { state: "ready" } | { state: "blocked"; issue: ReadinessIssue };
 
+// Polar sells these plans, so each one only has to be found by its Polar product.
+function salesReadiness(own: readonly Plan[]): CheckoutReadiness {
+  if (own.length === 0) {
+    return blocked({
+      short: "No plans",
+      text: "Add a plan for each Polar product you sell.",
+      fix: { label: "Create a plan", tab: "plans" },
+    });
+  }
+  const unmapped = own.filter(
+    (plan) =>
+      !plan.provider_prices.some(
+        (price) => price.kind === "new" && price.external_product_id !== null,
+      ),
+  );
+  if (unmapped.length === 0) return { state: "ready" };
+  return blocked({
+    short: unmapped.length === 1 ? "1 plan not mapped" : `${unmapped.length} plans not mapped`,
+    text: unmapped.map(({ name }) => `${name} has no Polar product.`).join(" "),
+    fix: { label: "Open plans", tab: "plans" },
+  });
+}
+
 export function checkoutReadiness(
-  product: { id: string; brand_id: string },
+  product: { id: string; brand_id: string; sales_only: boolean },
   data: {
     plans: readonly Plan[] | undefined;
     brands: readonly Brand[] | undefined;
@@ -82,6 +105,8 @@ export function checkoutReadiness(
   const { plans, brands, connections } = data;
   const brand = brands?.find(({ id }) => id === product.brand_id);
   if (!plans || !brand || !connections) return { state: "unknown" };
+  const own = plans.filter((plan) => plan.product_id === product.id);
+  if (product.sales_only) return salesReadiness(own);
   const setUp = { label: "Set up checkout", brand: brand.id };
   if (brand.checkout_connection_id === null) {
     return blocked({
@@ -100,7 +125,6 @@ export function checkoutReadiness(
       fix: setUp,
     });
   }
-  const own = plans.filter((plan) => plan.product_id === product.id);
   if (own.length === 0) {
     return blocked({
       short: "No plans",

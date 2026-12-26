@@ -1,9 +1,11 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { changeProductLogo } from "../brands/logo";
-import { connections, licenses, payments, products } from "../db/schema";
+import { connections, payments, products } from "../db/schema";
 import { newId } from "../ids";
 import { licenseHistory } from "../licenses/history";
+import { paidProductId } from "../licenses/sales-only";
+import { importPolarSales } from "../providers/polar/import-sales";
 import type { OpContext } from "./context";
 import { moneyOrder, newLicenseCount, paidDay } from "./overview";
 import { defineOp, Refusal } from "./registry";
@@ -20,6 +22,7 @@ import {
   currency as currencyCode,
   definedOnly,
   findBrand,
+  findPaymentConnection,
   findProduct,
   id,
   missingProductColumn,
@@ -60,7 +63,41 @@ function rethrowProductWriteError(error: unknown): never {
       503,
     );
   }
+  if (missing === "salesOnly") {
+    throw new Refusal(
+      "sales_only_unavailable",
+      "Sales-only products are temporarily unavailable",
+      503,
+    );
+  }
   throw error;
+}
+
+const salesOnlyInput = z
+  .boolean()
+  .optional()
+  .describe(
+    "Record sales without issuing licenses. Refused while the product has licenses, shares a bundle, or is mapped to a provider other than Polar.",
+  );
+
+const salesOnlyConflicts = {
+  licenses:
+    "This product has licenses, so it cannot switch to sales only. Create another product for sales without licenses",
+  bundle: "Remove this product from its bundles before switching it to sales only",
+  provider: "Only Polar sales can be recorded without a license. Remove the other price mappings",
+};
+
+function salesOnlyConflict(sellerId: string, productId: string) {
+  return sql<keyof typeof salesOnlyConflicts | null>`CASE
+    WHEN EXISTS (SELECT 1 FROM licenses WHERE seller_id = ${sellerId} AND product_id = ${productId})
+      THEN 'licenses'
+    WHEN EXISTS (SELECT 1 FROM plan_grants g JOIN plans p ON p.id = g.plan_id
+      WHERE ${productId} IN (g.product_id, p.product_id) AND g.product_id <> p.product_id)
+      THEN 'bundle'
+    WHEN EXISTS (SELECT 1 FROM provider_prices price JOIN plans p ON p.id = price.plan_id
+      JOIN connections c ON c.id = price.connection_id
+      WHERE p.product_id = ${productId} AND c.provider <> 'polar')
+      THEN 'provider' END`;
 }
 
 const productOut = z.object({
@@ -73,6 +110,7 @@ const productOut = z.object({
   install_instructions: z.string().nullable(),
   activate_instructions: z.string().nullable(),
   logo_url: z.url().nullable(),
+  sales_only: z.boolean().describe("true records sales without issuing licenses"),
   ...timestamps,
 });
 
@@ -90,6 +128,7 @@ function toProduct(
     install_instructions: row.installInstructions,
     activate_instructions: row.activateInstructions,
     logo_url: row.logoUrl,
+    sales_only: row.salesOnly,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };
@@ -142,6 +181,7 @@ export const productOps = [
       key_visible: z.boolean().optional(),
       install_instructions: instructionsInput,
       activate_instructions: instructionsInput,
+      sales_only: salesOnlyInput,
     }),
     output: productOut,
     http: { method: "POST", path: "/v1/products" },
@@ -155,12 +195,14 @@ export const productOps = [
           INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
             ${install == null ? sql`` : sql`, install_instructions`}
             ${activate === null ? sql`` : sql`, activate_instructions`}
-            ${input.key_visible === false ? sql`, key_visible` : sql``})
+            ${input.key_visible === false ? sql`, key_visible` : sql``}
+            ${input.sales_only ? sql`, sales_only` : sql``})
           VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
             ${input.key_prefix ?? null}
             ${install == null ? sql`` : sql`, ${install}`}
             ${activate === null ? sql`` : sql`, ${activate}`}
-            ${input.key_visible === false ? sql`, 0` : sql``})
+            ${input.key_visible === false ? sql`, 0` : sql``}
+            ${input.sales_only ? sql`, 1` : sql``})
         `),
         `A product with slug "${input.slug}" already exists`,
       ).catch(rethrowProductWriteError);
@@ -172,7 +214,8 @@ export const productOps = [
   }),
   defineOp({
     name: "products.update",
-    summary: "Change a product's name, key prefix, buyer instructions, or key visibility.",
+    summary:
+      "Change a product's name, key prefix, buyer instructions, key visibility, or whether it only records sales.",
     scope: "admin",
     input: z.object({
       product: ref("product"),
@@ -181,6 +224,7 @@ export const productOps = [
       key_visible: z.boolean().optional(),
       install_instructions: instructionsInput,
       activate_instructions: instructionsInput,
+      sales_only: salesOnlyInput,
     }),
     output: productOut,
     http: { method: "PATCH", path: "/v1/products/{product}" },
@@ -195,7 +239,11 @@ export const productOps = [
           input.activate_instructions === undefined
             ? undefined
             : input.activate_instructions || null,
+        salesOnly: input.sales_only === row.salesOnly ? undefined : input.sales_only,
       });
+      const conflict = set.salesOnly
+        ? salesOnlyConflict(ctx.auth.sellerId, row.id)
+        : sql<null>`NULL`;
       const now = nowIso(ctx);
       const updatedAt = sql`max(
         ${now},
@@ -203,18 +251,25 @@ export const productOps = [
       )`;
       while (Object.keys(set).length > 0) {
         try {
-          await ctx.db
+          const [updated] = await ctx.db
             .update(products)
             .set({ ...set, updatedAt })
-            .where(eq(products.id, row.id));
-          break;
+            .where(and(eq(products.id, row.id), sql`${conflict} IS NULL`))
+            .returning({ id: products.id });
+          if (updated) break;
+          const found = await ctx.db.get<{ reason: keyof typeof salesOnlyConflicts | null }>(
+            sql`SELECT ${conflict} AS reason`,
+          );
+          throw new Refusal("conflict", salesOnlyConflicts[found?.reason ?? "licenses"], 409);
         } catch (error) {
           const field = missingProductColumn(error);
           if (field === "keyVisible" && set.keyVisible === true) {
             delete set.keyVisible;
             continue;
           }
-          if (!field || field === "logoUrl" || set[field] !== null) rethrowProductWriteError(error);
+          if (!field || field === "logoUrl" || set[field] !== null) {
+            rethrowProductWriteError(error);
+          }
           delete set[field];
         }
       }
@@ -222,6 +277,42 @@ export const productOps = [
         await findProduct(ctx, row.id),
         ctx.includeKeyVisibility || input.key_visible !== undefined,
       );
+    },
+  }),
+  defineOp({
+    name: "products.importPolarSales",
+    summary:
+      "Record a page of a sales-only product's past Polar orders, with their customers, refunds and subscriptions. Sends no notifications and can be repeated. Continue with next_page until it is null.",
+    scope: "admin",
+    input: z.object({
+      product: ref("product"),
+      connection: id("Polar connection"),
+      page: z.int().min(1).max(100_000).default(1),
+    }),
+    output: z.object({
+      imported: z.int().describe("orders on this page that Ownkey did not have"),
+      next_page: z.int().nullable(),
+    }),
+    http: { method: "POST", path: "/v1/products/{product}/import-polar-sales" },
+    handler: async (ctx, input) => {
+      const product = await findProduct(ctx, input.product);
+      const connection = await findPaymentConnection(ctx, input.connection);
+      if (!product.salesOnly) {
+        throw new Refusal("conflict", "Only a sales-only product imports past Polar sales", 409);
+      }
+      if (connection.provider !== "polar") {
+        throw new Refusal("invalid_input", "Choose a Polar connection", 400);
+      }
+      if (ctx.providerMode !== undefined && connection.mode !== ctx.providerMode) {
+        throw new Refusal("invalid_input", "This environment uses sandbox connections only", 400);
+      }
+      const { imported, nextPage } = await importPolarSales(
+        ctx,
+        connection,
+        product.id,
+        input.page,
+      );
+      return { imported, next_page: nextPage };
     },
   }),
   defineOp({
@@ -312,14 +403,7 @@ async function productStats(
     paymentWindow,
     refundWindow,
   } = await revenueScope(ctx, brand, undefined, basis);
-  const licenseOfPayment = and(
-    eq(licenses.id, payments.licenseId),
-    eq(licenses.sellerId, sellerId),
-  );
-  const productOfLicense = and(
-    eq(products.id, licenses.productId),
-    eq(products.sellerId, sellerId),
-  );
+  const productOfPayment = and(eq(products.id, paidProductId), eq(products.sellerId, sellerId));
   const currencyPayments = (start: string, end: string) =>
     db
       .select({
@@ -370,8 +454,7 @@ async function productStats(
         })
         .from(payments)
         .innerJoin(connections, paymentConnection)
-        .innerJoin(licenses, licenseOfPayment)
-        .innerJoin(products, productOfLicense)
+        .innerJoin(products, productOfPayment)
         .where(paymentWindow(from, to))
         .groupBy(products.id, paidDay, payments.currency),
       db
@@ -388,8 +471,7 @@ async function productStats(
           payments,
           and(eq(payments.id, adjustments.paymentId), eq(payments.sellerId, sellerId)),
         )
-        .innerJoin(licenses, licenseOfPayment)
-        .innerJoin(products, productOfLicense)
+        .innerJoin(products, productOfPayment)
         .where(refundWindow(from, to))
         .groupBy(products.id, refundedDay, adjustments.currency),
     ]);

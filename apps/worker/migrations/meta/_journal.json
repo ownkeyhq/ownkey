@@ -309,6 +309,13 @@
       "when": 1798206319190,
       "tag": "0043_off_spans",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1798237649551,
+      "tag": "0044_sales_only",
+      "breakpoints": true
     }
   ]
 }

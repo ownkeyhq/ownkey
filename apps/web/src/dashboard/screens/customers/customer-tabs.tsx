@@ -1,6 +1,11 @@
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatDate, formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
+import {
+  formatDate,
+  formatDateTime,
+  formatMaskedKey,
+  formatMoney,
+} from "../../../shared/format.ts";
 import { providerName } from "../../../shared/provider-mark.tsx";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
@@ -16,6 +21,7 @@ import { useOp } from "../../query.ts";
 import { PaymentProductNames } from "../payments/payment-summary.tsx";
 import { PaymentAmount } from "../payments/refund-list.tsx";
 import { LoadFailure } from "./load-failure.tsx";
+import { CustomerStatus } from "./summary.tsx";
 
 export type Payment = DashboardOutput<"payments.listByCustomerWithMoney">["payments"][number];
 type Customer = Output<"customers.get">;
@@ -41,21 +47,27 @@ export function ExternalId({
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <Mono>{id}</Mono>
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="underline decoration-border underline-offset-4 hover:decoration-current"
-      >
-        Open in {providerName(provider)}
-        <ArrowUpRight
-          size={14}
-          strokeWidth={1.75}
-          aria-hidden="true"
-          className="ml-0.5 inline align-[-2px]"
-        />
-      </a>
+      <ProviderLink href={url} provider={provider} />
     </span>
+  );
+}
+
+function ProviderLink({ href, provider }: { href: string; provider: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline decoration-border underline-offset-4 hover:decoration-current"
+    >
+      Open in {providerName(provider)}
+      <ArrowUpRight
+        size={14}
+        strokeWidth={1.75}
+        aria-hidden="true"
+        className="ml-0.5 inline align-[-2px]"
+      />
+    </a>
   );
 }
 
@@ -162,6 +174,61 @@ export function CustomerLicenses({
               <Mono>{formatMaskedKey(license.key)}</Mono>
             </span>
           </RecordRow>
+        );
+      })}
+    </ul>
+  );
+}
+
+export type SalesOnlySubscription = Output<"customers.listSubscriptions">["subscriptions"][number];
+
+export function CustomerSubscriptions({
+  subscriptions,
+  catalog,
+  connections,
+}: {
+  subscriptions: readonly SalesOnlySubscription[];
+  catalog: (ids: Pick<License, "product_id" | "plan_id">) => {
+    product?: { name: string } | undefined;
+    plan?: { name: string } | undefined;
+  };
+  connections: Connections;
+}) {
+  return (
+    <ul className="grid gap-4">
+      {subscriptions.map((subscription) => {
+        const { product, plan } = catalog(subscription);
+        const provider = connections.get(subscription.connection_id)?.provider;
+        return (
+          <li
+            key={subscription.id}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2"
+          >
+            <span className="min-w-0">
+              <span className="block font-medium">
+                <Truncate>{product?.name ?? "Unknown product"}</Truncate>
+              </span>
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px] text-muted">
+                {plan ? <Truncate>{plan.name}</Truncate> : null}
+                {subscription.amount !== null && subscription.currency ? (
+                  <span className="tabular-nums">
+                    {formatMoney(subscription.amount, subscription.currency)}
+                  </span>
+                ) : null}
+                {subscription.dashboard_url && provider ? (
+                  <ProviderLink href={subscription.dashboard_url} provider={provider} />
+                ) : null}
+              </span>
+            </span>
+            {subscription.status === "active" && subscription.current_period_end ? (
+              <span className="whitespace-nowrap text-[13px] text-muted">
+                {subscription.cancel_at_period_end ? "Ends" : "Renews"}{" "}
+                {formatDate(subscription.current_period_end)}
+              </span>
+            ) : (
+              <CustomerStatus status={subscription.status} />
+            )}
+          </li>
         );
       })}
     </ul>

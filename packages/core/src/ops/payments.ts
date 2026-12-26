@@ -33,6 +33,7 @@ import {
 } from "../db/schema";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
+import { salesOnlyPlanId } from "../licenses/sales-only";
 import { graceSnapshotColumns } from "../licenses/subscription-grace";
 import { log } from "../log";
 import { linkedCustomerId } from "../providers/customer-country";
@@ -76,6 +77,10 @@ const paymentOut = z.object({
   id: z.string(),
   customer_id: z.string().nullable(),
   license_id: z.string().nullable(),
+  plan_id: z
+    .string()
+    .nullable()
+    .describe("the plan of a sales-only product; null when the payment belongs to a license"),
   connection_id: z.string(),
   provider: z.string(),
   external_payment_id: z.string(),
@@ -345,7 +350,8 @@ const {
   taxBehavior: _paymentTaxBehavior,
   ...paymentColumns
 } = getTableColumns(payments);
-const paymentMoneyColumns = { ...paymentColumns, taxAmount, feeAmount, netAmount };
+const publicPaymentColumns = { ...paymentColumns, planId: salesOnlyPlanId() };
+const paymentMoneyColumns = { ...publicPaymentColumns, taxAmount, feeAmount, netAmount };
 const paymentWithMoneyOut = paymentOut.extend({
   tax_amount: z.int().nullable(),
   fee_amount: z.int().nullable(),
@@ -360,6 +366,7 @@ const sellerPaymentOut = paymentWithMoneyOut.extend({
 });
 type PaymentRow = Pick<typeof payments.$inferSelect, keyof typeof paymentColumns> &
   Partial<Pick<typeof payments.$inferSelect, "taxAmount" | "feeAmount" | "netAmount">> & {
+    planId: string | null;
     provider: string;
     paddleConnectionId: string | null;
     paddleOrderId: string | null;
@@ -469,6 +476,7 @@ function toPayment(
     id: p.id,
     customer_id: p.customerId,
     license_id: p.licenseId,
+    plan_id: p.planId,
     connection_id: p.connectionId,
     provider: p.provider,
     external_payment_id: p.externalPaymentId,
@@ -608,7 +616,11 @@ async function listCustomerPayments(ctx: OpContext, customerId: string, forDashb
   const [rows] = await Promise.all([
     (forDashboard
       ? ctx.db.select({ ...paymentMoneyColumns, ...paymentProviderColumns, brand_id: paymentBrand })
-      : ctx.db.select({ ...paymentColumns, ...paymentProviderColumns, brand_id: paymentBrand })
+      : ctx.db.select({
+          ...publicPaymentColumns,
+          ...paymentProviderColumns,
+          brand_id: paymentBrand,
+        })
     )
       .from(payments)
       .innerJoin(

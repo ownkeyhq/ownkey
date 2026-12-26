@@ -18,7 +18,7 @@ import { newId } from "../ids";
 import { hasConnectionTaxBehavior } from "../ops/connections";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
-import { isUniqueViolation } from "../ops/shared";
+import { findProduct, isUniqueViolation } from "../ops/shared";
 import { adapterFor, type CheckoutKind, type ProviderAdapter } from "../providers/adapter";
 import { eddBillingProvider } from "../providers/edd/gateways";
 import { currencyCode, minorUnits } from "../providers/money";
@@ -922,7 +922,14 @@ export async function createPlanCheckout(
     .where(and(eq(plans.sellerId, ctx.auth.sellerId), eq(plans.id, planId)))
     .limit(1);
   if (!plan) throw new Refusal("not_found", `No plan "${planId}"`, 404);
-  const brandId = await brandOfProduct(ctx, plan.productId);
+  const { brandId, salesOnly } = await findProduct(ctx, plan.productId);
+  if (salesOnly) {
+    throw new Refusal(
+      "sales_only",
+      "This product only records sales. Sell it through a Polar checkout",
+      409,
+    );
+  }
   const {
     brand,
     connection,

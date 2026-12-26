@@ -3,7 +3,7 @@ import { z } from "zod";
 import { connections, customers, externalRefs, licenses, plans, products } from "../../db/schema";
 import type { Auth, Db } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
-import { chunks, id } from "../../ops/shared";
+import { chunks, id, withProductFields } from "../../ops/shared";
 import { type EddBuyer, selectEddBuyers } from "./buyers";
 import { eddLicenseRef, eddSource, selectEddSources } from "./connection";
 import { projectEddHistoricalSales } from "./history";
@@ -73,19 +73,30 @@ async function verifyMappings(
 
   const mappedProducts = new Map<string, string>();
   for (const ids of planGroups) {
-    const owned = await db
-      .select({ id: plans.id, productId: plans.productId })
-      .from(plans)
-      .innerJoin(products, eq(products.id, plans.productId))
-      .where(
-        and(
-          eq(plans.sellerId, sellerId),
-          eq(products.sellerId, sellerId),
-          eq(products.brandId, brandId),
-          inArray(plans.id, ids),
+    const owned = await withProductFields(({ salesOnly }) =>
+      db
+        .select({ id: plans.id, productId: plans.productId, salesOnly })
+        .from(plans)
+        .innerJoin(products, eq(products.id, plans.productId))
+        .where(
+          and(
+            eq(plans.sellerId, sellerId),
+            eq(products.sellerId, sellerId),
+            eq(products.brandId, brandId),
+            inArray(plans.id, ids),
+          ),
         ),
-      );
-    for (const plan of owned) mappedProducts.set(plan.id, plan.productId);
+    );
+    for (const plan of owned) {
+      if (plan.salesOnly) {
+        throw new Refusal(
+          "invalid_input",
+          "EDD product mapping cannot target a sales-only product, because it issues no licenses",
+          400,
+        );
+      }
+      mappedProducts.set(plan.id, plan.productId);
+    }
   }
   if (mappings.products.some((row) => mappedProducts.get(row.planId) !== row.productId)) {
     throw new Refusal(

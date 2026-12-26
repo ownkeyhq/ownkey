@@ -48,7 +48,8 @@ export async function afterOrder(
       ),
     )
     .limit(1);
-  if (sub && sub.status !== "ended") {
+  // A subscription that left the key for a sales-only product has billing dates of its own.
+  if (sub && sub.licenseId !== null && sub.status !== "ended") {
     if (!(await replacedLater(ctx, row.licenseId, sub.id))) {
       await cancelOtherSubscriptions(ctx, row.licenseId, sub.id);
     }

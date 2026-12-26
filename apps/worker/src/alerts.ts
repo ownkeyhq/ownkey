@@ -1,4 +1,4 @@
-import { log } from "@ownkey/core";
+import { log, salesOnlyPlanId } from "@ownkey/core";
 import { checkouts, connections, payments, providerEvents, refunds } from "@ownkey/core/db/schema";
 import { and, count, eq, exists, gte, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -296,6 +296,7 @@ async function paidCheckoutWithoutAccess(
         eq(checkouts.kind, "new"),
         eq(checkouts.status, "paid"),
         isNull(payments.licenseId),
+        isNull(salesOnlyPlanId()),
         isNull(checkouts.licenseId),
         lt(payments.paidAt, before),
         notExists(fullyRefunded),

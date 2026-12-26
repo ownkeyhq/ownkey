@@ -13,7 +13,7 @@ export function useCheckoutReadiness(enabled = true) {
   const plans = useOp("plans.list", {}, { enabled });
   const brands = useOp("brands.list", {});
   const connections = useOp("connections.list", {}, { enabled });
-  return (product: { id: string; brand_id: string }) =>
+  return (product: { id: string; brand_id: string; sales_only: boolean }) =>
     checkoutReadiness(product, {
       plans: plans.data?.plans,
       brands: brands.data?.brands,
@@ -57,11 +57,12 @@ export function ReadinessSection({
   product,
   releases,
 }: {
-  product: { id: string; brand_id: string };
+  product: { id: string; brand_id: string; sales_only: boolean };
   releases: Releases | undefined;
 }) {
   const readiness = useCheckoutReadiness()(product);
   const noDownload =
+    !product.sales_only &&
     releases !== undefined &&
     !releases.some(
       (release) =>
@@ -72,12 +73,16 @@ export function ReadinessSection({
     <div className="mb-6 grid gap-2 text-[13px]">
       {readiness.state === "ready" ? (
         <div className="flex items-center gap-2">
-          <Status tone="ok">Ready to sell</Status>
-          <span className="text-muted">Buyers can check out.</span>
+          <Status tone="ok">{product.sales_only ? "Ready to record" : "Ready to sell"}</Status>
+          <span className="text-muted">
+            {product.sales_only ? "Polar sales show up here." : "Buyers can check out."}
+          </span>
         </div>
       ) : readiness.state === "blocked" ? (
         <div className="rounded-input border border-border p-3">
-          <p className="text-[14px] font-medium">Before it can sell</p>
+          <p className="text-[14px] font-medium">
+            {product.sales_only ? "Before it records sales" : "Before it can sell"}
+          </p>
           <p className="mt-1 flex items-start justify-between gap-4">
             <span className="text-muted">{readiness.issue.text}</span>
             <FixLink product={product.id} fix={readiness.issue.fix} />

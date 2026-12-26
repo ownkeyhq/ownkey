@@ -528,6 +528,15 @@ describe("EDD seller planning", () => {
     expect(await storedRows()).toEqual(before);
   });
 
+  it("refuses a plan of a sales-only product", async () => {
+    const seller = await seed("catalog_sales");
+    await db.update(products).set({ salesOnly: true }).where(eq(products.id, seller.productId));
+    await expect(seller.plan()).rejects.toMatchObject({
+      code: "invalid_input",
+      message: expect.stringContaining("sales-only"),
+    });
+  });
+
   it("preserves connection scope after a URL change and reports a case-insensitive key collision on a second store", async () => {
     const seller = await seed("original");
     const foreign = await seed("clone_foreign");

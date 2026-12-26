@@ -8,6 +8,7 @@ import {
   plans,
   products,
 } from "../db/schema";
+import { salesOnlyPlanId } from "../licenses/sales-only";
 import { eddOrderLicenseRef } from "../providers/edd/write-history";
 import type { OpContext } from "./context";
 import { chunks } from "./shared";
@@ -20,6 +21,9 @@ function purchasedProducts() {
       sql`(
         SELECT ${licenses.productId} FROM ${licenses}
         WHERE ${licenses.sellerId} = ${payments.sellerId} AND ${licenses.id} = ${payments.licenseId}
+        UNION
+        SELECT ${plans.productId} FROM ${plans}
+        WHERE ${plans.sellerId} = ${payments.sellerId} AND ${plans.id} = ${salesOnlyPlanId()}
         UNION
         SELECT ${plans.productId} FROM ${checkouts}
         JOIN ${plans} ON ${plans.id} = ${checkouts.planId} AND ${plans.sellerId} = ${checkouts.sellerId}

@@ -802,6 +802,83 @@ function fixtures() {
     });
   }
 
+  const salesOnly = "prd_verifybackup";
+  const salesCustomer = "cus_verifysales";
+  owned("products", salesOnly, {
+    brand_id: mainBrand,
+    slug: "cloud-backup",
+    name: "Cloud Backup",
+    sales_only: 1,
+  });
+  for (const [plan_id, name, interval, amount] of [
+    ["pln_verifybackup", "Backup Monthly", "month", 900],
+    ["pln_verifybackupyear", "Backup Yearly", "year", 9000],
+  ]) {
+    owned("plans", plan_id, {
+      product_id: salesOnly,
+      name,
+      kind: "single",
+      interval,
+      activation_limit: 1,
+      price_amount: amount,
+      renewal_amount: amount,
+      currency: "USD",
+    });
+    owned("plan_grants", plan_id.replace("pln_", "pgr_"), { plan_id, product_id: salesOnly });
+    owned("provider_prices", plan_id.replace("pln_", "ppr_"), {
+      connection_id: polar,
+      plan_id,
+      kind: "new",
+      amount,
+      currency: "USD",
+      interval,
+      interval_count: 1,
+      external_product_id: `verify-${plan_id}`,
+      external_price_id: null,
+    });
+  }
+  owned(
+    "customers",
+    salesCustomer,
+    { email: "backup@example.test", name: "Noor Haddad", country: "NL" },
+    day(-70),
+  );
+  for (const [suffix, plan_id, status, cancel_at_period_end, amount, days] of [
+    ["month", "pln_verifybackup", "active", 0, 900, [-66, -36, -6]],
+    ["year", "pln_verifybackupyear", "past_due", 0, 9000, [-50]],
+    ["left", "pln_verifybackup", "active", 1, 900, [-20]],
+  ]) {
+    const external_subscription_id = `verify-backup-${suffix}`;
+    owned("subscriptions", `sub_verifybackup${suffix}`, {
+      license_id: null,
+      connection_id: polar,
+      external_subscription_id,
+      status,
+      cancel_at_period_end,
+      amount,
+      currency: "USD",
+      current_period_end: day(24),
+    });
+    for (const [index, paid] of days.entries()) {
+      owned("payments", `pay_verifybackup${suffix}${index}`, {
+        customer_id: salesCustomer,
+        license_id: null,
+        plan_id,
+        connection_id: polar,
+        kind: index === 0 ? "new" : "renewal",
+        amount,
+        currency: "USD",
+        paid_at: day(paid),
+        tax_amount: 0,
+        fee_amount: 80,
+        net_amount: amount - 80,
+        tax_behavior: "exclusive",
+        external_payment_id: `verify-backup-${suffix}-${index}`,
+        external_subscription_id,
+      });
+    }
+  }
+
   const serial = (number) => String(number).padStart(2, "0");
   const polarId = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
   const overviewCustomers = Array.from({ length: 6 }, (_, index) => {
@@ -1275,6 +1352,7 @@ export const readOps = [
   ["apiKeys.list", {}],
   ["emails.list", { customer }],
   ["payments.listByCustomerWithMoney", { customer }],
+  ["customers.listSubscriptions", { customer: "cus_verifysales" }],
   ["payments.list", {}],
   ["payments.get", { payment: "pay_verifychargeback" }],
   ["overview.summary", { period: "30d" }],

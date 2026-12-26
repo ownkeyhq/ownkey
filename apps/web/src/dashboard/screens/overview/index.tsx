@@ -278,7 +278,7 @@ function TopProducts({
                 {product.currency ? formatMoney(product.amount, product.currency) : "0"}
               </span>
             </span>,
-            product.new_licenses.toLocaleString("en"),
+            product.sales_only ? "—" : product.new_licenses.toLocaleString("en"),
           ],
         }))}
       />

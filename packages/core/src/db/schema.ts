@@ -196,6 +196,7 @@ export const products = sqliteTable(
     installInstructions: text("install_instructions"),
     activateInstructions: text("activate_instructions"),
     logoUrl: text("logo_url"),
+    salesOnly: integer("sales_only", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [uniqueIndex("products_seller_slug_unique").on(t.sellerId, t.slug)],
 );
@@ -355,39 +356,51 @@ export function migratedLicenseTable() {
   });
 }
 
-export const payments = sqliteTable(
-  "payments",
-  {
-    ...owned("pay"),
-    customerId: text("customer_id").references(() => customers.id),
-    licenseId: text("license_id").references(() => licenses.id),
-    connectionId: text("connection_id")
-      .notNull()
-      .references(() => connections.id),
-    checkoutId: text("checkout_id").references(() => checkouts.id),
-    externalPaymentId: text("external_payment_id").notNull(),
-    externalSubscriptionId: text("external_subscription_id"),
-    externalOrderId: text("external_order_id"),
-    kind: text("kind", { enum: ["new", "renewal", "upgrade"] }).notNull(),
-    amount: integer("amount").notNull(),
-    currency: text("currency").notNull(),
-    taxAmount: integer("tax_amount"),
-    feeAmount: integer("fee_amount"),
-    netAmount: integer("net_amount"),
-    taxBehavior: text("tax_behavior", { enum: ["exclusive", "inclusive"] }),
-    receiptUrl: text("receipt_url"),
-    paidAt: text("paid_at").notNull(),
-    importedAt: text("imported_at"),
-  },
-  (t) => [
-    uniqueIndex("payments_connection_external_unique").on(t.connectionId, t.externalPaymentId),
-    index("payments_connection_order_idx").on(t.connectionId, t.externalOrderId),
-    index("payments_connection_subscription_idx").on(t.connectionId, t.externalSubscriptionId),
-    index("payments_license_idx").on(t.licenseId),
-    index("payments_customer_idx").on(t.customerId),
-    index("payments_seller_paid_idx").on(t.sellerId, t.paidAt, t.id),
-  ],
-);
+function paymentTable<T extends Record<string, SQLiteColumnBuilderBase>>(extra: T) {
+  return sqliteTable(
+    "payments",
+    {
+      ...owned("pay"),
+      customerId: text("customer_id").references(() => customers.id),
+      licenseId: text("license_id").references(() => licenses.id),
+      connectionId: text("connection_id")
+        .notNull()
+        .references(() => connections.id),
+      checkoutId: text("checkout_id").references(() => checkouts.id),
+      externalPaymentId: text("external_payment_id").notNull(),
+      externalSubscriptionId: text("external_subscription_id"),
+      externalOrderId: text("external_order_id"),
+      kind: text("kind", { enum: ["new", "renewal", "upgrade"] }).notNull(),
+      amount: integer("amount").notNull(),
+      currency: text("currency").notNull(),
+      taxAmount: integer("tax_amount"),
+      feeAmount: integer("fee_amount"),
+      netAmount: integer("net_amount"),
+      taxBehavior: text("tax_behavior", { enum: ["exclusive", "inclusive"] }),
+      receiptUrl: text("receipt_url"),
+      paidAt: text("paid_at").notNull(),
+      importedAt: text("imported_at"),
+      ...extra,
+    },
+    (t) => [
+      uniqueIndex("payments_connection_external_unique").on(t.connectionId, t.externalPaymentId),
+      index("payments_connection_order_idx").on(t.connectionId, t.externalOrderId),
+      index("payments_connection_subscription_idx").on(t.connectionId, t.externalSubscriptionId),
+      index("payments_license_idx").on(t.licenseId),
+      index("payments_customer_idx").on(t.customerId),
+      index("payments_seller_paid_idx").on(t.sellerId, t.paidAt, t.id),
+    ],
+  );
+}
+
+export const payments = paymentTable({});
+
+export function migratedPaymentTable() {
+  return paymentTable({
+    /** The plan of a sales-only product. Such a payment has no license. */
+    planId: text("plan_id").references(() => plans.id),
+  });
+}
 
 export const licensePeriods = sqliteTable(
   "license_periods",
@@ -509,6 +522,8 @@ export function migratedSubscriptionTable() {
     graceBlocked: integer("grace_blocked", { mode: "boolean" }).notNull().default(false),
     graceSnapshotAt: text("grace_snapshot_at"),
     graceInvoiceFloorAt: text("grace_invoice_floor_at"),
+    /** The sales-only plan in the newest snapshot. Such a subscription renews no license. */
+    planId: text("plan_id").references(() => plans.id),
   });
 }
 

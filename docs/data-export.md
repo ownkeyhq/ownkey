@@ -37,17 +37,17 @@ values as the dashboard and API. Preserve them, or keep a mapping when importing
 | `seller_users` | `user_id`, `role`, `notify_sales`, `notify_renewals`, `notify_refunds`, `notify_subscriptions` |
 | `brands` | `slug`, `name`, `domain`, `account_url`, `from_email`, `from_name`, `logo_url`, `colors`, `embed_origins`, `checkout_connection_id` |
 | `connections` | `brand_id`, `provider`, `mode`, `state`, `closes_at`, `external_store_id`, `external_store_slug`, `tax_behavior` |
-| `products` | `brand_id`, `slug`, `name`, `key_prefix`, `key_visible`, `logo_url`, `install_instructions`, `activate_instructions` |
+| `products` | `brand_id`, `slug`, `name`, `key_prefix`, `key_visible`, `logo_url`, `install_instructions`, `activate_instructions`, `sales_only` |
 | `plans` | `product_id`, `name`, `kind`, `activation_limit`, `free_sites`, `interval`, `interval_count`, `downloads`, `support_interval`, `support_interval_count`, `price_amount`, `renewal_amount`, `currency` |
 | `plan_grants` | `plan_id`, `product_id` |
 | `provider_prices` | `connection_id`, `plan_id`, `kind`, `amount`, `currency`, `interval`, `interval_count`, `external_product_id`, `external_price_id` |
 | `customers` | `email`, `name`, `country` |
 | `customer_accounts` | `customer_id`, `connection_id`, `external_customer_id` |
 | `licenses` | `key`, `product_id`, `plan_id`, `customer_id`, `disabled_at`, `disabled_reason`, `paid_until`, `support_until`, `activation_limit`, `external_limit`, `free_sites`, `site_exemption`, `locked_renewal_amount`, `locked_renewal_currency`, `source`, `external_license_id`, `external_order_id`, `enabled_at`, `reminders_opted_out_at`, `disabled_spans` |
-| `subscriptions` | `license_id`, `connection_id`, `external_subscription_id`, `migrated_from_id`, `status`, `cancel_at_period_end`, `amount`, `currency`, `current_period_end`, `provider_updated_at`, `external_order_id` |
+| `subscriptions` | `license_id`, `connection_id`, `external_subscription_id`, `migrated_from_id`, `status`, `cancel_at_period_end`, `amount`, `currency`, `current_period_end`, `provider_updated_at`, `external_order_id`, `plan_id` |
 | `checkouts` | `brand_id`, `connection_id`, `customer_id`, `license_id`, `plan_id`, `kind`, `amount`, `currency`, `status`, `expires_at` |
 | `checkout_offers` | `offers` |
-| `payments` | `customer_id`, `license_id`, `connection_id`, `checkout_id`, `external_payment_id`, `external_subscription_id`, `external_order_id`, `kind`, `amount`, `currency`, `tax_amount`, `fee_amount`, `net_amount`, `tax_behavior`, `paid_at`, `imported_at` |
+| `payments` | `customer_id`, `license_id`, `connection_id`, `checkout_id`, `external_payment_id`, `external_subscription_id`, `external_order_id`, `kind`, `amount`, `currency`, `tax_amount`, `fee_amount`, `net_amount`, `tax_behavior`, `paid_at`, `imported_at`, `plan_id` |
 | `refunds` | `payment_id`, `connection_id`, `external_refund_id`, `kind`, `amount`, `currency`, `tax_amount`, `fee_amount`, `net_amount`, `tax_behavior`, `refunded_at` |
 | `historical_paddle_adjustments` | `payment_id`, `connection_id`, `external_refund_id`, `external_order_id`, `kind`, `amount`, `currency`, `tax_amount`, `refunded_at` |
 | `license_periods` | `license_id`, `payment_id`, `starts_at`, `ends_at`, `interval`, `interval_count`, `voided_at`, `edd_observed_at`, `edd_payment_covered_through` |

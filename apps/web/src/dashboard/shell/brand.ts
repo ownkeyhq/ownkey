@@ -113,6 +113,11 @@ async function detailScope(pathname: string, id: string, resolved: boolean) {
       const payment = await read("payments.get", { payment: id });
       if (!payment) return;
       if (payment.license_id) return detailScope("/licenses", payment.license_id, resolved);
+      if (payment.plan_id) {
+        const list = await read("plans.list", {});
+        const plan = list?.plans.find(({ id }) => id === payment.plan_id);
+        return plan && ({ kind: "product", id: plan.product_id } as const);
+      }
       // The connection list leaves out EDD sources.
       const edd = await read("imports.edd.listSources", {});
       const source = edd?.sources.find(({ id }) => id === payment.connection_id);

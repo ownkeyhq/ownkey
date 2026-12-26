@@ -80,7 +80,8 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
   );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [confirming, setConfirming] = useState(false);
-  const bundle = draft.kind === "bundle";
+  const salesOnly = product.sales_only;
+  const bundle = draft.kind === "bundle" && !salesOnly;
   const lifetime = draft.billing.unit === null;
   const validCurrency = isCurrency(draft.currency);
   const amountCurrency = validCurrency ? draft.currency : "USD";
@@ -122,7 +123,8 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
   const checkout = brands.data?.brands.find(
     ({ id }) => id === product.brand_id,
   )?.checkout_connection_id;
-  const priceWarning = checkout ? warnings.data?.connection_ids.includes(checkout) : false;
+  const priceWarning =
+    checkout && !salesOnly ? warnings.data?.connection_ids.includes(checkout) : false;
 
   const supportCount = draft.support.unit === null ? null : Number(draft.support.count);
   const values: PlanFields = {
@@ -266,7 +268,7 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
     >
       <Field
         label="Name"
-        help="Buyers see it at checkout and on the account page."
+        help={salesOnly ? undefined : "Buyers see it at checkout and on the account page."}
         error={errors.name}
       >
         {(attrs) => (
@@ -280,88 +282,97 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
           />
         )}
       </Field>
-      <div className="wrap-anywhere">
-        <Choice
-          legend="Type"
-          value={draft.kind}
-          onChange={(kind) => change("kind", kind, "grants")}
-          options={[
-            { value: "single", label: "Single", hint: `A key for ${product.name}`, disabled: busy },
-            {
-              value: "bundle",
-              label: "Bundle",
-              hint: "One key for several products",
-              disabled: busy,
-            },
-          ]}
-        />
-      </div>
-      {bundle ? (
-        <BundleProducts
-          product={product}
-          products={products}
-          granted={plan?.grants ?? []}
-          grants={grants}
-          busy={busy}
-          error={errors.grants}
-          onToggle={(id, checked) => {
-            setDraftGrants((previous) =>
-              checked ? [...previous, id] : previous.filter((item) => item !== id),
-            );
-            clearErrors("grants");
-          }}
-        />
-      ) : null}
-      <div className="grid grid-cols-2 items-start gap-3">
-        <Field
-          label="Production sites"
-          help="Local and staging sites don't count."
-          error={errors.activation_limit}
-        >
-          {(attrs) => (
-            <>
-              <Input
-                {...attrs}
-                type="number"
-                min={1}
-                max={100_000}
-                value={draft.unlimited ? "" : draft.limit}
-                disabled={draft.unlimited}
-                readOnly={busy}
-                onChange={(event) => change("limit", event.target.value, "activation_limit")}
-              />
-              <label className="flex items-center gap-2 font-normal">
-                <input
-                  type="checkbox"
-                  checked={draft.unlimited}
-                  disabled={busy}
-                  onChange={(event) =>
-                    change("unlimited", event.target.checked, "activation_limit")
-                  }
-                />
-                Unlimited
-              </label>
-            </>
-          )}
-        </Field>
-        <Field
-          label="Free local and staging sites"
-          help="How many local and staging sites a license can hold at once."
-          error={errors.free_sites}
-        >
-          {(attrs) => (
-            <Input
-              {...attrs}
-              type="number"
-              min={0}
-              max={1_000}
-              value={draft.freeSites}
-              readOnly={busy}
-              onChange={(event) => change("freeSites", event.target.value, "free_sites")}
+      {salesOnly ? null : (
+        <>
+          <div className="wrap-anywhere">
+            <Choice
+              legend="Type"
+              value={draft.kind}
+              onChange={(kind) => change("kind", kind, "grants")}
+              options={[
+                {
+                  value: "single",
+                  label: "Single",
+                  hint: `A key for ${product.name}`,
+                  disabled: busy,
+                },
+                {
+                  value: "bundle",
+                  label: "Bundle",
+                  hint: "One key for several products",
+                  disabled: busy,
+                },
+              ]}
             />
-          )}
-        </Field>
-      </div>
+          </div>
+          {bundle ? (
+            <BundleProducts
+              product={product}
+              products={products}
+              granted={plan?.grants ?? []}
+              grants={grants}
+              busy={busy}
+              error={errors.grants}
+              onToggle={(id, checked) => {
+                setDraftGrants((previous) =>
+                  checked ? [...previous, id] : previous.filter((item) => item !== id),
+                );
+                clearErrors("grants");
+              }}
+            />
+          ) : null}
+          <div className="grid grid-cols-2 items-start gap-3">
+            <Field
+              label="Production sites"
+              help="Local and staging sites don't count."
+              error={errors.activation_limit}
+            >
+              {(attrs) => (
+                <>
+                  <Input
+                    {...attrs}
+                    type="number"
+                    min={1}
+                    max={100_000}
+                    value={draft.unlimited ? "" : draft.limit}
+                    disabled={draft.unlimited}
+                    readOnly={busy}
+                    onChange={(event) => change("limit", event.target.value, "activation_limit")}
+                  />
+                  <label className="flex items-center gap-2 font-normal">
+                    <input
+                      type="checkbox"
+                      checked={draft.unlimited}
+                      disabled={busy}
+                      onChange={(event) =>
+                        change("unlimited", event.target.checked, "activation_limit")
+                      }
+                    />
+                    Unlimited
+                  </label>
+                </>
+              )}
+            </Field>
+            <Field
+              label="Free local and staging sites"
+              help="How many local and staging sites a license can hold at once."
+              error={errors.free_sites}
+            >
+              {(attrs) => (
+                <Input
+                  {...attrs}
+                  type="number"
+                  min={0}
+                  max={1_000}
+                  value={draft.freeSites}
+                  readOnly={busy}
+                  onChange={(event) => change("freeSites", event.target.value, "free_sites")}
+                />
+              )}
+            </Field>
+          </div>
+        </>
+      )}
       <PeriodField
         label="Billing"
         period={draft.billing}
@@ -371,27 +382,31 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
           change("billing", billing, "interval_count", "renewal_amount", "currency")
         }
       />
-      <Choice
-        legend="Downloads"
-        value={draft.downloads}
-        onChange={(downloads) => change("downloads", downloads)}
-        options={[
-          {
-            value: "while_paid",
-            label: "While paid",
-            hint: "Updates stop when the license expires",
-            disabled: busy,
-          },
-          { value: "lifetime", label: "For life", hint: "Updates never stop", disabled: busy },
-        ]}
-      />
-      <PeriodField
-        label="Support"
-        period={draft.support}
-        busy={busy}
-        error={errors.support_interval_count}
-        onChange={(support) => change("support", support, "support_interval_count")}
-      />
+      {salesOnly ? null : (
+        <>
+          <Choice
+            legend="Downloads"
+            value={draft.downloads}
+            onChange={(downloads) => change("downloads", downloads)}
+            options={[
+              {
+                value: "while_paid",
+                label: "While paid",
+                hint: "Updates stop when the license expires",
+                disabled: busy,
+              },
+              { value: "lifetime", label: "For life", hint: "Updates never stop", disabled: busy },
+            ]}
+          />
+          <PeriodField
+            label="Support"
+            period={draft.support}
+            busy={busy}
+            error={errors.support_interval_count}
+            onChange={(support) => change("support", support, "support_interval_count")}
+          />
+        </>
+      )}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.25rem] items-start gap-3">
         <Field label="Price" help="Before tax." error={errors.price_amount}>
           {(attrs) => (
@@ -433,7 +448,7 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
         />
       </div>
       {priceWarning ? <PriceWarning /> : null}
-      {priceChanged ? (
+      {priceChanged && !salesOnly ? (
         <p
           className="rounded-input border border-border px-3 py-2 text-[13px] text-muted"
           role="status"
@@ -478,8 +493,8 @@ function BundleProducts({
   const messageId = useId();
   const siblings =
     products.data?.products.filter(
-      ({ id, brand_id }) =>
-        id !== product.id && (brand_id === product.brand_id || granted.includes(id)),
+      ({ id, brand_id, sales_only }) =>
+        id !== product.id && !sales_only && (brand_id === product.brand_id || granted.includes(id)),
     ) ?? [];
 
   return (

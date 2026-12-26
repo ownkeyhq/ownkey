@@ -94,7 +94,7 @@ export function Products() {
             <ReadinessBadge readiness={readiness(product)} />
           </span>
         </span>,
-        ...productStatCells(productStats, statsById.get(product.id), color),
+        ...productStatCells(productStats, statsById.get(product.id), color, product.sales_only),
         plans.data ? (planCounts.get(product.id) ?? 0) : "—",
       ],
     };
@@ -324,6 +324,7 @@ function productStatCells(
   stats: ProductStats | undefined,
   row: ProductStats["products"][number] | undefined,
   color: string,
+  salesOnly: boolean,
 ) {
   if (!stats || !row) return [null, "—", "—", "—"];
   const change = row.valid_licenses - (row.daily[0]?.valid ?? row.valid_licenses);
@@ -338,18 +339,27 @@ function productStatCells(
     <span key="revenue" className="whitespace-nowrap">
       {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
     </span>,
-    row.new_licenses.toLocaleString("en"),
-    <span key="valid" className="inline-flex items-baseline justify-end gap-1.5">
-      {row.valid_licenses.toLocaleString("en")}
-      <span
-        className={cn(
-          "min-w-[2.75em] text-right text-[12px]",
-          change > 0 ? "text-ok" : change < 0 ? "text-danger" : "text-muted",
-        )}
-      >
-        <span className="sr-only">Change in this period: </span>
-        {signedCount.format(change).replace("-", "−")}
-      </span>
-    </span>,
+    ...(salesOnly
+      ? [
+          "—",
+          <span key="valid" className="inline-flex gap-1.5">
+            —<span className="min-w-[2.75em] text-[12px]" />
+          </span>,
+        ]
+      : [
+          row.new_licenses.toLocaleString("en"),
+          <span key="valid" className="inline-flex items-baseline justify-end gap-1.5">
+            {row.valid_licenses.toLocaleString("en")}
+            <span
+              className={cn(
+                "min-w-[2.75em] text-right text-[12px]",
+                change > 0 ? "text-ok" : change < 0 ? "text-danger" : "text-muted",
+              )}
+            >
+              <span className="sr-only">Change in this period: </span>
+              {signedCount.format(change).replace("-", "−")}
+            </span>
+          </span>,
+        ]),
   ];
 }

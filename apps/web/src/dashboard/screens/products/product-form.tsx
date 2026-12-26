@@ -12,6 +12,7 @@ import type { DashboardInput, Output } from "../../api.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import {
   Button,
+  Choice,
   Drawer,
   DrawerForm,
   Field,
@@ -37,7 +38,8 @@ const maxLengths = { name: 120, slug: 64, key_prefix: 8 };
 const instructionFields = ["install_instructions", "activate_instructions"] as const;
 type InstructionField = (typeof instructionFields)[number];
 type ProductField = keyof typeof maxLengths | InstructionField;
-export type EditableProductField = "name" | "key_prefix" | "key_visible" | "instructions";
+export type EditableProductField =
+  "name" | "key_prefix" | "key_visible" | "instructions" | "sales_only";
 type FieldErrors = Partial<Record<ProductField, string>>;
 type ProductFormProps = { onClose: () => void } & (
   | { product: Product; focus: EditableProductField }
@@ -59,6 +61,7 @@ export function ProductForm(props: ProductFormProps) {
   const { busy, error, run, setError } = useBusyAction();
   const [brand, setBrand] = useState(creating?.defaultBrand ?? "");
   const selectedBrand = creating?.brands.find(({ id }) => id === brand);
+  const [salesOnly, setSalesOnly] = useState(product?.sales_only ?? false);
   const [keyVisible, setKeyVisible] = useState(product?.key_visible ?? true);
   const [draft, setDraft] = useState<Record<ProductField, string>>({
     name: product?.name ?? "",
@@ -137,22 +140,31 @@ export function ProductForm(props: ProductFormProps) {
     if (busy || !canWrite) return;
 
     const slug = draft.slug.trim();
-    const input = {
-      name: draft.name.trim(),
+    const licensed = {
       key_prefix: draft.key_prefix.trim() || null,
       key_visible: keyVisible,
       install_instructions: draft.install_instructions.trim() || null,
       activate_instructions: draft.activate_instructions.trim() || null,
-    } satisfies Omit<DashboardInput<"products.create">, "brand" | "slug">;
+    };
+    const input: Omit<DashboardInput<"products.create">, "brand" | "slug"> = {
+      name: draft.name.trim(),
+      sales_only: salesOnly,
+      ...(salesOnly ? {} : licensed),
+    };
     const changes: Omit<DashboardInput<"products.update">, "product"> = {};
     if (product) {
       if (input.name !== product.name.trim()) changes.name = input.name;
-      if (input.key_prefix !== (product.key_prefix?.trim() || null)) {
-        changes.key_prefix = input.key_prefix;
-      }
-      if (input.key_visible !== product.key_visible) changes.key_visible = input.key_visible;
-      for (const field of instructionFields) {
-        if (input[field] !== (product[field]?.trim() || null)) changes[field] = input[field];
+      if (salesOnly !== product.sales_only) changes.sales_only = salesOnly;
+      if (!salesOnly) {
+        if (licensed.key_prefix !== (product.key_prefix?.trim() || null)) {
+          changes.key_prefix = licensed.key_prefix;
+        }
+        if (licensed.key_visible !== product.key_visible)
+          changes.key_visible = licensed.key_visible;
+        for (const field of instructionFields) {
+          if (licensed[field] !== (product[field]?.trim() || null))
+            changes[field] = licensed[field];
+        }
       }
     }
 
@@ -198,7 +210,7 @@ export function ProductForm(props: ProductFormProps) {
     else onClose();
   }
 
-  function field(name: keyof typeof maxLengths, label: string, help: string) {
+  function field(name: keyof typeof maxLengths, label: string, help?: string) {
     return (
       <Field label={label} help={help} error={fieldErrors[name]}>
         {(attrs) => (
@@ -251,7 +263,11 @@ export function ProductForm(props: ProductFormProps) {
           )}
         </Field>
       ) : null}
-      {field("name", "Name", "Buyers see it in emails and on the account page.")}
+      {field(
+        "name",
+        "Name",
+        salesOnly ? undefined : "Buyers see it in emails and on the account page.",
+      )}
       {creating
         ? field(
             "slug",
@@ -259,123 +275,150 @@ export function ProductForm(props: ProductFormProps) {
             "Used in the API, the CLI and download paths. It can't be changed later.",
           )
         : null}
-      {field(
-        "key_prefix",
-        "Key prefix",
-        "New license keys start with it. Leave empty to start them with OK.",
-      )}
-      <div className="grid gap-1.5">
-        <label className="flex w-fit items-center gap-2 font-normal">
-          <input
-            type="checkbox"
-            name="key_visible"
-            className="size-4 shrink-0 accent-(--primary)"
-            aria-describedby={`${formId}-key-visibility`}
-            data-autofocus={editing?.focus === "key_visible" || undefined}
-            checked={keyVisible}
-            disabled={busy || !canWrite}
-            onChange={(event) => {
-              setKeyVisible(event.target.checked);
-              setError(null);
-            }}
-          />
-          Show license keys to buyers
-        </label>
-        <p id={`${formId}-key-visibility`} className="text-[13px] text-muted">
-          Applies to existing and future purchases. A bundle shows its key if any product in it has
-          this setting on.
-        </p>
-      </div>
-      <fieldset
-        className="grid min-w-0 gap-4 border-t border-border pt-4"
-        ref={instructionsSection}
-        tabIndex={-1}
-        data-autofocus={editing?.focus === "instructions" || undefined}
-      >
-        <legend className="pr-2 font-medium">Buyer instructions</legend>
-        <Field label="Template">
-          {(attrs) => (
-            <select
-              {...attrs}
-              className={nativeSelectClass}
-              value={template?.name ?? ""}
-              disabled={busy || !canWrite || !InstructionEditor}
-              ref={templateInput}
-              onChange={(event) => {
-                const starter = instructionTemplates.find(
-                  (item) => item.name === event.target.value,
-                );
-                if (!starter) return;
-                setTemplate({
-                  name: starter.name,
-                  previous: {
-                    install_instructions: draft.install_instructions,
-                    activate_instructions: draft.activate_instructions,
-                  },
-                });
-                fillInstructions({
-                  install_instructions: starter.install,
-                  activate_instructions: starter.activate,
-                });
-              }}
-            >
-              <option value="" disabled>
-                Choose what you sell…
-              </option>
-              {instructionTemplates.map(({ name }) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
+      <Choice
+        legend="Type"
+        focused={editing?.focus === "sales_only"}
+        value={salesOnly ? "sales" : "licensed"}
+        onChange={(type) => {
+          setSalesOnly(type === "sales");
+          setError(null);
+        }}
+        options={[
+          {
+            value: "licensed",
+            label: "With licenses",
+            hint: "Buyers get a key and downloads",
+            disabled: busy || !canWrite,
+          },
+          {
+            value: "sales",
+            label: "Sales only",
+            hint: "Polar sales in statistics and notifications",
+            disabled: busy || !canWrite,
+          },
+        ]}
+      />
+      {salesOnly ? null : (
+        <>
+          {field(
+            "key_prefix",
+            "Key prefix",
+            "New license keys start with it. Leave empty to start them with OK.",
           )}
-        </Field>
-        {template && (
-          <div className="flex flex-wrap items-center gap-1 text-[13px] text-muted">
-            <span role="status">Filled from {template.name}.</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy || !canWrite}
-              onClick={() => {
-                fillInstructions(template.previous);
-                setTemplate(null);
-              }}
-            >
-              Undo
-            </Button>
+          <div className="grid gap-1.5">
+            <label className="flex w-fit items-center gap-2 font-normal">
+              <input
+                type="checkbox"
+                name="key_visible"
+                className="size-4 shrink-0 accent-(--primary)"
+                aria-describedby={`${formId}-key-visibility`}
+                data-autofocus={editing?.focus === "key_visible" || undefined}
+                checked={keyVisible}
+                disabled={busy || !canWrite}
+                onChange={(event) => {
+                  setKeyVisible(event.target.checked);
+                  setError(null);
+                }}
+              />
+              Show license keys to buyers
+            </label>
+            <p id={`${formId}-key-visibility`} className="text-[13px] text-muted">
+              Applies to existing and future purchases. A bundle shows its key if any product in it
+              has this setting on.
+            </p>
           </div>
-        )}
-        {InstructionEditor ? (
-          <>
-            <InstructionEditor
-              label="Install"
-              help="Leave empty to skip the step."
-              error={fieldErrors.install_instructions}
-              value={draft.install_instructions}
-              onChange={(value) => change("install_instructions", value)}
-              readOnly={busy || !canWrite}
-            />
-            <InstructionEditor
-              label="Activate"
-              help={
-                keyVisible
-                  ? "Leave empty when buyers don't need to enter a key."
-                  : "Buyers only see these instructions when their license key is shown."
-              }
-              error={fieldErrors.activate_instructions}
-              value={draft.activate_instructions}
-              onChange={(value) => change("activate_instructions", value)}
-              readOnly={busy || !canWrite}
-            />
-          </>
-        ) : editorLoad.kind === "failed" ? (
-          <p className="ok-error" role="alert">
-            The instruction editor did not load. Reload the page to edit instructions.
-          </p>
-        ) : (
-          <Skeleton label="Loading instructions…" />
-        )}
-      </fieldset>
+          <fieldset
+            className="grid min-w-0 gap-4 border-t border-border pt-4"
+            ref={instructionsSection}
+            tabIndex={-1}
+            data-autofocus={editing?.focus === "instructions" || undefined}
+          >
+            <legend className="pr-2 font-medium">Buyer instructions</legend>
+            <Field label="Template">
+              {(attrs) => (
+                <select
+                  {...attrs}
+                  className={nativeSelectClass}
+                  value={template?.name ?? ""}
+                  disabled={busy || !canWrite || !InstructionEditor}
+                  ref={templateInput}
+                  onChange={(event) => {
+                    const starter = instructionTemplates.find(
+                      (item) => item.name === event.target.value,
+                    );
+                    if (!starter) return;
+                    setTemplate({
+                      name: starter.name,
+                      previous: {
+                        install_instructions: draft.install_instructions,
+                        activate_instructions: draft.activate_instructions,
+                      },
+                    });
+                    fillInstructions({
+                      install_instructions: starter.install,
+                      activate_instructions: starter.activate,
+                    });
+                  }}
+                >
+                  <option value="" disabled>
+                    Choose what you sell…
+                  </option>
+                  {instructionTemplates.map(({ name }) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            {template && (
+              <div className="flex flex-wrap items-center gap-1 text-[13px] text-muted">
+                <span role="status">Filled from {template.name}.</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || !canWrite}
+                  onClick={() => {
+                    fillInstructions(template.previous);
+                    setTemplate(null);
+                  }}
+                >
+                  Undo
+                </Button>
+              </div>
+            )}
+            {InstructionEditor ? (
+              <>
+                <InstructionEditor
+                  label="Install"
+                  help="Leave empty to skip the step."
+                  error={fieldErrors.install_instructions}
+                  value={draft.install_instructions}
+                  onChange={(value) => change("install_instructions", value)}
+                  readOnly={busy || !canWrite}
+                />
+                <InstructionEditor
+                  label="Activate"
+                  help={
+                    keyVisible
+                      ? "Leave empty when buyers don't need to enter a key."
+                      : "Buyers only see these instructions when their license key is shown."
+                  }
+                  error={fieldErrors.activate_instructions}
+                  value={draft.activate_instructions}
+                  onChange={(value) => change("activate_instructions", value)}
+                  readOnly={busy || !canWrite}
+                />
+              </>
+            ) : editorLoad.kind === "failed" ? (
+              <p className="ok-error" role="alert">
+                The instruction editor did not load. Reload the page to edit instructions.
+              </p>
+            ) : (
+              <Skeleton label="Loading instructions…" />
+            )}
+          </fieldset>
+        </>
+      )}
     </div>
   );
 

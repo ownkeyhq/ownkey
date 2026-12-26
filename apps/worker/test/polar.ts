@@ -114,6 +114,7 @@ export function fakeProviders() {
   const subs = new Map<string, Json>();
   const checkoutDetails = new Map<string, Json>();
   const orderDetails = new Map<string, Json>();
+  const orderList: Json[] = [];
   const customerProfiles = new Map<string, Json>();
   const disputePages = new Map<string, Json[][]>();
   const cancelFailures = new Map<string, number>();
@@ -143,6 +144,18 @@ export function fakeProviders() {
         id: `pchk_${checkouts}`,
         url: `https://sandbox.polar.sh/checkout/polar_c_${checkouts}`,
         expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      });
+    }
+    if (method === "GET" && url.pathname === "/v1/orders/") {
+      const products = url.searchParams.getAll("product_id");
+      const limit = Number(url.searchParams.get("limit") ?? 10);
+      const start = (Number(url.searchParams.get("page") ?? 1) - 1) * limit;
+      const found = orderList
+        .filter(({ product_id }) => products.includes(product_id))
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
+      return Response.json({
+        items: found.slice(start, start + limit),
+        pagination: { total_count: found.length, max_page: Math.ceil(found.length / limit) },
       });
     }
     const order = /^\/v1\/orders\/([^/]+)$/.exec(url.pathname)?.[1];
@@ -211,6 +224,7 @@ export function fakeProviders() {
     subs,
     checkoutDetails,
     orderDetails,
+    orderList,
     customerProfiles,
     disputePages,
     cancelFailures,

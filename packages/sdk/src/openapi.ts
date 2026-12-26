@@ -142,8 +142,25 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change a product's name, key prefix, buyer instructions, or key visibility. */
+        /** Change a product's name, key prefix, buyer instructions, key visibility, or whether it only records sales. */
         patch: operations["products.update"];
+        trace?: never;
+    };
+    "/v1/products/{product}/import-polar-sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a page of a sales-only product's past Polar orders, with their customers, refunds and subscriptions. Sends no notifications and can be repeated. Continue with next_page until it is null. */
+        post: operations["products.importPolarSales"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/products/{product}/logo": {
@@ -1479,6 +1496,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/customers/{customer}/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a customer's subscriptions to sales-only products, newest first. Subscriptions that pay for a license are on the license. */
+        get: operations["customers.listSubscriptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/customers/{customer}": {
         parameters: {
             query?: never;
@@ -2538,6 +2572,8 @@ export interface operations {
                             install_instructions: string | null;
                             activate_instructions: string | null;
                             logo_url: string | null;
+                            /** @description true records sales without issuing licenses */
+                            sales_only: boolean;
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -2578,6 +2614,8 @@ export interface operations {
                     key_visible?: boolean;
                     install_instructions?: string | null;
                     activate_instructions?: string | null;
+                    /** @description Record sales without issuing licenses. Refused while the product has licenses, shares a bundle, or is mapped to a provider other than Polar. */
+                    sales_only?: boolean;
                 };
             };
         };
@@ -2598,6 +2636,8 @@ export interface operations {
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
+                        /** @description true records sales without issuing licenses */
+                        sales_only: boolean;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2646,6 +2686,8 @@ export interface operations {
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
+                        /** @description true records sales without issuing licenses */
+                        sales_only: boolean;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2684,6 +2726,8 @@ export interface operations {
                     key_visible?: boolean;
                     install_instructions?: string | null;
                     activate_instructions?: string | null;
+                    /** @description Record sales without issuing licenses. Refused while the product has licenses, shares a bundle, or is mapped to a provider other than Polar. */
+                    sales_only?: boolean;
                 };
             };
         };
@@ -2704,8 +2748,59 @@ export interface operations {
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
+                        /** @description true records sales without issuing licenses */
+                        sales_only: boolean;
                         created_at: string;
                         updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "products.importPolarSales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Polar connection id */
+                    connection: string;
+                    /** @default 1 */
+                    page?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description orders on this page that Ownkey did not have */
+                        imported: number;
+                        next_page: number | null;
                     };
                 };
             };
@@ -2758,6 +2853,8 @@ export interface operations {
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
+                        /** @description true records sales without issuing licenses */
+                        sales_only: boolean;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2808,6 +2905,8 @@ export interface operations {
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
+                        /** @description true records sales without issuing licenses */
+                        sales_only: boolean;
                         created_at: string;
                         updated_at: string;
                     };
@@ -7794,6 +7893,57 @@ export interface operations {
             };
         };
     };
+    "customers.listSubscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        subscriptions: {
+                            id: string;
+                            product_id: string;
+                            plan_id: string;
+                            connection_id: string;
+                            external_subscription_id: string;
+                            dashboard_url: string | null;
+                            /** @enum {string} */
+                            status: "active" | "past_due" | "canceled" | "ended" | "paused";
+                            cancel_at_period_end: boolean;
+                            amount: number | null;
+                            currency: string | null;
+                            current_period_end: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "customers.get": {
         parameters: {
             query?: never;
@@ -7878,6 +8028,8 @@ export interface operations {
                             id: string;
                             customer_id: string | null;
                             license_id: string | null;
+                            /** @description the plan of a sales-only product; null when the payment belongs to a license */
+                            plan_id: string | null;
                             connection_id: string;
                             provider: string;
                             external_payment_id: string;
@@ -7953,6 +8105,8 @@ export interface operations {
                         id: string;
                         customer_id: string | null;
                         license_id: string | null;
+                        /** @description the plan of a sales-only product; null when the payment belongs to a license */
+                        plan_id: string | null;
                         connection_id: string;
                         provider: string;
                         external_payment_id: string;
@@ -8030,6 +8184,8 @@ export interface operations {
                             id: string;
                             customer_id: string | null;
                             license_id: string | null;
+                            /** @description the plan of a sales-only product; null when the payment belongs to a license */
+                            plan_id: string | null;
                             connection_id: string;
                             provider: string;
                             external_payment_id: string;

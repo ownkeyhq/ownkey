@@ -6,7 +6,7 @@ type Plan = Output<"plans.list">["plans"][number];
 type Brand = Output<"brands.list">["brands"][number];
 type Connection = Output<"connections.list">["connections"][number];
 
-const product = { id: "prd_a", brand_id: "brd_a" };
+const product = { id: "prd_a", brand_id: "brd_a", sales_only: false };
 const brand = { id: "brd_a", name: "Studio", checkout_connection_id: "con_polar" } as Brand;
 const polar = {
   id: "con_polar",
@@ -194,4 +194,25 @@ test("a Lemon Squeezy checkout needs a variant mapping, not a Polar price rule",
       lemonBrand,
     ).state,
   ).toBe("blocked");
+});
+
+test("a sales-only product needs a Polar product on each plan and no checkout", () => {
+  const sales = { ...product, sales_only: true };
+  const read = (plans: Plan[]) =>
+    checkoutReadiness(sales, {
+      plans,
+      brands: [{ ...brand, checkout_connection_id: null }],
+      connections: [polar],
+    });
+  expect(read([plan({ renewal_amount: 9900 })])).toEqual({ state: "ready" });
+  expect(read([])).toMatchObject({ state: "blocked", issue: { short: "No plans" } });
+  expect(
+    read([
+      plan(),
+      plan({ name: "Team", provider_prices: [price("con_polar", { kind: "renewal" })] }),
+    ]),
+  ).toMatchObject({
+    state: "blocked",
+    issue: { short: "1 plan not mapped", text: "Team has no Polar product." },
+  });
 });

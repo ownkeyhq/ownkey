@@ -121,7 +121,9 @@ export function ProductPlans({
                     ))}
                   </span>
                   <span className="block text-[13px] font-normal text-muted">
-                    {plan.kind === "bundle" ? "Bundle" : "Single"} ·{" "}
+                    {product.sales_only
+                      ? null
+                      : `${plan.kind === "bundle" ? "Bundle" : "Single"} · `}
                     {billing(plan.interval, plan.interval_count)}
                   </span>
                 </>,
@@ -162,20 +164,24 @@ function PlanDetails({
           ["Price", planPrice(plan.price_amount, plan.currency)],
           ["Renewal price", planPrice(plan.renewal_amount, plan.currency)],
           ["Billing", billing(plan.interval, plan.interval_count)],
-          ["Production sites", plan.activation_limit ?? "Unlimited"],
-          ["Free local and staging sites", plan.free_sites],
-          ["Downloads", plan.downloads === "lifetime" ? "For life" : "While paid"],
-          [
-            "Support",
-            plan.support_interval
-              ? count(plan.support_interval_count ?? 1, plan.support_interval)
-              : "No support period",
-          ],
+          ...(product.sales_only
+            ? []
+            : [
+                ["Production sites", plan.activation_limit ?? "Unlimited"] as const,
+                ["Free local and staging sites", plan.free_sites] as const,
+                ["Downloads", plan.downloads === "lifetime" ? "For life" : "While paid"] as const,
+                [
+                  "Support",
+                  plan.support_interval
+                    ? count(plan.support_interval_count ?? 1, plan.support_interval)
+                    : "No support period",
+                ] as const,
+              ]),
           ["Plan ID", <Mono key="plan-id">{plan.id}</Mono>],
         ]}
       />
-      {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
-      <ProviderPrices plan={plan} plans={plans} brand={product.brand_id} />
+      {plan.kind === "bundle" && !product.sales_only ? <Grants ids={plan.grants} /> : null}
+      <ProviderPrices plan={plan} plans={plans} product={product} />
     </div>
   );
 }
@@ -203,7 +209,15 @@ function Grants({ ids }: { ids: string[] }) {
   );
 }
 
-function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; brand: string }) {
+function ProviderPrices({
+  plan,
+  plans,
+  product,
+}: {
+  plan: Plan;
+  plans: Plan[];
+  product: Output<"products.get">;
+}) {
   const { replace } = useDrawerView();
   const prices = plan.provider_prices;
   const [removedRows, setRemoved] = useState<Price[]>([]);
@@ -226,7 +240,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
   } | null>(null);
   const connections = useOp(
     "connections.list",
-    { brand, include_shared: true },
+    { brand: product.brand_id, include_shared: true },
     {
       enabled: prices.length + removed.length > 0,
     },
@@ -246,6 +260,9 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
       </span>
     );
   };
+  // A sales-only plan has new prices only, besides the ones kept from its earlier Polar products.
+  const kind = (price: Price) =>
+    product.sales_only && price.kind === "new" ? null : priceKinds[price.kind];
   const mapButton = `map-price-${plan.id}`;
   const actionButton = (price: Price) => `price-actions-${price.id}`;
   const remapButton = (price: Price) => `remap-price-${price.id}`;
@@ -259,7 +276,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
             id={mapButton}
             variant="ghost"
             size="sm"
-            onClick={() => replace(<ProviderPriceForm plan={plan} brand={brand} />)}
+            onClick={() => replace(<ProviderPriceForm plan={plan} product={product} />)}
           >
             {prices.length === 0 ? "Map to plan" : "Map price"}
           </WriteButton>
@@ -267,7 +284,9 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
       </div>
       {prices.length + removed.length === 0 ? (
         <p className="text-muted">
-          No provider prices. Checkouts and webhooks can't find this plan yet.
+          {product.sales_only
+            ? "No provider prices. Polar orders can't find this plan yet."
+            : "No provider prices. Checkouts and webhooks can't find this plan yet."}
         </p>
       ) : !connections.data ? (
         connections.error ? (
@@ -292,14 +311,16 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
                 const connection = connectionFor(price);
                 const provider = connection ? providerName(connection.provider) : "Provider";
                 const amount = formatMoney(price.amount, price.currency);
-                const priceName = `${provider} ${priceKinds[price.kind].toLowerCase()} (${amount})`;
+                const priceName = `${provider} ${(kind(price) ?? "price").toLowerCase()} (${amount})`;
                 return {
                   key: price.id,
                   cells: [
                     <>
                       {name(price)}
                       <div className="text-[13px] text-muted">
-                        {priceKinds[price.kind]} · {billing(price.interval, price.interval_count)}
+                        {[kind(price), billing(price.interval, price.interval_count)]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </div>
                     </>,
                     amount,
@@ -331,7 +352,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
                     id={remapButton(price)}
                     variant="ghost"
                     size="sm"
-                    onClick={() => replace(<ProviderPriceForm plan={plan} brand={brand} />)}
+                    onClick={() => replace(<ProviderPriceForm plan={plan} product={product} />)}
                   >
                     Map to plan
                   </WriteButton>,
@@ -345,7 +366,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
                 {prices.map((price) => (
                   <li key={price.id}>
                     <div className="mb-1 text-muted">
-                      {name(price)} {priceKinds[price.kind]}
+                      {name(price)} {kind(price)}
                     </div>
                     <Facts
                       items={[
