@@ -169,7 +169,11 @@ export function Imports() {
               action={defaultBrand ? null : <Link to="/settings/brands">Open brands</Link>}
             />
           ) : null}
-          {edd.isPending ? <Skeleton label="Loading EDD stores…" /> : null}
+          {edd.isPending ? (
+            <div className="mt-4">
+              <Skeleton label="Loading EDD stores…" />
+            </div>
+          ) : null}
         </>
       )}
       {allBrands ? (

@@ -143,7 +143,7 @@ export function MatchQueue() {
                 openColumn="subscription"
                 head={[
                   connectionColumn,
-                  { key: "subscription", label: "Subscription", wide: true },
+                  { key: "subscription", label: "Subscription", wide: true, className: "w-full" },
                   { key: "reason", label: "Reason", wide: true, className: "max-[760px]:hidden" },
                   {
                     key: "received",
