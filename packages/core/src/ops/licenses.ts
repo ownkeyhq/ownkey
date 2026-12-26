@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
+import { automationSuspended } from "../automation/commands";
 import { type Renewability, renewability } from "../billing/checkouts";
+import { hasTable } from "../db/migrated";
 import {
   activations,
   customers,
@@ -782,8 +784,11 @@ export const licenseOps = [
     }),
     output: licenseOut,
     http: { method: "PUT", path: "/v1/licenses/{license}/limit" },
-    handler: (ctx, input) =>
-      updateLicense(ctx, input.license, { activationLimit: input.activation_limit }),
+    handler: async (ctx, input) =>
+      updateLicense(ctx, input.license, {
+        activationLimit: input.activation_limit,
+        ...((await hasTable(ctx.d1, "automation_commands")) ? { manualLimitAt: nowIso(ctx) } : {}),
+      }),
   }),
   defineOp({
     name: "licenses.setLockedPrice",
@@ -801,17 +806,23 @@ export const licenseOps = [
   defineOp({
     name: "licenses.disable",
     summary:
-      "Disable a license by hand. A license that is already disabled keeps its date and reason.",
+      "Disable a license by hand. Keep any existing date and reason. An automation suspension becomes a manual block.",
     scope: "admin",
     input: licenseInput,
     output: licenseOut,
     http: { method: "POST", path: "/v1/licenses/{license}/disable" },
-    handler: (ctx, input) =>
+    handler: async (ctx, input) =>
       updateLicense(
         ctx,
         input.license,
-        { disabledAt: nowIso(ctx), disabledReason: "manual" },
-        isNull(licenses.disabledAt),
+        {
+          disabledAt: sql`coalesce(licenses.disabled_at, ${nowIso(ctx)})`,
+          disabledReason: "manual",
+        },
+        or(
+          isNull(licenses.disabledAt),
+          (await hasTable(ctx.d1, "automation_commands")) ? automationSuspended : undefined,
+        ),
       ),
   }),
   defineOp({

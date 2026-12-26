@@ -9,10 +9,10 @@ trap 'rm -rf "$work"' EXIT
 sdk=$(node --input-type=module -e 'import app from "./index.js"; console.log(app.platformVersion)')
 mkdir "$work/app"
 cp *.js package.json .gitignore "$work/app/"
-cp test/packaged.mjs "$work/"
+cp test/packaged.mjs test/inputs.mjs "$work/"
 npm install --prefix "$work" --no-save --ignore-scripts --no-audit --no-fund "zapier-platform-cli@$sdk" nock@14.0.17
 cd "$work/app"
-npm install --save-exact --ignore-scripts --no-audit --no-fund "zapier-platform-core@$sdk"
+npm install --ignore-scripts --no-audit --no-fund
 for mode in test live; do
   OWNKEY_ENVIRONMENT=$mode ../node_modules/.bin/zapier-platform validate --without-style
   OWNKEY_ENVIRONMENT=$mode ../node_modules/.bin/zapier-platform build --skip-dep-install

@@ -46,6 +46,9 @@ describe("seller data export", () => {
       env.DB.prepare(
         "INSERT INTO provider_events (id, seller_id, connection_id, external_event_id, type, status, received_at, body) VALUES (?, ?, ?, 'fixture-event', 'order.paid', 'processed', '2026-01-01T00:00:00Z', 'fixture-private-body')",
       ).bind(crypto.randomUUID(), seller.sellerId, connection),
+      env.DB.prepare(`INSERT INTO webhook_endpoints (id, seller_id, api_key_id, events, url, secret)
+        SELECT ?, seller_id, id, '["license.expired"]', 'fixture-private-callback', 'fixture-private-digest'
+        FROM api_keys WHERE seller_id = ? LIMIT 1`).bind(crypto.randomUUID(), seller.sellerId),
       env.DB.prepare(
         `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 501)
          INSERT INTO customers (id, seller_id, email, name)
@@ -88,6 +91,8 @@ describe("seller data export", () => {
     expect(csv.get("customers.csv")).not.toContain("other@example.test");
     expect(csv.get("connections.csv")).not.toMatch(/credentials|webhook_secret|fixture-private/);
     expect(csv.get("provider_events.csv")).not.toContain("fixture-private-body");
+    expect(csv.get("webhook_endpoints.csv")).toContain("license.expired");
+    expect(csv.get("webhook_endpoints.csv")).not.toMatch(/fixture-private|api_key_id|secret|url/);
     expect(csv.get("metadata.csv")).toContain(result.body.export_started_at);
     expect((await api(other.admin, "GET", path)).status).toBe(404);
     expect((await api(seller.read, "GET", path)).status).toBe(403);

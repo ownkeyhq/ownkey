@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "exports": "./index.js",
+  "dependencies": {
+    "zapier-platform-core": "19.4.0"
+  },
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:archive": "bash test/archive.sh"

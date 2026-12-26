@@ -7,7 +7,7 @@ export default {
   version: manifest.version,
   platformVersion: "19.4.0",
   authentication,
-  flags: { cleanInputData: true },
+  flags: { cleanInputData: false },
   triggers,
   searches,
   creates,

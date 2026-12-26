@@ -64,7 +64,7 @@ export function outputs(sample) {
         .split("_")
         .map((word) => (word === "id" ? "ID" : word[0].toUpperCase() + word.slice(1)))
         .join(" ");
-    if (Array.isArray(value)) return { key, label, children: outputs(value[0]) };
+    if (Array.isArray(value)) return { key, label, list: true, children: outputs(value[0]) };
     const type = /_(at|until)$/.test(key)
       ? "datetime"
       : typeof value === "number"

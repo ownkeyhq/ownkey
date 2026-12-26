@@ -123,15 +123,25 @@ const graceDays = sql`(SELECT (
 const graceDeadline = sql`strftime('%Y-%m-%dT%H:%M:%fZ', ${licenses.paidUntil},
   nullif(max(0, ${graceDays}), 0) || ' days')`;
 
+function graceEligibleAt(now: string) {
+  return hasGraceSubscription(sql`${retryingAt(now)} OR
+    (${subscriptions.status} = 'active' AND NOT ${subscriptions.cancelAtPeriodEnd}
+      AND NOT (${cutoff}))`);
+}
+
+// Unlike paymentGraceUntil, a deadline must stay comparable after grace ends.
+export function accessUntilAt(now: string) {
+  return sql<string | null>`CASE WHEN ${licenses.source} <> 'trial' AND ${graceDeadline} IS NOT NULL
+    AND ${graceEligibleAt(now)} THEN ${graceDeadline} ELSE ${licenses.paidUntil} END`;
+}
+
 export function accessStateAt(now: string) {
   return sql<LicenseState>`CASE
     WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
     WHEN julianday(${licenses.paidUntil}) > julianday(${now}) THEN 'valid'
     WHEN ${licenses.source} = 'trial' THEN 'expired'
     WHEN ${licenses.paidUntil} IS NULL THEN 'valid'
-    WHEN ${graceDeadline} > ${now} AND ${hasGraceSubscription(sql`${retryingAt(now)} OR
-      (${subscriptions.status} = 'active' AND NOT ${subscriptions.cancelAtPeriodEnd}
-        AND NOT (${cutoff}))`)} THEN 'valid'
+    WHEN ${graceDeadline} > ${now} AND ${graceEligibleAt(now)} THEN 'valid'
     ELSE 'expired'
   END`;
 }

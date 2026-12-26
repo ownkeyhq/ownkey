@@ -8,6 +8,8 @@ function testMode() {
 const dashboard = testMode() ? "https://app-staging.ownkey.dev" : "https://app.ownkey.dev";
 
 const messages = {
+  ambiguous_activation:
+    "More than one activation matches. Map the exact activation ID from an earlier step.",
   ambiguous_license:
     "More than one license matches. Add the original order and line item, or map the license from an earlier step.",
   reference_conflict:

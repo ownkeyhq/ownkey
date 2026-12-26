@@ -127,6 +127,7 @@ async function renewablePeriods(
       and(
         ...filters,
         ne(licenses.source, "trial"),
+        ne(licenses.source, "automation"),
         isNull(licenses.disabledAt),
         isNotNull(plans.interval),
         eq(eddLicenseBinding(ctx.db, licenses.sellerId), 0),

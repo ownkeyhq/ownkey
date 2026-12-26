@@ -39,6 +39,329 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/automation/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Identify the seller and environment for a dedicated Zapier connection. */
+        get: operations["automation.connection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search brands, products of a brand or plans of a product by name or ID. */
+        post: operations["automation.catalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/find-customer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find a customer by exact email or customer ID without returning buyer details. */
+        post: operations["automation.findCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/find-license": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find one license by ID or by source, store and original order or subscription. */
+        post: operations["automation.findLicense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/find-activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find an activation by ID or by license, product and site address. */
+        post: operations["automation.findActivation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/find-release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find a product release by its exact version. */
+        post: operations["automation.findRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/find-release-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find file details by release and filename without generating a download link. */
+        post: operations["automation.findReleaseAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/list-license-entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List all products granted by a license, including access, download rights and grace. */
+        post: operations["automation.listLicenseEntitlements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/create-customer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a buyer by email or return the existing buyer without changing their details. */
+        post: operations["automation.createCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/create-license": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue one license per external store order line, optionally emailing the buyer. No payment is recorded. */
+        post: operations["automation.createLicense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/renew-license": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extend an externally issued license by one plan period per distinct renewal invoice. */
+        post: operations["automation.renewLicense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/suspend-license": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suspend access without changing paid time or billing. */
+        post: operations["automation.suspendLicense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/reinstate-license": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift an automation suspension while the license still grants access. */
+        post: operations["automation.reinstateLicense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/update-license-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set a license's activation limit to a non-negative count or unlimited. */
+        post: operations["automation.updateLicenseLimit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/deactivate-site": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate a site on one product without affecting other sites or devices. */
+        post: operations["automation.deactivateSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/hooks/subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Subscribe one Zap to new events for this connection and optional catalog filters. */
+        post: operations["automation.subscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/hooks/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop one Zap and erase its callback address. */
+        post: operations["automation.unsubscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/hooks/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview the latest matching events, newest first, without creating deliveries. */
+        post: operations["automation.recent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automation/hooks/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve a notification to its event only for the receiving Zap and active credential. */
+        post: operations["automation.resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands": {
         parameters: {
             query?: never;
@@ -1591,7 +1914,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Disable a license by hand. A license that is already disabled keeps its date and reason. */
+        /** Disable a license by hand. Keep any existing date and reason. An automation suspension becomes a manual block. */
         post: operations["licenses.disable"];
         delete?: never;
         options?: never;
@@ -2211,7 +2534,7 @@ export interface operations {
                             /** @description the first 12 characters of the key */
                             prefix: string;
                             /** @enum {string} */
-                            scope: "admin" | "read" | "proxy";
+                            scope: "admin" | "read" | "proxy" | "automation_read" | "automation_write";
                             last_used_at: string | null;
                             revoked_at: string | null;
                             created_at: string;
@@ -2248,7 +2571,7 @@ export interface operations {
                 "application/json": {
                     name: string;
                     /** @enum {string} */
-                    scope: "admin" | "read" | "proxy";
+                    scope: "admin" | "read" | "proxy" | "automation_read" | "automation_write";
                 };
             };
         };
@@ -2265,7 +2588,7 @@ export interface operations {
                         /** @description the first 12 characters of the key */
                         prefix: string;
                         /** @enum {string} */
-                        scope: "admin" | "read" | "proxy";
+                        scope: "admin" | "read" | "proxy" | "automation_read" | "automation_write";
                         last_used_at: string | null;
                         revoked_at: string | null;
                         created_at: string;
@@ -2317,11 +2640,1186 @@ export interface operations {
                         /** @description the first 12 characters of the key */
                         prefix: string;
                         /** @enum {string} */
-                        scope: "admin" | "read" | "proxy";
+                        scope: "admin" | "read" | "proxy" | "automation_read" | "automation_write";
                         last_used_at: string | null;
                         revoked_at: string | null;
                         created_at: string;
                         updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        seller_name: string;
+                        /** @enum {string} */
+                        mode: "live" | "test";
+                        /** @enum {string} */
+                        scope: "automation_read" | "automation_write";
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "brand" | "product" | "plan";
+                    brand_id?: string;
+                    product_id?: string;
+                    query?: string | null;
+                    cursor?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            name: string;
+                        }[];
+                        next: string | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.findCustomer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    customer_id?: string;
+                    email?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.findLicense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    license_id?: string;
+                    source?: string;
+                    store_id?: string;
+                    order_id?: string;
+                    line_id?: string;
+                    subscription_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            customer_id: string;
+                            plan_id: string;
+                            plan_name: string;
+                            /** @enum {string} */
+                            status: "valid" | "expired" | "disabled";
+                            paid_until: string | null;
+                            activation_limit: number | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.findActivation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    activation_id?: string;
+                    license_id?: string;
+                    brand_id?: string;
+                    product_id?: string;
+                    site_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            license_id: string;
+                            /** @enum {string} */
+                            kind: "production" | "staging" | "local" | "machine";
+                            active: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.findRelease": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brand_id: string;
+                    product_id: string;
+                    version: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            version: string;
+                            /** @enum {string} */
+                            channel: "stable" | "beta";
+                            yanked: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.findReleaseAsset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    release_id: string;
+                    filename: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            release_id: string;
+                            filename: string;
+                            size: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.listLicenseEntitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    license_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            paid_until: string | null;
+                            products: {
+                                product_id: string;
+                                product_name: string;
+                                access: boolean;
+                                downloads: boolean;
+                                access_until: string | null;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.createCustomer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.createLicense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brand_id: string;
+                    product_id: string;
+                    plan_id: string;
+                    source: string;
+                    store_id: string;
+                    order_id: string;
+                    line_id: string;
+                    subscription_id?: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                    customer_id?: string;
+                    email?: string;
+                    /** @default false */
+                    send_email?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        product_id: string;
+                        product_name: string;
+                        customer_id: string;
+                        plan_id: string;
+                        plan_name: string;
+                        /** @enum {string} */
+                        status: "valid" | "expired" | "disabled";
+                        paid_until: string | null;
+                        activation_limit: number | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.renewLicense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    license_id: string;
+                    invoice_id: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        product_id: string;
+                        product_name: string;
+                        customer_id: string;
+                        plan_id: string;
+                        plan_name: string;
+                        /** @enum {string} */
+                        status: "valid" | "expired" | "disabled";
+                        paid_until: string | null;
+                        activation_limit: number | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.suspendLicense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    license_id: string;
+                    operation_id: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        product_id: string;
+                        product_name: string;
+                        customer_id: string;
+                        plan_id: string;
+                        plan_name: string;
+                        /** @enum {string} */
+                        status: "valid" | "expired" | "disabled";
+                        paid_until: string | null;
+                        activation_limit: number | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.reinstateLicense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    license_id: string;
+                    operation_id: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        product_id: string;
+                        product_name: string;
+                        customer_id: string;
+                        plan_id: string;
+                        plan_name: string;
+                        /** @enum {string} */
+                        status: "valid" | "expired" | "disabled";
+                        paid_until: string | null;
+                        activation_limit: number | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.updateLicenseLimit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    license_id: string;
+                    operation_id: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                    activation_limit?: number;
+                    /** @default false */
+                    unlimited?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        product_id: string;
+                        product_name: string;
+                        customer_id: string;
+                        plan_id: string;
+                        plan_name: string;
+                        /** @enum {string} */
+                        status: "valid" | "expired" | "disabled";
+                        paid_until: string | null;
+                        activation_limit: number | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.deactivateSite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    activation_id: string;
+                    brand_id: string;
+                    product_id: string;
+                    operation_id: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        product_id: string;
+                        product_name: string;
+                        license_id: string;
+                        /** @enum {string} */
+                        kind: "production" | "staging" | "local" | "machine";
+                        active: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    event: "license.created" | "license.renewed" | "license.suspended" | "license.reinstated" | "license.expiring" | "license.expired" | "site.activated" | "site.deactivated" | "machine.activated" | "machine.deactivated" | "release.created" | "release.published" | "customer.created" | "payment.received" | "payment.refunded";
+                    /** @description brand id */
+                    brand_id?: string;
+                    /** @description product id */
+                    product_id?: string;
+                    target_url: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    event: "license.created" | "license.renewed" | "license.suspended" | "license.reinstated" | "license.expiring" | "license.expired" | "site.activated" | "site.deactivated" | "machine.activated" | "machine.deactivated" | "release.created" | "release.published" | "customer.created" | "payment.received" | "payment.refunded";
+                    /** @description brand id */
+                    brand_id?: string;
+                    /** @description product id */
+                    product_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: ({
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            customer_id: string;
+                            license_id: string;
+                            plan_id: string;
+                            paid_until: string | null;
+                            /** @enum {string} */
+                            event: "license.created" | "license.renewed" | "license.suspended" | "license.reinstated";
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            customer_id: string;
+                            license_id: string;
+                            plan_id: string;
+                            /** Format: date-time */
+                            paid_until: string;
+                            /** @enum {string} */
+                            event: "license.expiring" | "license.expired";
+                            /** Format: date-time */
+                            access_until: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string | null;
+                            product_id: string | null;
+                            /** @constant */
+                            event: "customer.created";
+                            customer_id: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            /** @enum {string} */
+                            event: "site.activated" | "site.deactivated" | "machine.activated" | "machine.deactivated";
+                            license_id: string;
+                            activation_id: string;
+                            kind: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            /** @enum {string} */
+                            event: "release.created" | "release.published";
+                            release_id: string;
+                            version: string;
+                            channel: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string | null;
+                            product_id: string | null;
+                            product_name: string | null;
+                            payment_id: string;
+                            customer_id: string | null;
+                            license_id: string | null;
+                            payment_kind: string;
+                            currency: string;
+                            /** @description Minor currency units */
+                            amount: number;
+                            /** @constant */
+                            event: "payment.received";
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string | null;
+                            product_id: string | null;
+                            product_name: string | null;
+                            payment_id: string;
+                            customer_id: string | null;
+                            license_id: string | null;
+                            payment_kind: string;
+                            currency: string;
+                            /** @description Minor currency units */
+                            amount: number;
+                            /** @constant */
+                            event: "payment.refunded";
+                            refund_id: string;
+                            refund_kind: string;
+                        })[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "automation.resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                    delivery_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: ({
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            customer_id: string;
+                            license_id: string;
+                            plan_id: string;
+                            paid_until: string | null;
+                            /** @enum {string} */
+                            event: "license.created" | "license.renewed" | "license.suspended" | "license.reinstated";
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            customer_id: string;
+                            license_id: string;
+                            plan_id: string;
+                            /** Format: date-time */
+                            paid_until: string;
+                            /** @enum {string} */
+                            event: "license.expiring" | "license.expired";
+                            /** Format: date-time */
+                            access_until: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string | null;
+                            product_id: string | null;
+                            /** @constant */
+                            event: "customer.created";
+                            customer_id: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            /** @enum {string} */
+                            event: "site.activated" | "site.deactivated" | "machine.activated" | "machine.deactivated";
+                            license_id: string;
+                            activation_id: string;
+                            kind: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string;
+                            product_id: string;
+                            product_name: string;
+                            /** @enum {string} */
+                            event: "release.created" | "release.published";
+                            release_id: string;
+                            version: string;
+                            channel: string;
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string | null;
+                            product_id: string | null;
+                            product_name: string | null;
+                            payment_id: string;
+                            customer_id: string | null;
+                            license_id: string | null;
+                            payment_kind: string;
+                            currency: string;
+                            /** @description Minor currency units */
+                            amount: number;
+                            /** @constant */
+                            event: "payment.received";
+                        } | {
+                            id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            origin: string;
+                            brand_id: string | null;
+                            product_id: string | null;
+                            product_name: string | null;
+                            payment_id: string;
+                            customer_id: string | null;
+                            license_id: string | null;
+                            payment_kind: string;
+                            currency: string;
+                            /** @description Minor currency units */
+                            amount: number;
+                            /** @constant */
+                            event: "payment.refunded";
+                            refund_id: string;
+                            refund_kind: string;
+                        })[];
                     };
                 };
             };

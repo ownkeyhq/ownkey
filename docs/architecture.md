@@ -113,6 +113,11 @@ Seller transports share a registry and apply the following transport rules.
   and the EDD legacy lookup used by the compatibility proxy.
 - API key creation via MCP accepts seller key scopes. REST and CLI also support the compatibility
   proxy scope. REST also admits registered proxies for release lookup and download links.
+- The [Zapier client](../apps/zapier/README.md) uses `/v1/automation/` over HTTPS. Only a dedicated
+  `automation_read` or `automation_write` key can use these operations. Both cover all brands of
+  one seller in one environment. Read allows catalog queries, exact searches and management of
+  that key's hooks. Write adds the seven customer, license and site actions. Neither scope can
+  manage keys or access the general seller API. The CLI and MCP omit the automation operations.
 
 ### Seller dashboard
 
@@ -120,7 +125,32 @@ The dashboard calls operations through `POST /app/ops/{op}` on the app origin, w
 
 ## Outgoing webhooks
 
-Events: `license.created`, `license.renewed`, `license.disabled`, `license.expired`, `activation.created`, `activation.deleted`, `customer.updated`. Signed with Standard Webhooks, retried through a Queue with growing delays for up to 24 hours.
+Zapier uses REST Hooks. Arbitrary seller endpoints and Standard Webhooks signing are separate
+from this protocol. A subscription binds one connection, event and optional brand and product
+filters. Ownkey seals the HTTPS callback for `hooks.zapier.com` with the seller, key and
+endpoint IDs as context. It never follows redirects. Unsubscribe, key revocation and HTTP 410
+clear the affected callback and its digest.
+
+While a seller has a Zapier key, D1 triggers write `automation_events` and matching
+`webhook_deliveries` in the business transaction. The Worker wakes the `EVENTS` queue after a
+write. A ten-minute sweep picks up pending deliveries and expired leases. Consumers recheck
+the subscription before sending only a delivery ID. The Zapier app authenticates separately to
+resolve that ID against its subscription. It ignores data in the notification itself.
+
+| Subject | Events | Boundary |
+|---|---|---|
+| License | `created`, `renewed`, `suspended`, `reinstated`, `expiring`, `expired` | One warning in the last seven days of effective access. Recheck the paid date, grace and status before delivery and resolution. |
+| Customer | `created` | A customer without a product does not match a product filter. |
+| Site and machine | `activated`, `deactivated` | Rechecking an active installation emits nothing. No site URL, fingerprint or digest. |
+| Release | `created`, `published` | Publication requires the stable channel and a non-yanked release. |
+| Payment | `received`, `refunded` | Confirmed, non-imported payments only. Each refund reports the additional amount in minor currency units and the cumulative partial or full status. Disputes and chargebacks are separate. |
+
+Delivery is at least once. On a timeout, 408, 429 or server error, retry after 1, 5, 30, 120,
+360 and 720 minutes, respecting a longer `Retry-After` within 24 hours. Owners and admins can
+inspect delivery status and retry failed deliveries in **Settings → API keys**. A 2xx response
+means Zapier accepted the notification. Use the event ID to prevent duplicate downstream
+writes. The sweep removes events and their delivery history after 30 days. It leaves order
+bindings and command results intact for replay protection.
 
 ## Scheduled jobs and logging
 

@@ -27,14 +27,37 @@ import {
 } from "../../kit/index.ts";
 import { queryClient, useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { ZapierDeliveries } from "./zapier-deliveries.tsx";
 
 type ApiKey = Output<"apiKeys.list">["api_keys"][number];
-const scopes = { admin: "Admin", read: "Read only", proxy: "Update proxy" } as const;
+const scopes = {
+  admin: "Admin",
+  read: "Read only",
+  proxy: "Update proxy",
+  automation_read: "Zapier read",
+  automation_write: "Zapier write",
+} as const;
 const scopeOptions = [
   { value: "read", label: scopes.read, hint: "Look up customers, keys and releases" },
   { value: "admin", label: scopes.admin, hint: "Everything the dashboard can do" },
   { value: "proxy", label: scopes.proxy, hint: "Forward buyers’ IPs from your update server" },
 ] as const;
+const zapierOptions = [
+  {
+    value: "automation_read",
+    label: scopes.automation_read,
+    hint: "Search records and manage triggers for this key",
+  },
+  {
+    value: "automation_write",
+    label: scopes.automation_write,
+    hint: "Also run actions to create customers, change licenses and deactivate sites",
+  },
+] as const;
+
+function isZapierKey(key: ApiKey) {
+  return zapierOptions.some(({ value }) => key.scope === value);
+}
 
 function KeyName({ name, prefix }: Pick<ApiKey, "name" | "prefix">) {
   return (
@@ -68,7 +91,7 @@ export function ApiKeys() {
   const navigate = useNavigate({ from: "/settings/api-keys" });
   const { canWrite, confirmed } = useContext(RoleContext);
   const list = useOp("apiKeys.list", {}, { enabled: canWrite });
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"api" | "zapier" | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const keys = list.data?.api_keys ?? [];
   const activeKeys = keys.filter((item) => !item.revoked_at);
@@ -97,9 +120,14 @@ export function ApiKeys() {
     <Page
       title="API keys"
       actions={
-        <WriteButton variant="primary" onClick={() => setCreating(true)}>
-          Create API key
-        </WriteButton>
+        <>
+          {canWrite ? (
+            <WriteButton onClick={() => setCreating("zapier")}>Create Zapier key</WriteButton>
+          ) : null}
+          <WriteButton variant="primary" onClick={() => setCreating("api")}>
+            Create API key
+          </WriteButton>
+        </>
       }
     >
       {!canWrite ? (
@@ -117,7 +145,7 @@ export function ApiKeys() {
                   key: "scope",
                   label: "Scope",
                   className:
-                    "min-w-[140px] pr-8 max-[760px]:w-[84px] max-[760px]:min-w-0 max-[760px]:pr-2 max-[760px]:text-[13px]",
+                    "min-w-[140px] pr-8 max-[760px]:w-[84px] max-[760px]:min-w-0 max-[760px]:pr-2 max-[760px]:text-[13px] max-[760px]:whitespace-normal",
                 },
                 {
                   key: "used",
@@ -145,7 +173,7 @@ export function ApiKeys() {
           ) : (
             <Empty
               title={revokedKeys.length ? "No active API keys" : "No API keys yet"}
-              text="Create one for the CLI, MCP or a release script."
+              text="Create one for Zapier, the CLI, MCP or a release script."
             />
           )}
           {revokedKeys.length > 0 ? (
@@ -186,9 +214,10 @@ export function ApiKeys() {
           ) : null}
         </div>
       )}
+      {canWrite && confirmed && keys.some(isZapierKey) ? <ZapierDeliveries keys={keys} /> : null}
       {canWrite &&
         (creating ? (
-          <CreateKey onClose={() => setCreating(false)} />
+          <CreateKey zapier={creating === "zapier"} onClose={() => setCreating(null)} />
         ) : id ? (
           <Drawer key={id} title={selected?.name ?? "API key"} onClose={() => open(undefined)}>
             {!list.data ? (
@@ -205,7 +234,10 @@ export function ApiKeys() {
 }
 
 function KeyDetails({ apiKey }: { apiKey: ApiKey }) {
-  const revoke = useOpMutation("apiKeys.revoke", { invalidates: ["apiKeys"] });
+  const zapier = isZapierKey(apiKey);
+  const revoke = useOpMutation("apiKeys.revoke", {
+    invalidates: zapier ? ["apiKeys", "automation"] : ["apiKeys"],
+  });
   return (
     <>
       <Section title="Details">
@@ -213,6 +245,7 @@ function KeyDetails({ apiKey }: { apiKey: ApiKey }) {
           items={[
             { label: "Key prefix", value: <Mono>{apiKey.prefix}…</Mono> },
             { label: "Scope", value: scopes[apiKey.scope] },
+            ...(zapier ? [{ label: "Brands", value: "All brands" }] : []),
             { label: "Created", value: formatDate(apiKey.created_at) },
             {
               label: "Last used",
@@ -228,7 +261,11 @@ function KeyDetails({ apiKey }: { apiKey: ApiKey }) {
         <div className="mt-5">
           <Confirm
             title="Revoke this key?"
-            text="Requests with it are refused at once."
+            text={
+              zapier
+                ? "All Zaps using this key lose access immediately."
+                : "Requests with it are refused at once."
+            }
             confirm="Revoke key"
             busyLabel="Revoking…"
             trigger={<WriteButton variant="danger">Revoke key</WriteButton>}
@@ -240,8 +277,9 @@ function KeyDetails({ apiKey }: { apiKey: ApiKey }) {
   );
 }
 
-function CreateKey({ onClose }: { onClose: () => void }) {
-  const [scope, setScope] = useState<ApiKey["scope"]>("read");
+function CreateKey({ zapier, onClose }: { zapier: boolean; onClose: () => void }) {
+  const options = zapier ? zapierOptions : scopeOptions;
+  const [scope, setScope] = useState<ApiKey["scope"]>(options[0].value);
   const [secret, setSecret] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const { busy, error, run, setError } = useBusyAction();
@@ -305,7 +343,7 @@ function CreateKey({ onClose }: { onClose: () => void }) {
 
   return (
     <Drawer
-      title={secret ? "Copy your API key" : "Create API key"}
+      title={secret ? "Copy your API key" : zapier ? "Create Zapier key" : "Create API key"}
       onClose={onClose}
       busy={busy}
       footer={
@@ -351,20 +389,51 @@ function CreateKey({ onClose }: { onClose: () => void }) {
             <Mono>{secret}</Mono>
             <CopyButton value={secret} label="Copy key" />
           </div>
+          {zapier ? (
+            <p>
+              In Zapier, connect your Ownkey account. Paste this key only in the{" "}
+              <strong>Zapier API Key</strong> field during sign-in. Check the seller name and
+              environment before turning on your Zap.
+            </p>
+          ) : null}
         </div>
       ) : (
         <form id="create-api-key" className="mt-5 grid gap-5" onSubmit={create}>
+          {zapier ? (
+            <p>
+              If you have access to Ownkey in Zapier, connect your account with this key. To
+              disconnect, select the key here and choose <strong>Revoke key</strong>.
+            </p>
+          ) : null}
           <Field label="Name">
             {(props) => (
-              <Input {...props} name="name" required maxLength={120} readOnly={busy || stale} />
+              <Input
+                {...props}
+                name="name"
+                placeholder={zapier ? "e.g. Order renewals" : undefined}
+                required
+                maxLength={120}
+                readOnly={busy || stale}
+              />
             )}
           </Field>
           <Choice
             legend="Scope"
             value={scope}
-            options={scopeOptions.map((option) => ({ ...option, disabled: busy || stale }))}
+            options={options.map((option) => ({ ...option, disabled: busy || stale }))}
             onChange={setScope}
+            help={
+              zapier
+                ? "Both scopes cover all brands. Filters in a Zap don’t limit the key’s access."
+                : null
+            }
           />
+          {scope === "automation_write" ? (
+            <p>
+              Test actions with a separate seller. Even a test in Zapier can change real data or
+              send email.
+            </p>
+          ) : null}
           {stale ? (
             <p ref={message} tabIndex={-1} role="alert" className="ok-error">
               Sign in again to create an API key.

@@ -20,7 +20,7 @@ const customerId = {
   key: "customer_id",
   label: "Customer",
   type: "string",
-  helpText: "Map a customer ID from an earlier step instead of an email.",
+  helpText: "Choose Customer or Customer Email. Map the ID from an earlier step if you have it.",
 };
 const licenseId = {
   key: "license_id",
@@ -80,18 +80,27 @@ const change = [
     label: "Change Reference",
     type: "string",
     required: true,
-    helpText: "Map a unique event reference. Reuse it on retry, including after an editor test.",
+    helpText:
+      "Use a unique reference across this seller’s stores and actions. Keep it for retries.",
   },
   occurred,
 ];
-const selected = { ...licenseId, required: true };
+const selected = { ...licenseId, required: true, search: "find_license.id" };
 const chooseProduct = [catalog("brand", true), catalog("product", true)];
 
 function operation(key, noun, label, description, inputFields, sample) {
   const outputFields = outputs(sample);
   const search = key.startsWith("find_") || key.startsWith("list_");
   const perform = async (z, bundle) => {
-    const data = await request(z, bundle, key.replaceAll("_", "-"), inputOf(bundle, inputFields));
+    const input = inputOf(bundle, inputFields);
+    if (key === "create_license" && Boolean(input.customer_id) === Boolean(input.email)) {
+      throw new z.errors.Error(
+        "Choose either Customer or Customer Email, not both.",
+        "invalid_customer",
+        400,
+      );
+    }
+    const data = await request(z, bundle, key.replaceAll("_", "-"), input);
     if (!search) return resultOf(z, data, outputFields);
     if (!Array.isArray(data.items)) throw invalidResponse(z);
     if (data.items.length > 1)
@@ -137,7 +146,7 @@ export const searches = Object.fromEntries([
     "Finds an activation by ID or by license, product and site.",
     [
       activationId,
-      licenseId,
+      { ...licenseId, search: "find_license.id" },
       catalog("brand"),
       catalog("product"),
       {
@@ -178,6 +187,7 @@ export const searches = Object.fromEntries([
         label: "Release",
         type: "string",
         required: true,
+        search: "find_release.id",
         helpText: "Map the ID from Find Release or a release event.",
       },
       {
@@ -231,8 +241,11 @@ export const creates = Object.fromEntries([
       catalog("plan", true),
       ...order.map((field) => ({ ...field, required: true })),
       occurred,
-      email,
-      customerId,
+      {
+        ...email,
+        helpText: "Enter the exact address or choose Customer. A new address creates a customer.",
+      },
+      { ...customerId, search: "find_customer.id" },
       subscription,
       {
         key: "send_email",
@@ -258,7 +271,7 @@ export const creates = Object.fromEntries([
         type: "string",
         required: true,
         helpText:
-          "Map a distinct invoice or renewal number for each period. Do not reuse the subscription number.",
+          "Use a unique invoice per seller and period. Prefix it with the store if needed. Never use the subscription number.",
       },
       occurred,
     ],
@@ -303,7 +316,11 @@ export const creates = Object.fromEntries([
     "Activation",
     "Deactivate Site",
     "Deactivates one site for the selected product without affecting other sites or machines.",
-    [{ ...activationId, required: true }, ...chooseProduct, ...change],
+    [
+      { ...activationId, required: true, search: "find_activation.id" },
+      ...chooseProduct,
+      ...change,
+    ],
     { ...activation, active: false },
   ),
 ]);
