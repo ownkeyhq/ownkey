@@ -70,6 +70,8 @@ function redactQuery(query: string): string {
 }
 
 export function redactUrl(url: string): string {
+  // The callback path itself authorizes delivery, even without a query or token header.
+  if (/^https?:\/\/hooks\.zapier\.com(?:[:/?#]|$)/i.test(url)) return REDACTED;
   const hashAt = url.indexOf("#");
   const withoutHash = hashAt === -1 ? url : url.slice(0, hashAt);
   const fragment = hashAt === -1 ? "" : `#${REDACTED}`;
