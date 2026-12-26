@@ -28,6 +28,7 @@ export type WorkerBindings = Env & {
   BRAND_EMAIL_SENDERS?: string;
   R2_DIRECT_UPLOAD_SIGNER?: string;
   VAPID_PRIVATE_KEY?: string;
+  OFFLINE_SIGNING_KEY?: string;
   HOSTED_POLAR_CATALOG?: string;
   HOSTED_POLAR_TOKEN?: string;
   HOSTED_POLAR_WEBHOOK_SECRET?: string;
@@ -138,6 +139,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     reportLinkFailure: linkFailureReporter(c, "sign-in"),
     ...mailOf(c.env),
     vapidPrivateKey: c.env.VAPID_PRIVATE_KEY,
+    offlineSigningKey: c.env.OFFLINE_SIGNING_KEY,
     hostedPolar: hostedPolarOf(c.env),
     hostedCheckoutEnabled: signupEnabled(c.env),
   };

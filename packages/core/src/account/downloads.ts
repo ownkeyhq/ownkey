@@ -61,8 +61,9 @@ export async function bundleDownloadsFor(
   productId?: string,
 ) {
   const eligible = purchases.filter(
-    ({ plan, state }) =>
-      plan.kind === "bundle" && mayDownload({ state, downloads: plan.downloads }),
+    ({ license, plan, state }) =>
+      plan.kind === "bundle" &&
+      mayDownload({ state, source: license.source, downloads: plan.downloads }),
   );
   const result = new Map<string, BundleDownload[]>();
   if (eligible.length === 0) return result;

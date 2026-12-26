@@ -43,6 +43,10 @@ Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_ur
 
 ### Common API
 
+* [Desktop sign-in](desktop.md) uses `POST /v1/products/{product_id}/devices/{action}`.
+  Customer approval requires a hosted session. A device token cannot access customer or seller APIs.
+  [Native update feeds](native-updates.md) use the device credentials in headers for both requests.
+
 Ownkey's public API for software clients is `/v1`. The `product_id` identifies the seller and product. The operation registry defines the public license and update operations exposed through REST, OpenAPI and the TypeScript SDK.
 
 * `POST /v1/products/{product_id}/licenses/validate`, `/activate`, `/deactivate`: check a license or manage a site activation. Site activation uses a URL.

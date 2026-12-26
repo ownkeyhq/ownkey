@@ -124,7 +124,7 @@ function machineTarget(input: z.output<typeof machineLookup>) {
     : { instanceId: input.instance_id, fingerprint: input.fingerprint };
 }
 
-function activationRefusal(reason: Extract<ActivateResult, { ok: false }>["reason"]) {
+export function activationRefusal(reason: Extract<ActivateResult, { ok: false }>["reason"]) {
   switch (reason) {
     case "disabled":
       return new Refusal("license_disabled", "This license is disabled", 403);

@@ -10,6 +10,7 @@ import { keepsOffSpans, withOffSpan } from "./off-spans";
 
 const dayMs = 24 * 60 * 60 * 1000;
 export const siteActivation = sql`${activations.kind} <> 'machine'`;
+export const deviceLabel = sql<string>`'Device ' || upper(substr(coalesce(${activations.fingerprintHash}, ${activations.id}), -8))`;
 const { fingerprintHash: _fingerprintHash, ...activationColumns } = getTableColumns(activations);
 export const siteColumns = { ...activationColumns, kind: sql<SiteKind>`${activations.kind}` };
 export type SiteActivationRow = Omit<
@@ -61,7 +62,7 @@ async function activeRow(
   ).first<ActiveRow>();
 }
 
-function touchStatement(d1: D1Database, where: SQL, now: Date) {
+export function touchStatement(d1: D1Database, where: SQL, now: Date) {
   const dayAgo = new Date(now.getTime() - dayMs).toISOString();
   const at = now.toISOString();
   return statement(
@@ -322,7 +323,11 @@ export async function hasMachineActivationColumn(d1: D1Database): Promise<boolea
   return results.some(({ name }) => name === "fingerprint_hash");
 }
 
-function fingerprintHash(license: LicenseForProduct, productId: string, fingerprint: string) {
+export function fingerprintHash(
+  license: Pick<LicenseForProduct, "id">,
+  productId: string,
+  fingerprint: string,
+) {
   return sha256Hex(JSON.stringify([license.id, productId, fingerprint]));
 }
 
@@ -347,18 +352,30 @@ export async function activateMachine(
   productId: string,
   fingerprint: string,
   now: Date,
+  session?: { tokenHash: string; codeHash?: string },
 ): Promise<ActivateResult<MachineRow, ActivationDenial | "limit">> {
   const denied = activationDenied(license);
   if (denied) return { ok: false, reason: denied };
   const hash = await fingerprintHash(license, productId, fingerprint);
   const match = sql`${machineScope(license, productId)} AND fingerprint_hash = ${hash}`;
   const active = sql`${match} AND deactivated_at IS NULL`;
-  const free = slotFree(license, productId, "machine");
   const at = now.toISOString();
+  // A retry may read the same session, but cannot rotate it or reopen a released seat.
+  const pending = session?.codeHash
+    ? sql`code_hash = ${session.codeHash} AND license_id = ${license.id} AND product_id = ${productId}
+          AND expires_at > ${at} AND claimed_at IS NULL`
+    : null;
+  const authorized = pending
+    ? sql`EXISTS (SELECT 1 FROM device_challenges WHERE ${pending})`
+    : sql`1`;
+  const free = sql`${authorized} AND ${slotFree(license, productId, "machine")}`;
+  const current = session
+    ? sql`${active} AND id IN (SELECT activation_id FROM device_sessions WHERE token_hash = ${session.tokenHash})`
+    : active;
   const instanceId = crypto.randomUUID();
   // The legacy unique index includes machine rows. Normalized site URLs start in lowercase.
   const siteIndexValue = `MACHINE:${instanceId}`;
-  const [reactivated, inserted, , found] = await d1.batch<MachineRow>([
+  const results = await d1.batch<MachineRow>([
     statement(
       d1,
       sql`UPDATE activations SET deactivated_at = NULL, last_seen_at = ${at}, updated_at = ${at}
@@ -374,10 +391,31 @@ export async function activateMachine(
         '', ${siteIndexValue}, 'machine', ${hash}, ${at}, ${at}, ${at}, ${at}
       WHERE ${free} AND NOT EXISTS (SELECT 1 FROM activations WHERE ${match})`,
     ),
-    touchStatement(d1, active, now),
-    statement(d1, sql`SELECT instance_id FROM activations WHERE ${active}`),
+    ...(session
+      ? [
+          statement(
+            d1,
+            sql`INSERT INTO device_sessions (id, seller_id, activation_id, token_hash, created_at, updated_at)
+              SELECT ${newId("dss")}, seller_id, id, ${session.tokenHash}, ${at}, ${at}
+              FROM activations WHERE ${active} AND ${authorized}
+              ON CONFLICT (activation_id) DO UPDATE SET token_hash = excluded.token_hash, updated_at = ${at}`,
+          ),
+        ]
+      : []),
+    ...(pending
+      ? [
+          statement(
+            d1,
+            sql`UPDATE device_challenges SET claimed_at = ${at}, updated_at = ${at}
+              WHERE ${pending} AND EXISTS (SELECT 1 FROM activations WHERE ${current})`,
+          ),
+        ]
+      : []),
+    touchStatement(d1, current, now),
+    statement(d1, sql`SELECT instance_id FROM activations WHERE ${current}`),
   ]);
-  const row = found?.results[0];
+  const [reactivated, inserted] = results;
+  const row = results.at(-1)?.results[0];
   return row
     ? {
         ok: true,

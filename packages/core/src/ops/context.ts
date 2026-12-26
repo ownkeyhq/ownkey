@@ -47,4 +47,5 @@ export interface OpContext {
   hostedCheckoutEnabled?: boolean;
   browserAudience?: BrowserAudience;
   vapidPrivateKey?: string | undefined;
+  offlineSigningKey?: string | undefined;
 }

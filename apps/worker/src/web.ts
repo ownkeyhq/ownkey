@@ -270,7 +270,10 @@ export function mountWeb(app: Hono<AppEnv>): void {
     const ctx = opContext(c, publicAuth);
     const brand = await publicBrand(ctx, c.req.param("brand"));
     if (brand === null) return notFound(c);
-    const ancestors = brand.embedOrigins.length === 0 ? "'none'" : brand.embedOrigins.join(" ");
+    const ancestors =
+      c.req.query("device") === "1" || brand.embedOrigins.length === 0
+        ? "'none'"
+        : brand.embedOrigins.join(" ");
     const purchaseUrl = purchaseAccountUrl(brand);
     const storefront = buyerStorefront(brand);
     return page(

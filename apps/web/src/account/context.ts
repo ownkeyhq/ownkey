@@ -21,6 +21,7 @@ export interface Page {
   browserSession: boolean;
   parentOrigin: string | null;
   returnUrl: string | null;
+  deviceReturn: string | null;
   initialCode: string | null;
   initialPurchase: string | null;
   purchaseUrl: string | null;
@@ -109,6 +110,10 @@ export function readPage(): Page {
       search.get("browser_session") === "1",
     parentOrigin,
     returnUrl,
+    deviceReturn:
+      !embedded && window.parent === window && search.get("device") === "1"
+        ? new URL("?device=1", location.href).href
+        : null,
     initialCode: taken?.code ?? null,
     initialPurchase: purchaseAllowed && !embedded ? (taken?.purchase ?? null) : null,
     purchaseUrl: purchaseAllowed ? purchaseUrl : null,

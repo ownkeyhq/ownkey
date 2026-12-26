@@ -226,6 +226,16 @@ const planColumns = {
 
 export const plans = sqliteTable("plans", planColumns);
 
+export const desktopPlans = sqliteTable("desktop_plans", {
+  ...owned("dpl"),
+  planId: text("plan_id")
+    .notNull()
+    .unique()
+    .references(() => plans.id, { onDelete: "cascade" }),
+  offlineDays: integer("offline_days").notNull(),
+  features: text("features", { mode: "json" }).$type<string[]>().notNull(),
+});
+
 export function migratedPlanTable() {
   return sqliteTable("plans", {
     ...planColumns,
@@ -339,6 +349,9 @@ function licenseTable<T extends Record<string, SQLiteColumnBuilderBase>>(extra: 
     },
     (t) => [
       uniqueIndex("licenses_seller_key_unique").on(t.sellerId, t.keyNormalized),
+      uniqueIndex("licenses_trial_unique")
+        .on(t.customerId, t.productId)
+        .where(sql`${t.source} = 'trial'`),
       index("licenses_seller_order_idx").on(t.sellerId, t.externalOrderId),
       index("licenses_seller_external_idx").on(t.sellerId, t.externalLicenseId),
       index("licenses_customer_idx").on(t.customerId),
@@ -630,6 +643,32 @@ function activationTable<T extends Record<string, SQLiteColumnBuilderBase>>(extr
 
 export const activations = activationTable({});
 
+export const deviceChallenges = sqliteTable(
+  "device_challenges",
+  {
+    ...owned("dch"),
+    codeHash: text("code_hash").notNull().unique(),
+    userCodeHash: text("user_code_hash").notNull().unique(),
+    fingerprintHash: text("fingerprint_hash").notNull(),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    licenseId: text("license_id").references(() => licenses.id, { onDelete: "cascade" }),
+    expiresAt: text("expires_at").notNull(),
+    claimedAt: text("claimed_at"),
+  },
+  (t) => [index("device_challenges_expiry_idx").on(t.expiresAt)],
+);
+
+export const deviceSessions = sqliteTable("device_sessions", {
+  ...owned("dss"),
+  activationId: text("activation_id")
+    .notNull()
+    .unique()
+    .references(() => activations.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+});
+
 export function migratedActivationTable() {
   return activationTable({
     inactiveSpans: text("inactive_spans", { mode: "json" }).$type<[string, string][]>(),
@@ -692,6 +731,19 @@ export const releaseAssets = sqliteTable(
     index("release_assets_seller_idx").on(t.sellerId),
   ],
 );
+
+export const nativeUpdateAssets = sqliteTable("native_update_assets", {
+  ...owned("nua"),
+  assetId: text("asset_id")
+    .notNull()
+    .unique()
+    .references(() => releaseAssets.id, { onDelete: "cascade" }),
+  sha256: text("sha256").notNull(),
+  electronSha512: text("electron_sha512"),
+  tauriSignature: text("tauri_signature"),
+  sparkleSignature: text("sparkle_signature"),
+  sparkleVersion: text("sparkle_version"),
+});
 
 export const releaseAssetRemovals = sqliteTable(
   "release_asset_removals",

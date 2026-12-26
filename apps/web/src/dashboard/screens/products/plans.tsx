@@ -19,6 +19,7 @@ import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { DesktopPlan } from "./desktop-plan.tsx";
 import { PlanForm } from "./plan-form.tsx";
 import {
   type MappingAction,
@@ -181,6 +182,7 @@ function PlanDetails({
         ]}
       />
       {plan.kind === "bundle" && !product.sales_only ? <Grants ids={plan.grants} /> : null}
+      {!product.sales_only && <DesktopPlan product={product} plan={plan} />}
       <ProviderPrices plan={plan} plans={plans} product={product} />
     </div>
   );

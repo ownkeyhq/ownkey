@@ -83,8 +83,10 @@ export function LicenseActions({
   const lifetime = license.paid_until === null;
   const lifetimeReason = "This license is lifetime, it needs no more time.";
   const reason = license.renewal.reason;
-  const items: MenuItem[] = [
-    {
+  const trial = license.source === "trial";
+  const items: MenuItem[] = [];
+  if (!trial) {
+    items.push({
       label: "Add period",
       disabled: lifetime || quick.busy,
       ...(lifetime ? { reason: lifetimeReason } : {}),
@@ -93,18 +95,22 @@ export function LicenseActions({
           replace(<AddPeriod license={license.id} paidUntil={license.paid_until} />);
         }
       },
-    },
-    {
-      label: "Set site limit",
-      disabled: quick.busy,
-      onSelect: () => replace(<SetLimit license={license} activeSites={activeSites} />),
-    },
-    {
+    });
+  }
+  items.push({
+    label: "Set site limit",
+    disabled: quick.busy,
+    onSelect: () => replace(<SetLimit license={license} activeSites={activeSites} />),
+  });
+  if (!trial) {
+    items.push({
       label: "Set locked renewal price",
       disabled: quick.busy,
       onSelect: () =>
         replace(<SetPrice license={license} plan={plan} priceWarning={priceWarning} />),
-    },
+    });
+  }
+  items.push(
     license.disabled_at === null
       ? {
           label: "Disable license",
@@ -113,9 +119,11 @@ export function LicenseActions({
           onSelect: () => setConfirming(true),
         }
       : { label: "Enable license", disabled: quick.busy, onSelect: enableLicense },
-    { label: "Resend license email", disabled: quick.busy, onSelect: resendEmail },
-  ];
-  if (showRenewal) {
+  );
+  if (!trial) {
+    items.push({ label: "Resend license email", disabled: quick.busy, onSelect: resendEmail });
+  }
+  if (showRenewal && !trial) {
     items.push({
       label: "Create renewal link",
       disabled: !license.renewal.renewable || quick.busy,

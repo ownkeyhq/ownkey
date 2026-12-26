@@ -316,6 +316,13 @@
       "when": 1798237649551,
       "tag": "0044_sales_only",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1798296626753,
+      "tag": "0045_desktop_licensing",
+      "breakpoints": true
     }
   ]
 }

@@ -324,6 +324,9 @@ async function updateLicense(
   only?: SQL,
 ) {
   const row = await findLicense(ctx, licenseId);
+  if (row.source === "trial" && set.lockedRenewalAmount !== undefined) {
+    throw new Refusal("conflict", "Trials have no renewal price", 409);
+  }
   await ctx.db
     .update(migratedLicenses)
     .set({ ...set, updatedAt: nowIso(ctx) })
@@ -743,6 +746,9 @@ export const licenseOps = [
         throw new Refusal("invalid_input", "ends_at must be after starts_at", 400);
       }
       const row = await findLicense(ctx, input.license);
+      if (row.source === "trial") {
+        throw new Refusal("conflict", "A trial has a fixed end date", 409);
+      }
       if (row.paidUntil === null) {
         throw new Refusal("conflict", "This license is lifetime, it needs no more time", 409);
       }

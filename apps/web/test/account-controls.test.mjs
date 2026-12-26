@@ -105,6 +105,21 @@ test("site labels distinguish subdirectory activations on the same host", () => 
   assert.equal(siteLabel("https://example.test/shop"), "example.test/shop");
 });
 
+test("rule-24: a trial shows its deadline without implying payment or renewal", () => {
+  const state = licenseState({
+    trial: true,
+    status: "valid",
+    paid_until: "2099-12-31T00:00:00.000Z",
+    renewable: false,
+    renew_blocked_by: null,
+    subscription: null,
+    plan: { interval: "month", interval_count: 1 },
+  });
+  assert.equal(state.term, "Trial ends Dec 31, 2099");
+  assert.match(state.billing, /no charge/i);
+  assert.equal(state.renewalUnavailable, false);
+});
+
 test("manual renewal guidance appears in Billing while disabled guidance stays by the title", () => {
   const license = {
     status: "valid",
@@ -363,6 +378,25 @@ test("the standalone buyer account starts without URL.parse and consumes its sig
   assert.equal(page.initialCode, "demo");
   assert.equal(page.renewal, null);
   assert.equal(location.hash, "#section=licenses");
+  assert.equal(page.deviceReturn, null);
+});
+
+test("device sign-in returns only to the hosted prompt, never with a code or license", (t) => {
+  const hosted = "https://account.example.test/account/demo?device=1";
+  const { page } = readBuyerPage(
+    t,
+    `${hosted}&user_code=ABCD-1234&license=lic_demo#ownkey_code=sign-in&code=EFGH-5678`,
+  );
+  assert.equal(page.initialCode, "sign-in");
+  assert.equal(page.deviceReturn, hosted);
+});
+
+test("neither an iframe nor an embed URL can enter device approval", (t) => {
+  const hosted = "https://account.example.test/account/demo?device=1";
+  const parent = "https://shop.example.test";
+  assert.equal(readBuyerPage(t, hosted, parent).page.deviceReturn, null);
+  assert.equal(readBuyerPage(t, `${hosted}&embed=1`).page.deviceReturn, null);
+  assert.equal(readBuyerPage(t, `${hosted}&embed=1`, parent).page.deviceReturn, null);
 });
 
 test("an embedded renewal restores the selected license without URL.parse", (t) => {
@@ -455,6 +489,28 @@ test("a hosted buyer loads the visibility-aware account and purchase routes", as
   assert.deepEqual(await api.purchaseLicense(access, "brd_synthetic", "synthetic-scope"), {
     purchase: license,
   });
+});
+
+test("inspection and approval send the account brand and manual code only in the body", async (t) => {
+  const challenge = { brand: "brd_synthetic", user_code: "TEST-1234" };
+  const license = { license_id: "lic_demo", plan_name: "Pro", paid_until: null };
+  const preview = { product_name: "Example", licenses: [license] };
+  const fetch = t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(init.method, "POST");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.headers.Authorization, "Bearer synthetic-session");
+    if (path === "/v1/account/devices/inspect") {
+      assert.deepEqual(JSON.parse(init.body), challenge);
+      return Response.json(preview);
+    }
+    assert.equal(path, "/v1/account/devices/approve");
+    assert.deepEqual(JSON.parse(init.body), { ...challenge, license_id: license.license_id });
+    return Response.json({ approved: true });
+  });
+  assert.deepEqual(await api.inspectDevice("synthetic-session", challenge), preview);
+  assert.equal(fetch.mock.callCount(), 1);
+  await api.approveDevice("synthetic-session", { ...challenge, license_id: license.license_id });
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test("a missing buyer route cannot fall back to a legacy key response", async (t) => {

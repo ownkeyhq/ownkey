@@ -9,7 +9,7 @@ import {
   releaseAssets,
   releases,
 } from "../db/schema";
-import { accessStateAt } from "../licenses/access";
+import { accessStateAt, mayDownload } from "../licenses/access";
 import type { Db } from "../ops/context";
 import { chunks } from "../ops/shared";
 import { hostedTierCase, sellerTier } from "../releases/quota";
@@ -56,6 +56,7 @@ function downloadQuery(
       licenseId: sql<string | null>`${licenses.id}`.as("license_id"),
       planId: sql<string | null>`${plans.id}`.as("plan_id"),
       state: accessStateAt(now.toISOString()).as("access_state"),
+      source: licenses.source,
       downloads: plans.downloads,
       granted: sql<string | null>`${planGrants.id}`.as("grant_id"),
     })
@@ -98,15 +99,17 @@ function checkRow(row: DownloadRow | undefined, licenseBound: boolean): Access {
     licenseId,
     planId,
     state,
+    source,
     downloads,
     granted,
     ...asset
   } = row;
   if (!licenseBound) return { ok: true, asset, attribution };
-  if (licenseId === null || planId === null) return { ok: false, denial: "license", attribution };
+  if (licenseId === null || planId === null || source === null || downloads === null)
+    return { ok: false, denial: "license", attribution };
   if (granted === null) return { ok: false, denial: "not_granted", attribution };
   if (state === "disabled") return { ok: false, denial: "disabled", attribution };
-  if (state === "expired" && downloads !== "lifetime")
+  if (!mayDownload({ state, source, downloads }))
     return { ok: false, denial: "expired", attribution };
   if (planIds !== null && !planIds.includes(planId))
     return { ok: false, denial: "plan", attribution };

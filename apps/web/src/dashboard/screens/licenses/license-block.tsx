@@ -1,10 +1,16 @@
 import type { ReactNode } from "react";
-import { formatDate, formatMoney, paymentGraceNotice } from "../../../shared/format.ts";
+import {
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  paymentGraceNotice,
+} from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { CopyButton, Facts, Mono } from "../../kit/index.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { type Connections, ExternalId, type Payment } from "../customers/customer-tabs.tsx";
+import { LicenseDevices } from "./license-devices.tsx";
 import { PeriodsTable, SitesList, SubscriptionsList } from "./license-tables.tsx";
 
 type License = Output<"licenses.get">;
@@ -12,6 +18,7 @@ type LicenseSummary = Pick<
   License,
   | "key"
   | "key_visible"
+  | "source"
   | "paid_until"
   | "support_until"
   | "activation_limit"
@@ -52,7 +59,12 @@ export function LicenseBlock({
       )}
       <Facts
         items={[
-          ["Paid until", license.paid_until === null ? "Lifetime" : formatDate(license.paid_until)],
+          license.source === "trial" && license.paid_until !== null
+            ? ["Trial ends", formatDateTime(license.paid_until)]
+            : [
+                "Paid until",
+                license.paid_until === null ? "Lifetime" : formatDate(license.paid_until),
+              ],
           [
             "Sites",
             `${activeSites?.toLocaleString("en") ?? "—"} of ${license.activation_limit?.toLocaleString("en") ?? "unlimited"}`,
@@ -92,6 +104,7 @@ export function LicenseSections({
       <DetailSection title="Sites">
         <SitesList sites={license.activations} siteExemption={license.site_exemption} />
       </DetailSection>
+      <LicenseDevices key={license.id} license={license} />
       <DetailSection
         title="Periods"
         aside={license.periods.length.toLocaleString("en")}

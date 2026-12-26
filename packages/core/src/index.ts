@@ -89,6 +89,7 @@ export {
 export { reconcilePolarPaymentMoney } from "./providers/polar/reconcile-money";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
 export { wasReplaced } from "./releases/direct";
+export { nativeUpdate } from "./releases/native-updates";
 export { sweepStorageReservations } from "./releases/quota";
 export { contentTypeOf } from "./releases/store";
 export { faviconDomain } from "./sites/patterns";

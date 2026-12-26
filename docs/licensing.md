@@ -4,6 +4,10 @@ The [license and activation operations](../packages/core/src/ops/public-licenses
 same license and period data across providers. The [product rules](../SPEC.md#product-rules)
 define the invariants and point to their tests.
 
+For apps, see [account activation and signed licenses](desktop.md). [Buyer trials](desktop-plans.md)
+expire at their fixed deadline even on a plan with lifetime downloads. Native updates require an
+active license and device regardless of the plan's ordinary download policy.
+
 ## Keys and catalog
 
 * A new Ownkey key is `{PREFIX}-{UUIDv4}` in uppercase. The product sets the prefix with `OK` as the
@@ -90,7 +94,7 @@ state. License access follows the ledger and the rules below.
 * Renewing early loses nothing: the customer pays earlier, the new period starts at the old `paid_until`.
 * A lapsed license renews from the payment date. The customer does not pay for the time they had no
   updates.
-* The payment is charged at checkout. There is no trial and no delayed first charge.
+* The payment is charged at checkout. Checkout never starts a trial or delays the first charge.
 * After the payment, where the provider allows it, Ownkey moves the subscription's next charge to the new `paid_until` (Polar `current_billing_period_end`, Paddle Billing `next_billed_at`, or the Paddle Classic charge date). Where it does not (Lemon Squeezy), the provider charges again one interval after the payment, and that payment again extends from `paid_until`: the customer keeps paying a little early but never loses time.
 * An upgrade payment does not add time ([Upgrades](#upgrades)).
 

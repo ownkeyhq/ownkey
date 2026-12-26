@@ -67,7 +67,7 @@ license threshold, and storage allowance for each paid tier. The yearly price is
 the monthly price. Above Scale 100K the API reports `custom`, priced by agreement. See the
 [hosted billing runbook](runbooks/hosted-billing.md) for configuration and sandbox checks.
 
-* A daily Cron writes the count of valid licenses (`active`, with `paid_until` in the future or null) to `usage_daily`.
+* A daily Cron writes the count of valid licenses (`active`, with `paid_until` in the future or null) to `usage_daily`. [Buyer trials](desktop-plans.md) do not count toward the hosted tier.
 
 * The limit is soft. When the daily count exceeds a hosted tier, the seller's owner gets one email. The
   daily Cron moves the seller to the next recorded tier after at least 30 days from the notice if the

@@ -40,6 +40,7 @@ export function licenseState(license: License, providerLabel: string | null = nu
     (subscription?.status === "active" || subscription?.status === "past_due") &&
     !subscription.cancel_at_period_end;
   const unavailable =
+    !license.trial &&
     license.status !== "disabled" &&
     !pastDue &&
     resumePage === null &&
@@ -58,6 +59,11 @@ export function licenseState(license: License, providerLabel: string | null = nu
         ? "This license was disabled. Contact support if this is a mistake."
         : "This license was disabled after a refund or a chargeback. Contact support if this is a mistake.";
     notice = billing;
+  } else if (license.trial && end !== null) {
+    const expired = license.status === "expired";
+    status = { label: expired ? "Trial expired" : "Trial", tone: "warn" };
+    notice = `Trial access and downloads ${expired ? "ended" : "end"} on ${end}.`;
+    billing = "Free trial. No charge or automatic renewal.";
   } else if (pastDue) {
     status = { label: "Payment failed", tone: "danger" };
     notice = license.payment_grace_until
@@ -111,13 +117,15 @@ export function licenseState(license: License, providerLabel: string | null = nu
     billing,
     billingNotice,
     term:
-      license.status === "expired" && end !== null
-        ? `Expired ${end}`
-        : renews && renewal !== null
-          ? `Renews ${renewal}`
-          : end === null
-            ? "Lifetime updates"
-            : `Paid until ${end}`,
+      license.trial && end !== null
+        ? `Trial ${license.status === "expired" ? "ended" : "ends"} ${end}`
+        : license.status === "expired" && end !== null
+          ? `Expired ${end}`
+          : renews && renewal !== null
+            ? `Renews ${renewal}`
+            : end === null
+              ? "Lifetime updates"
+              : `Paid until ${end}`,
     renewPrimary: canRenew && (license.status === "expired" || days <= 30),
     providerLeft,
     renewalUnavailable: unavailable,

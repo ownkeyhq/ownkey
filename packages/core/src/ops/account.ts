@@ -39,13 +39,8 @@ import {
 } from "../db/schema";
 import { downloadLinkSeconds } from "../downloads/token";
 import { sendLoginLink } from "../emails/service";
-import {
-  accessStateAt,
-  type LicenseState,
-  mayDownload,
-  paymentGraceUntil,
-} from "../licenses/access";
-import { siteActivation, siteColumns } from "../licenses/activations";
+import { accessStateAt, mayDownload, paymentGraceUntil } from "../licenses/access";
+import { deviceLabel, siteActivation, siteColumns } from "../licenses/activations";
 import { hiddenBuyerPlans } from "../licenses/key-visibility";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
 import { log } from "../log";
@@ -116,6 +111,7 @@ const accountLicenseOut = z.object({
     interval_count: z.int(),
   }),
   status: z.enum(["valid", "expired", "disabled"]),
+  trial: z.literal(true).optional(),
   paid_until: z.string().nullable().describe("null = lifetime"),
   payment_grace_until: z.iso.datetime().optional(),
   support_until: z.string().nullable(),
@@ -307,11 +303,14 @@ function customerPayments(
 }
 
 function requireDownload(
-  state: LicenseState,
-  plan: typeof plans.$inferSelect,
+  { license, state, plan }: Awaited<ReturnType<typeof ownLicense>>,
   explicitVersion: boolean,
 ) {
-  if (explicitVersion ? state !== "valid" : !mayDownload({ state, downloads: plan.downloads })) {
+  if (
+    explicitVersion
+      ? state !== "valid"
+      : !mayDownload({ state, source: license.source, downloads: plan.downloads })
+  ) {
     throw new Refusal("not_allowed", "Downloads stopped when this license expired", 403);
   }
 }
@@ -401,7 +400,7 @@ async function accountOf(
       .select({
         id: activations.id,
         licenseId: activations.licenseId,
-        fingerprint: activations.fingerprintHash,
+        label: deviceLabel,
         first_seen_at: activations.firstSeenAt,
         last_seen_at: activations.lastSeenAt,
       })
@@ -416,7 +415,8 @@ async function accountOf(
       const terms = await Promise.all([
         renewability(ctx, license.id),
         liveSubscription(ctx, license.id),
-        plan.kind === "single" && mayDownload({ state, downloads: plan.downloads })
+        plan.kind === "single" &&
+        mayDownload({ state, source: license.source, downloads: plan.downloads })
           ? latestFor(ctx, license.productId, license.planId)
           : Promise.resolve(null),
         renewalPrice(ctx, license, plan, Boolean(eddBound)),
@@ -448,6 +448,7 @@ async function accountOf(
         interval_count: plan.intervalCount,
       },
       status: state,
+      ...(license.source === "trial" ? { trial: true as const } : {}),
       paid_until: license.paidUntil,
       ...(graceUntil === null ? {} : { payment_grace_until: graceUntil }),
       support_until: license.supportUntil,
@@ -465,9 +466,8 @@ async function accountOf(
         })),
       devices: devices
         .filter((device) => device.licenseId === license.id)
-        .map(({ licenseId: _, fingerprint, ...device }) => ({
+        .map(({ licenseId: _, ...device }) => ({
           ...device,
-          label: `Device ${(fingerprint ?? device.id).slice(-8).toUpperCase()}`,
           platform: null,
         })),
       payments: paymentHistory
@@ -623,7 +623,17 @@ export const accountOps = [
     http: { method: "GET", path: "/v1/account" },
     handler: async (ctx, input) => {
       const now = ctx.now();
-      return accountOf(ctx, await ownedLicenses(ctx, input.brand, now), now);
+      const owned = await ownedLicenses(ctx, input.brand, now);
+      // This legacy response requires a string key and keeps existing paid purchases unchanged.
+      const trials = owned.rows.filter(({ license }) => license.source === "trial");
+      const hidden = await hiddenBuyerPlans(
+        ctx.d1,
+        trials.map(({ plan }) => plan.id),
+      );
+      for (const { license } of trials) {
+        if (hidden.has(license.planId)) license.key = "";
+      }
+      return accountOf(ctx, owned, now);
     },
   }),
   defineOp({
@@ -815,8 +825,9 @@ export const accountOps = [
     }),
     http: { method: "GET", path: "/v1/account/licenses/{license}/releases" },
     handler: async (ctx, input) => {
-      const { license, plan, state } = await ownLicense(ctx, input.license);
-      requireDownload(state, plan, true);
+      const purchase = await ownLicense(ctx, input.license);
+      requireDownload(purchase, true);
+      const { license, plan } = purchase;
       if (plan.kind === "bundle") return { releases: [] };
       return {
         releases: (await accountReleases(ctx, license.productId, license.planId)).map(
@@ -844,8 +855,8 @@ export const accountOps = [
     handler: async (ctx, input) => {
       const now = ctx.now();
       const purchase = await ownLicense(ctx, input.license, now);
-      const { license, plan, state } = purchase;
-      requireDownload(state, plan, input.version !== undefined);
+      requireDownload(purchase, input.version !== undefined);
+      const { license, plan } = purchase;
       const expiresAt = Math.floor(now.getTime() / 1000) + downloadLinkSeconds;
       if (input.version !== undefined) {
         if (plan.kind === "bundle" || input.product !== undefined) {

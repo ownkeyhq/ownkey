@@ -14,12 +14,14 @@
   "files": [
     "dist/src/index.js",
     "dist/src/client.js",
+    "dist/src/devices.js",
     "dist/src/*.d.ts",
     "dist/openapi.json",
     "CHANGELOG.md"
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./devices": "./src/devices.ts",
     "./openapi.json": "./openapi.json"
   },
   "publishConfig": {
@@ -27,12 +29,14 @@
     "registry": "https://registry.npmjs.org/",
     "exports": {
       ".": "./dist/src/index.js",
+      "./devices": "./dist/src/devices.js",
       "./openapi.json": "./dist/openapi.json"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepack": "pnpm build",
+    "test": "node --test test/*.test.mjs",
     "typecheck": "bun check",
     "types": "openapi-typescript openapi.json -o src/openapi.ts"
   },

@@ -4,6 +4,10 @@ See the [buyer account implementation](../apps/web/src/account) and the
 [embed script](../packages/embed/src/embed.ts). The [customer API](../packages/core/src/ops/account.ts)
 defines the signed-in operations.
 
+The hosted account also accepts [desktop activation codes](desktop.md). The app opens
+`?device=1` without a code. Sign-in returns to the same prompt, where the buyer must enter
+the code and approve a license. Embedded sessions cannot approve devices.
+
 ## Embedding
 
 The customer account supports these integrations.

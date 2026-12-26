@@ -47,6 +47,75 @@
   ],
   "features": [
     {
+      "id": "buyer-device-code",
+      "title": "Keep an incomplete device code editable without approving it",
+      "route": "/account/:brand",
+      "path": "/account/brd_verifystudio?device=1",
+      "url": "^/account/brd_verifystudio\\?device=1$",
+      "steps": [
+        { "fill": "input[name=user_code]", "value": "AB" },
+        { "click": "form button[type=submit]" }
+      ],
+      "proof": ["input[name=user_code]", "[role=alert]:has-text(\"Enter the eight\")"],
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/account/brand.ts",
+        "packages/core/src/ops/devices.ts",
+        "packages/core/src/licenses/devices.ts"
+      ]
+    },
+    {
+      "id": "plan-desktop-access",
+      "title": "Reject duplicate feature names before saving a desktop plan",
+      "route": "/products",
+      "path": "/products/prd_verifyblocks?tab=plans",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
+      "steps": [
+        { "click": "#product-plans button:has-text(\"Blocks Monthly\")" },
+        { "click": "[name=edit-desktop]" },
+        { "fill": "[name=features]", "value": "sync,sync" },
+        { "click": "button[type=submit]:has-text(\"Save changes\")" }
+      ],
+      "proof": ["[name=offline_days]", "text=\"Enter each feature only once.\""],
+      "role": "owner",
+      "code": [
+        "apps/web/src/dashboard/screens/products/desktop-plan.tsx",
+        "packages/core/src/ops/desktop-plans.ts"
+      ]
+    },
+    {
+      "id": "plan-buyer-trial",
+      "title": "Show the duration and buyer controls before issuing a trial",
+      "route": "/products",
+      "path": "/products/prd_verifyblocks?tab=plans",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
+      "steps": [
+        { "click": "#product-plans button:has-text(\"Blocks Monthly\")" },
+        { "click": "[name=issue-trial]" }
+      ],
+      "proof": ["[name=email]", "[name=days][min='1'][max='90']"],
+      "role": "owner",
+      "code": [
+        "apps/web/src/dashboard/screens/products/desktop-plan.tsx",
+        "packages/core/src/ops/desktop-plans.ts"
+      ]
+    },
+    {
+      "id": "license-devices",
+      "title": "Show the empty device list to support staff",
+      "route": "/licenses",
+      "path": "/licenses/lic_verify06",
+      "url": "^/licenses/lic_verify06$",
+      "proof": [
+        ".ok-detail-section:has(h2:has-text(\"Devices\")) p:has-text(\"No active devices\")"
+      ],
+      "role": "support",
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/license-devices.tsx",
+        "packages/core/src/ops/devices.ts"
+      ]
+    },
+    {
       "id": "settings-data-export",
       "title": "Create a seller export and show the JSON and CSV downloads",
       "path": "/settings/data-export",
