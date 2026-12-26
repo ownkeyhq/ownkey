@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+- Use `@ownkeyhq/sdk/devices` to sign in through a buyer account or license key, check plan features, verify a signed license offline and release the installation.
+- List and release a buyer's devices with `devices.list` and `devices.release`.
+- Read and set plan features and offline days with `plans.desktop` and `plans.setDesktop`, and issue trials with `licenses.issueTrial`.
+- Configure native updates with `releases.setNativeUpdate` or replace a published file without changing its download links with `releases.replaceAsset`.
+- Import Polar orders for sales-only products with `products.importPolarSales` and list their subscriptions with `customers.listSubscriptions`.
+- Connect a Polar checkout opt-in to Poise with `connections.setMailingOptIn` or disconnect it with `connections.removeMailingOptIn`.
+- Delete a customer's copies of Lemon Squeezy receipts from Ownkey with `lemonReceipts.delete`.
+- Bundlers can now leave the API definition out when a project uses only the upload helpers.
+
 ## 0.6.0
 
 - Create a Stripe connection with `connections.create` and set `stripe_mode` to `billing` or `managed_payments`. Read the mode on connection responses.
