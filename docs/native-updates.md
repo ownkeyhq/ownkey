@@ -80,7 +80,7 @@ delivery limits. Publish complete installers, not differential patches.
 
 ## Electron
 
-Use [electron-updater](https://www.electron.build/auto-update.html), not Electron's built-in
+Use [electron-updater](https://www.electron.build/docs/features/auto-update/), not Electron's built-in
 updater. In the main process, configure the **directory** URL, not a YAML filename.
 Use a signed macOS app and keep platform code-signature checks enabled. SHA-512 is
 an integrity check, not a publisher signature.
