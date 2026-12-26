@@ -356,6 +356,9 @@ function licenseTable<T extends Record<string, SQLiteColumnBuilderBase>>(extra: 
       index("licenses_seller_external_idx").on(t.sellerId, t.externalLicenseId),
       index("licenses_customer_idx").on(t.customerId),
       index("licenses_seller_created_idx").on(t.sellerId, t.createdAt, t.id),
+      index("licenses_seller_term_idx")
+        .on(t.sellerId, t.paidUntil)
+        .where(sql`${t.disabledAt} IS NULL`),
     ],
   );
 }
@@ -366,6 +369,8 @@ export function migratedLicenseTable() {
   return licenseTable({
     remindersOptedOutAt: text("reminders_opted_out_at"),
     disabledSpans: text("disabled_spans", { mode: "json" }).$type<[string, string][]>(),
+    manualLimitAt: text("manual_limit_at"),
+    automationGraceSeenAt: text("automation_grace_seen_at"),
   });
 }
 
@@ -914,11 +919,18 @@ export const apiKeys = sqliteTable(
     name: text("name").notNull(),
     prefix: text("prefix").notNull(),
     hash: text("hash").notNull(),
-    scope: text("scope", { enum: ["admin", "read", "proxy"] }).notNull(),
+    scope: text("scope", {
+      enum: ["admin", "read", "proxy", "automation_read", "automation_write"],
+    }).notNull(),
     lastUsedAt: text("last_used_at"),
     revokedAt: text("revoked_at"),
   },
-  (t) => [uniqueIndex("api_keys_hash_unique").on(t.hash)],
+  (t) => [
+    uniqueIndex("api_keys_hash_unique").on(t.hash),
+    index("api_keys_automation_idx")
+      .on(t.sellerId)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.scope} IN ('automation_read', 'automation_write')`),
+  ],
 );
 
 export const sessions = sqliteTable(
@@ -936,23 +948,113 @@ export const sessions = sqliteTable(
   (t) => [uniqueIndex("sessions_hash_unique").on(t.hash)],
 );
 
-export const webhookEndpoints = sqliteTable("webhook_endpoints", {
-  ...owned("whe"),
-  url: text("url").notNull(),
-  secret: text("secret").notNull(),
-  events: text("events", { mode: "json" }).$type<string[]>().notNull(),
-});
+export const automationOrders = sqliteTable(
+  "automation_orders",
+  {
+    ...owned("aor"),
+    source: text("source").notNull(),
+    storeId: text("store_id").notNull(),
+    orderId: text("order_id").notNull(),
+    lineId: text("line_id").notNull(),
+    subscriptionId: text("subscription_id"),
+    licenseId: text("license_id")
+      .notNull()
+      .references(() => licenses.id),
+  },
+  (t) => [
+    uniqueIndex("automation_orders_line_unique").on(
+      t.sellerId,
+      t.source,
+      t.storeId,
+      t.orderId,
+      t.lineId,
+    ),
+    index("automation_orders_subscription_idx").on(
+      t.sellerId,
+      t.source,
+      t.storeId,
+      t.subscriptionId,
+    ),
+    uniqueIndex("automation_orders_license_unique").on(t.licenseId),
+  ],
+);
 
-export const webhookDeliveries = sqliteTable("webhook_deliveries", {
-  ...owned("whd"),
-  endpointId: text("endpoint_id")
-    .notNull()
-    .references(() => webhookEndpoints.id),
-  event: text("event").notNull(),
-  status: text("status").notNull(),
-  attempts: integer("attempts").notNull().default(0),
-  nextAttemptAt: text("next_attempt_at"),
-});
+export const automationCommands = sqliteTable(
+  "automation_commands",
+  {
+    ...owned("acm"),
+    action: text("action").notNull(),
+    reference: text("reference").notNull(),
+    targetId: text("target_id").notNull(),
+    occurredAt: text("occurred_at").notNull(),
+    inputHash: text("input_hash").notNull(),
+    response: text("response", { mode: "json" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("automation_commands_reference_unique").on(t.sellerId, t.reference),
+    index("automation_commands_target_idx").on(t.sellerId, t.targetId, t.action, t.occurredAt),
+  ],
+);
+
+export const automationEvents = sqliteTable(
+  "automation_events",
+  {
+    ...owned("evt"),
+    event: text("event").notNull(),
+    brandId: text("brand_id"),
+    productId: text("product_id"),
+    payload: text("payload", { mode: "json" })
+      .$type<Record<string, string | number | null>>()
+      .notNull(),
+    deadlineKey: text("deadline_key"),
+  },
+  (t) => [
+    uniqueIndex("automation_deadline_unique").on(t.deadlineKey),
+    index("automation_recent_idx").on(t.sellerId, t.event, t.createdAt),
+    index("automation_expiry_idx").on(t.createdAt),
+  ],
+);
+
+export const webhookEndpoints = sqliteTable(
+  "webhook_endpoints",
+  {
+    ...owned("whe"),
+    url: text("url").notNull(),
+    secret: text("secret").notNull(),
+    events: text("events", { mode: "json" }).$type<string[]>().notNull(),
+    apiKeyId: text("api_key_id").references(() => apiKeys.id),
+    brandId: text("brand_id"),
+    productId: text("product_id"),
+    disabledAt: text("disabled_at"),
+  },
+  (t) => [
+    uniqueIndex("webhook_active_target_unique")
+      .on(t.apiKeyId, t.secret)
+      .where(sql`${t.disabledAt} IS NULL`),
+    index("webhook_seller_idx").on(t.sellerId, t.disabledAt),
+  ],
+);
+
+export const webhookDeliveries = sqliteTable(
+  "webhook_deliveries",
+  {
+    ...owned("whd"),
+    endpointId: text("endpoint_id")
+      .notNull()
+      .references(() => webhookEndpoints.id),
+    eventId: text("event_id").references(() => automationEvents.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    status: text("status").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: text("next_attempt_at"),
+  },
+  (t) => [
+    index("webhook_event_idx").on(t.eventId),
+    index("webhook_endpoint_idx").on(t.endpointId),
+    index("webhook_schedule_idx").on(t.status, t.nextAttemptAt),
+    index("webhook_history_idx").on(t.sellerId, t.createdAt, t.id),
+  ],
+);
 
 export const usageDaily = sqliteTable(
   "usage_daily",

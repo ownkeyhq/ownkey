@@ -17,6 +17,7 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     ],
     ["https://user:pass@a.test/x#code=123", "https://[redacted]@a.test/x#[redacted]"],
     ["https://user:p@ss@word@a.test/x", "https://[redacted]@a.test/x"],
+    ["https://hooks.zapier.com/1234/private/?x=1", "[redacted]"],
     [`https://api.ownkey.dev/d%6Fwnload/${token}`, "https://api.ownkey.dev/d%6Fwnload/[redacted]"],
     [`/%64ownload/${token}`, "/%64ownload/[redacted]"],
     [`/download%2F${token}`, "/[redacted]"],
@@ -47,6 +48,7 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     "oku_0123456789abcdefghjkmnpqrstvwxyz0",
     "Bearer abc.def.ghi",
     `https://api.ownkey.dev/download/${token}`,
+    "https://HOOKS.zapier.com:443/hooks/standard/1234/private/",
     `/download/${token}`,
   ])("removes %s from free text", (secret) => {
     const out = redactText(`failed for ${secret} at step 2`);

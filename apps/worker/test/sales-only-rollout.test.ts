@@ -33,6 +33,13 @@ it("sells licenses and reports them before the sales-only migration", async () =
     env.DB.prepare(
       "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
     ).bind(newId("sus"), sellerId, userId),
+    // These objects arrived after the sales-only columns they reference.
+    env.DB.prepare("DROP TRIGGER automation_payment_link"),
+    env.DB.prepare("DROP TRIGGER automation_payment"),
+    env.DB.prepare("DROP TRIGGER automation_refund"),
+    env.DB.prepare("DROP TRIGGER automation_refund_correction"),
+    env.DB.prepare("DROP VIEW automation_refund_details"),
+    env.DB.prepare("DROP VIEW automation_payment_details"),
     env.DB.prepare("ALTER TABLE subscriptions DROP COLUMN plan_id"),
     env.DB.prepare("ALTER TABLE payments DROP COLUMN plan_id"),
     env.DB.prepare("ALTER TABLE products DROP COLUMN sales_only"),
