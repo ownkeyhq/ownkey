@@ -387,6 +387,7 @@ async function recordDailyUsage(db: D1Database, scheduledTime: number): Promise<
       ), s.id, ${day}, count(l.id)
       FROM sellers s
       LEFT JOIN licenses l ON l.seller_id = s.id
+        AND l.source <> 'trial'
         AND l.disabled_at IS NULL
         AND (l.paid_until IS NULL OR julianday(l.paid_until) > julianday(${now}))
       GROUP BY s.id

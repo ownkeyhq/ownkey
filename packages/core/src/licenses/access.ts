@@ -126,8 +126,9 @@ const graceDeadline = sql`strftime('%Y-%m-%dT%H:%M:%fZ', ${licenses.paidUntil},
 export function accessStateAt(now: string) {
   return sql<LicenseState>`CASE
     WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
-    WHEN ${licenses.paidUntil} IS NULL OR julianday(${licenses.paidUntil}) > julianday(${now})
-      THEN 'valid'
+    WHEN julianday(${licenses.paidUntil}) > julianday(${now}) THEN 'valid'
+    WHEN ${licenses.source} = 'trial' THEN 'expired'
+    WHEN ${licenses.paidUntil} IS NULL THEN 'valid'
     WHEN ${graceDeadline} > ${now} AND ${hasGraceSubscription(sql`${retryingAt(now)} OR
       (${subscriptions.status} = 'active' AND NOT ${subscriptions.cancelAtPeriodEnd}
         AND NOT (${cutoff}))`)} THEN 'valid'
@@ -137,7 +138,8 @@ export function accessStateAt(now: string) {
 
 export function paymentGraceUntil(now: string) {
   return sql<string | null>`CASE
-    WHEN ${licenses.disabledAt} IS NULL AND ${graceDeadline} > ${now} AND ${hasGraceSubscription(retryingAt(now))}
+    WHEN ${licenses.source} <> 'trial' AND ${licenses.disabledAt} IS NULL
+      AND ${graceDeadline} > ${now} AND ${hasGraceSubscription(retryingAt(now))}
       THEN ${graceDeadline}
   END`;
 }
@@ -179,11 +181,11 @@ export async function publicProduct(db: Db, productId: string): Promise<ProductR
 export async function licenseForProduct(
   db: Db,
   product: ProductRef,
-  key: string,
+  key: string | { id: string },
   now: Date,
 ): Promise<LicenseForProduct | null> {
-  const normalized = normalizeKey(key);
-  if (normalized === "" || normalized.length > 200) return null;
+  const normalized = typeof key === "string" ? normalizeKey(key) : key;
+  if (typeof normalized === "string" && (!normalized || normalized.length > 200)) return null;
   const [row] = await db
     .select({
       id: licenses.id,
@@ -204,7 +206,14 @@ export async function licenseForProduct(
       planGrants,
       and(eq(planGrants.planId, licenses.planId), eq(planGrants.productId, product.id)),
     )
-    .where(and(eq(licenses.sellerId, product.sellerId), eq(licenses.keyNormalized, normalized)))
+    .where(
+      and(
+        eq(licenses.sellerId, product.sellerId),
+        typeof normalized === "string"
+          ? eq(licenses.keyNormalized, normalized)
+          : eq(licenses.id, normalized.id),
+      ),
+    )
     .limit(1)
     .catch((error: unknown) => {
       // Drizzle includes the bound license key in its query error.
@@ -216,6 +225,12 @@ export async function licenseForProduct(
   return row ?? null;
 }
 
-export function mayDownload({ state, downloads }: Pick<LicenseForProduct, "state" | "downloads">) {
-  return state === "valid" || (state === "expired" && downloads === "lifetime");
+export function mayDownload({
+  state,
+  downloads,
+  source,
+}: Pick<LicenseForProduct, "state" | "downloads" | "source">) {
+  return (
+    state === "valid" || (state === "expired" && downloads === "lifetime" && source !== "trial")
+  );
 }

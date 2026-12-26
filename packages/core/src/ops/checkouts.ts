@@ -140,6 +140,9 @@ export const checkoutOps = [
         .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, input.license)))
         .limit(1);
       if (!row) throw new Refusal("not_found", `No license "${input.license}"`, 404);
+      if (row.license.source === "trial") {
+        throw new Refusal("conflict", "Trials do not send license emails", 409);
+      }
       const customer = await findCustomer(ctx, row.license.customerId);
       const emailId = newId("eml");
       await ctx.db.insert(emails).values({

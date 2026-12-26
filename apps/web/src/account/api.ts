@@ -1,5 +1,5 @@
 import { type BrowserOperation, licenseId } from "@ownkey/embed";
-import type { Output } from "@ownkeyhq/sdk";
+import type { Input, Output } from "@ownkeyhq/sdk";
 import { ApiError, parseResponse } from "../shared/errors.ts";
 
 export type Account = Output<"account.getForBuyer">;
@@ -197,6 +197,14 @@ export const api = {
           access.token,
           {},
         )) as Promise<Output<"account.deactivateDevice">>,
+  inspectDevice: (token: string, input: Input<"account.inspectDevice">) =>
+    call("POST", "/v1/account/devices/inspect", token, input) as Promise<
+      Output<"account.inspectDevice">
+    >,
+  approveDevice: (token: string, input: Input<"account.approveDevice">) =>
+    call("POST", "/v1/account/devices/approve", token, input) as Promise<
+      Output<"account.approveDevice">
+    >,
   releases: (access: AccountAccess, license: string) =>
     (access.kind === "browser"
       ? browserCall(access.parentOrigin, "account.releases", { license })

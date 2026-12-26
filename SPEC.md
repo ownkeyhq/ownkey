@@ -33,6 +33,7 @@ to run Ownkey.
 |---|---|
 | Data, authentication, and API | [Architecture](docs/architecture.md) |
 | Keys, activations, entitlements, and renewals | [Licensing](docs/licensing.md) |
+| Desktop apps | [Sign-in and SDKs](docs/desktop.md), [plan features and trials](docs/desktop-plans.md), [native updates](docs/native-updates.md) |
 | Checkout, incoming webhooks, and imports | [Payment integrations](docs/provider-reference.md) and [adapter guide](docs/providers.md) |
 | Buyer payments, usage, and hosted plans | [Billing](docs/billing.md) |
 | Buyer sign-in, purchase delivery, and embedding | [Customer account](docs/customer-account.md) |
@@ -136,3 +137,27 @@ A payment, an imported period and its `paid_until` are written in one D1 batch.
 A sale of a [sales-only product](docs/provider-reference.md#sales-only-products) records the customer and the payment, and
 never issues a license, sends the buyer an email or cancels the subscription at the provider. A product with licenses cannot
 become sales-only. [rule-20 test](apps/worker/test/sales-only.test.ts#L134)
+
+### rule-21
+
+Only the signed-in buyer can approve a code in the hosted brand account for an eligible license they own.
+Claiming it occupies one machine slot. Releasing the machine invalidates its token, even if a later
+activation reuses its instance ID. [rule-21 test](apps/worker/test/devices.test.ts)
+
+### rule-22
+
+Offline access requires a signed license for the product and installation. It lasts at most 30 days
+and never beyond the paid or trial term. A server denial takes precedence over cached rights.
+[rule-22 test](apps/worker/test/devices.test.ts)
+
+### rule-23
+
+Native feeds and their downloads require a current device session and a valid license. The stable,
+non-yanked build must match the plan, platform, architecture and registered file digest. A download
+URL alone grants no access. [rule-23 test](apps/worker/test/native-updates.test.ts)
+
+### rule-24
+
+A seller admin can issue one fixed trial per buyer and product, without a charge or subscription.
+The trial grants the plan's features and ends without grace or lifetime downloads, including under
+rule-12. A retry never extends it. [rule-24 test](apps/worker/test/desktop-plans.test.ts)

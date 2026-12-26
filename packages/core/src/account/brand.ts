@@ -74,6 +74,9 @@ export async function signInTarget(
       const hosted =
         url.origin === ctx.apiOrigin &&
         (url.pathname === `/account/${brand.slug}` || url.pathname === `/account/${brand.id}`);
+      if (hosted && url.searchParams.get("device") === "1") {
+        return `${await hostedAccountUrl(ctx, brand)}?device=1`;
+      }
       const license = url.searchParams.get("license");
       if (hosted && license !== null && /^lic_[a-z0-9]{1,40}$/.test(license)) {
         const target = new URL(await hostedAccountUrl(ctx, brand));

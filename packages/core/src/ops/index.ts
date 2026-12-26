@@ -5,6 +5,8 @@ import { brandOps } from "./brands";
 import { checkoutOps } from "./checkouts";
 import { connectionOps, dashboardConnectionOps } from "./connections";
 import { customerOps, dashboardCustomerOps } from "./customers";
+import { desktopPlanOps } from "./desktop-plans";
+import { deviceOps } from "./devices";
 import { eddLegacyOp } from "./edd-legacy";
 import { exportRun } from "./exports";
 import { hostedBillingOps } from "./hosted-billing";
@@ -18,6 +20,7 @@ import {
 import { lemonReconciliationOp } from "./lemon-reconciliation";
 import { dashboardLicenseOps, licenseOps } from "./licenses";
 import { mailingOptInOps } from "./mailing-opt-in";
+import { nativeUpdateOps } from "./native-updates";
 import { notificationOps } from "./notifications";
 import { dashboardOverviewOps, overviewOps } from "./overview";
 import { paddleClassicOps } from "./paddle-classic";
@@ -35,6 +38,9 @@ export const registry = createRegistry([
   ...brandOps,
   ...productOps,
   ...planOps,
+  ...desktopPlanOps,
+  ...deviceOps,
+  ...nativeUpdateOps,
   ...connectionOps,
   ...mailingOptInOps,
   lemonReceiptsDeleteOp,

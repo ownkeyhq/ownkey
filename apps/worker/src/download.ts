@@ -74,9 +74,9 @@ export async function receiptDownload(c: Context<AppEnv>) {
   }
 }
 
-async function deliver(
+export async function deliver(
   c: Context<AppEnv>,
-  route: "signed" | "edd",
+  route: "signed" | "edd" | "native",
   authorize: (token: string, now: Date) => Promise<{ access: Access; buyer: string | null }>,
 ) {
   if (route === "edd") c.header("Cache-Control", "private, no-store");

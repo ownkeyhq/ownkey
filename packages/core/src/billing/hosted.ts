@@ -82,7 +82,8 @@ async function checkoutOffer(ctx: OpContext) {
   const count = await ctx.d1
     .prepare(`
     SELECT count(*) AS valid FROM licenses
-    WHERE seller_id = ? AND disabled_at IS NULL AND (paid_until IS NULL OR julianday(paid_until) > julianday(?))
+    WHERE seller_id = ? AND source <> 'trial' AND disabled_at IS NULL
+      AND (paid_until IS NULL OR julianday(paid_until) > julianday(?))
   `)
     .bind(ctx.auth.sellerId, ctx.now().toISOString())
     .first<number>("valid");

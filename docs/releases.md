@@ -4,6 +4,9 @@ A release belongs to a product. Its assets can be shared across plans or restric
 specific plans. See [catalog grants](licensing.md#keys-and-catalog) and
 [rule-12](../SPEC.md#rule-12) for buyer access.
 
+For electron-updater, Tauri and Sparkle, register each build's target and publisher metadata
+before publishing it to a [native feed](native-updates.md).
+
 * Stored objects in private R2 are never overwritten. Asset rows hold the storage keys. New uploads
   get attempt-specific keys. Legacy keys at `{seller}/{product}/{version}/{filename}` remain readable
   and can be adopted after SHA-256 verification. The server computes SHA-256 on upload.

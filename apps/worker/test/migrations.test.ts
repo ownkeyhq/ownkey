@@ -22,7 +22,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(46);
+    expect(schemaTables).toHaveLength(50);
   });
 
   it("create the data model's unique indexes and lookup indexes", async () => {
@@ -40,6 +40,11 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX connections_store_unique ON connections (seller_id,provider,mode,external_store_id)",
       "CREATE UNIQUE INDEX customer_accounts_connection_external_unique ON customer_accounts (connection_id,external_customer_id)",
       "CREATE UNIQUE INDEX customers_seller_email_unique ON customers (seller_id,email)",
+      "CREATE UNIQUE INDEX desktop_plans_plan_id_unique ON desktop_plans (plan_id)",
+      "CREATE UNIQUE INDEX device_challenges_code_hash_unique ON device_challenges (code_hash)",
+      "CREATE UNIQUE INDEX device_challenges_user_code_hash_unique ON device_challenges (user_code_hash)",
+      "CREATE UNIQUE INDEX device_sessions_activation_id_unique ON device_sessions (activation_id)",
+      "CREATE UNIQUE INDEX device_sessions_token_hash_unique ON device_sessions (token_hash)",
       "CREATE UNIQUE INDEX email_deliveries_message_unique ON email_deliveries (message_id)",
       "CREATE UNIQUE INDEX emails_seller_dedupe_unique ON emails (seller_id,dedupe_key)",
       "CREATE UNIQUE INDEX external_refs_connection_kind_external_unique ON external_refs (connection_id,kind,external_id)",
@@ -50,7 +55,9 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX lemon_reconciliation_runs_scan ON lemon_reconciliation_runs (connection_id,started_on)",
       "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",
       "CREATE UNIQUE INDEX licenses_seller_key_unique ON licenses (seller_id,key_normalized)",
+      "CREATE UNIQUE INDEX licenses_trial_unique ON licenses (customer_id,product_id) WHERE licenses.source = 'trial'",
       "CREATE UNIQUE INDEX mailing_opt_ins_connection_unique ON mailing_opt_ins (connection_id)",
+      "CREATE UNIQUE INDEX native_update_assets_asset_id_unique ON native_update_assets (asset_id)",
       "CREATE UNIQUE INDEX notifications_user_dedupe_unique ON notifications (user_id,dedupe_key)",
       "CREATE UNIQUE INDEX payments_connection_external_unique ON payments (connection_id,external_payment_id)",
       "CREATE UNIQUE INDEX plan_grants_plan_product_unique ON plan_grants (plan_id,product_id)",

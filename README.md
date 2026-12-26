@@ -5,6 +5,7 @@ sellers. Connect a payment provider to issue or renew licenses from paid orders.
 then let buyers download them from their account or receive updates in the software they use.
 
 - [Help Center](https://ownkey.dev/docs) for sellers and buyers.
+- [Desktop apps](docs/desktop.md) for account activation, SDKs, offline licenses, trials and native updates.
 - [CLI](https://ownkey.dev/docs/cli-reference-4q7g0),
   [MCP](https://ownkey.dev/docs/mcp-server-6kxtq), and [REST API](packages/sdk/openapi.json) for integrations.
 - [Product contract](SPEC.md) for behavior and compatibility requirements.
@@ -90,6 +91,7 @@ optional billing. See [seller data export](docs/data-export.md) for moving data 
 | [`packages/core`](packages/core) | Operation registry, schema, licensing, and payment provider adapters |
 | [`packages/embed`](packages/embed) | Account embed script |
 | [`packages/sdk`](packages/sdk) | TypeScript client and generated OpenAPI |
+| [`sdks`](sdks) | Swift, Go, Rust and C# device clients |
 | [`packages/cli`](packages/cli) | `ownkey` command line |
 
 ## License

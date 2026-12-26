@@ -312,6 +312,7 @@ async function summarize(
       .where(
         and(
           eq(licenses.sellerId, sellerId),
+          ne(licenses.source, "trial"),
           isNull(licenses.disabledAt),
           or(isNull(licenses.paidUntil), gt(licenses.paidUntil, now)),
         ),

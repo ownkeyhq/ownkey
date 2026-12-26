@@ -172,6 +172,14 @@
 .provider-mark {
   flex-shrink: 0;
 }
+.list-link:has(input[type="radio"]) {
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.input[name="user_code"] {
+  font-family: var(--mono);
+  text-transform: uppercase;
+}
 .provider-round {
   border-radius: 50%;
 }

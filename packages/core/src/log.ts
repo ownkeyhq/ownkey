@@ -5,11 +5,11 @@ const REDACTED = "[redacted]";
 type LogLevel = "debug" | "info" | "warn" | "error";
 
 const secretFieldName =
-  /key|token|secret|password|passwd|authorization|cookie|signature|credential|license|session|fingerprint/i;
+  /key|token|secret|password|passwd|authorization|cookie|signature|credential|license|session|fingerprint|(?:device|user)_?code/i;
 
 const secretPatterns: RegExp[] = [
   /\bok_(?:live|test)_[A-Za-z0-9]+/g,
-  /\bok[bcrsue]_[A-Za-z0-9]+/g,
+  /\bok[bcdprsue]_[A-Za-z0-9]+/g,
   /\b[A-Z0-9]{2,8}(?:-[0-9A-Z]{4}){4}\b/gi,
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   /\b[0-9a-f]{32}\b/gi,

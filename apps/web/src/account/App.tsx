@@ -8,6 +8,7 @@ import { Menu } from "../shared/Menu.tsx";
 import { type Account, type AccountAccess, api } from "./api.ts";
 import { CheckoutView, celebratePayment } from "./CheckoutView.tsx";
 import { type Brand, onParentMessage, type Page, pageLicenseEvent } from "./context.ts";
+import { DeviceApproval } from "./DeviceApproval.tsx";
 import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
@@ -342,6 +343,23 @@ export function App({ page }: { page: Page }) {
     );
   }
 
+  if (page.deviceReturn !== null && access?.kind === "bearer") {
+    return (
+      <main className="account narrow">
+        <header className="row account-header">
+          <BrandMark brand={page.brand} />
+          <SignOutButton logout={logout} onSignOut={signOut} />
+        </header>
+        <DeviceApproval
+          key={revision}
+          brand={page.brand.id}
+          token={access.token}
+          onSessionEnd={endSession}
+        />
+      </main>
+    );
+  }
+
   return (
     <main
       className={`account${inlineAccount ? " inline-account" : ""}${session.kind === "signedIn" || session.kind === "exchanging" ? "" : " narrow"}`}
@@ -427,6 +445,7 @@ function SignInForm({
       email: email.trim(),
     };
     if (purchaseReturn !== undefined) input.return_url = purchaseReturn;
+    else if (page.deviceReturn !== null) input.return_url = page.deviceReturn;
     else if (page.embedded && page.returnUrl !== null) input.return_url = page.returnUrl;
     else if (!page.embedded && new URLSearchParams(location.search).has("license")) {
       const target = location.href;
@@ -522,7 +541,10 @@ function SignInForm({
     >
       {!inline && (
         <h1>
-          Sign in. <span className="muted">Your purchases and downloads.</span>
+          Sign in.{" "}
+          <span className="muted">
+            {page.deviceReturn ? "Activate your device." : "Your purchases and downloads."}
+          </span>
         </h1>
       )}
       {notice !== null && (

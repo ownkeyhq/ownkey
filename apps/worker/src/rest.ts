@@ -70,6 +70,8 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
     const handle = async (c: Context<AppEnv>) => {
       try {
         if (
+          op.name.startsWith("devices.") ||
+          op.name === "licenses.issueTrial" ||
           op.name === "reminders.stop" ||
           op.name === "releases.prepareUpload" ||
           op.name === "export.run"

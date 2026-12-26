@@ -9,6 +9,7 @@ import { download, eddDownload, receiptDownload } from "./download";
 import { downloadExport } from "./export-download";
 import { hostedPolarWebhook } from "./hosted-polar-webhook";
 import { handleMcp } from "./mcp";
+import { nativeUpdates } from "./native-updates";
 import { mountRest } from "./rest";
 import { mountSignInDiagnostics } from "./sign-in-diagnostics";
 import { mountDashboardPages, mountWeb } from "./web";
@@ -78,6 +79,10 @@ ${activated ? html`<script nonce="${nonce}">document.getElementById("stop-remind
 app.get("/download/:token", download);
 app.get("/download/edd/:token", eddDownload);
 app.get("/download/receipt/:token", receiptDownload);
+
+const updatePath = "/v1/products/:product_id/updates/:platform/:arch/:feed";
+app.get(updatePath, nativeUpdates);
+app.get(`${updatePath}/download/:expires/:proof/:filename`, nativeUpdates);
 
 app.post("/webhooks/hosted-polar", hostedPolarWebhook);
 for (const { provider, webhook } of webhookAdapters()) {

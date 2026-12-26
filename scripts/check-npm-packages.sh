@@ -25,7 +25,7 @@ check_contents() {
   diff -u "$scratch/expected" "$scratch/actual"
 }
 
-check_contents "$sdk" package/dist/openapi.json package/dist/src/{client,index}.{js,d.ts} package/dist/src/openapi.d.ts
+check_contents "$sdk" package/README.md package/dist/openapi.json package/dist/src/{client,devices,index}.{js,d.ts} package/dist/src/openapi.d.ts
 check_contents "$cli" package/dist/bin/ownkey.mjs package/dist/src/{args,commands,context,main,output}.{js,d.ts}
 tar -xzOf "$sdk" package/LICENSE | cmp - packages/sdk/LICENSE
 tar -xzOf "$cli" package/LICENSE | cmp - packages/cli/LICENSE
@@ -50,9 +50,11 @@ node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { run } from '@ownkeyhq/cli';
 import { createClient, putReleaseFile } from '@ownkeyhq/sdk';
+import { createDeviceClient } from '@ownkeyhq/sdk/devices';
 import spec from '@ownkeyhq/sdk/openapi.json' with { type: 'json' };
 
 const baseUrl = 'https://example.invalid';
+assert.equal(typeof createDeviceClient({baseUrl, productId: 'prd_test', fingerprint: 'test'}).start, 'function');
 const seller = createClient({
   baseUrl,
   key: 'synthetic-seller-key',

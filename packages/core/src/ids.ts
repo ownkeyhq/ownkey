@@ -43,6 +43,10 @@ const idPrefixes = [
   "ntf",
   "psb",
   "moi",
+  "dpl",
+  "dch",
+  "dss",
+  "nua",
 ] as const;
 
 export type IdPrefix = (typeof idPrefixes)[number];

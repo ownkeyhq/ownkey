@@ -1,4 +1,4 @@
-import { and, eq, gte, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, lt, ne, type SQL, sql } from "drizzle-orm";
 import {
   cancellationHoldUntil,
   eligibleAtCutoff,
@@ -126,6 +126,7 @@ async function renewablePeriods(
     .where(
       and(
         ...filters,
+        ne(licenses.source, "trial"),
         isNull(licenses.disabledAt),
         isNotNull(plans.interval),
         eq(eddLicenseBinding(ctx.db, licenses.sellerId), 0),
