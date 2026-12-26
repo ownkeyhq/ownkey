@@ -3,7 +3,7 @@ import { type ReactNode, useContext, useState } from "react";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
-import { BrandLabel } from "../../kit/brand-logo.tsx";
+import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import {
   Confirm,
   CopyButton,
@@ -13,12 +13,13 @@ import {
   Menu,
   Mono,
   Page,
-  ProviderLabel,
   RoleContext,
   Rows,
+  rowEdge,
   Section,
   Status,
   Table,
+  Truncate,
   useBusyAction,
   useDrawerView,
   WriteButton,
@@ -40,7 +41,7 @@ import {
   ConnectionStateForm,
   connectionFields,
 } from "./connection-form.tsx";
-import { LegacyNotice, LemonLegacyStatus } from "./imports/lemon-connection.tsx";
+import { LegacyNotice, lemonLegacyDate } from "./imports/lemon-connection.tsx";
 
 type Connection = Output<"connections.list">["connections"][number];
 type Brand = Output<"brands.list">["brands"][number];
@@ -64,7 +65,8 @@ export function Connections() {
       brand: item,
       connections: named?.filter(({ brand_id }) => brand_id === item.id) ?? [],
     }))
-    .filter((group) => group.connections.length);
+    .filter((group) => group.connections.length)
+    .toSorted((left, right) => left.brand.name.localeCompare(right.brand.name));
   const error = (!brands.data && brands.error) || (!connections.data && connections.error);
 
   function open(next: string | undefined) {
@@ -103,42 +105,47 @@ export function Connections() {
         loading
       ) : groups?.length ? (
         <Table
-          quiet
+          sections
           chevron
           head={[
-            { key: "connection", label: "Connection", wide: true, className: "w-full" },
-            {
-              key: "checkout",
-              label: <span className="sr-only">Checkout</span>,
-              className: "max-[760px]:hidden",
-            },
-            { key: "status", label: "Status", className: "max-[760px]:hidden" },
+            { key: "connection", label: "Connection", wide: true, className: "w-full max-w-0" },
+            { key: "use", label: "Used for", className: "min-w-[236px] max-[1000px]:hidden" },
+            { key: "status", label: "Status", className: "min-w-[220px] max-[1000px]:hidden" },
           ]}
-          groups={groups.map(({ brand, connections }) => ({
-            key: brand.id,
-            label: <BrandLabel brand={brand} />,
-            rows: connections.map((connection) => ({
-              key: connection.id,
-              onOpen: () => open(connection.id),
-              cells: [
-                <span key="name" className="block min-w-0">
-                  <ConnectionName connection={connection} />
-                  <span className="mt-1 hidden flex-wrap items-center gap-1 whitespace-normal max-[760px]:flex">
-                    {brand.checkout_connection_id === connection.id ? (
-                      <span className="text-[13px] text-muted">Checkout</span>
-                    ) : null}
-                    <ConnectionStatus connection={connection} />
-                  </span>
-                </span>,
-                brand.checkout_connection_id === connection.id ? (
-                  <span key="checkout" className="text-[13px] text-muted">
-                    Checkout
-                  </span>
-                ) : null,
-                <ConnectionStatus key="status" connection={connection} />,
-              ],
-            })),
-          }))}
+          groups={groups.map(({ brand, connections }) => {
+            const checkout = connections.find(
+              ({ id, state }) => id === brand.checkout_connection_id && state === "active",
+            );
+            return {
+              key: brand.id,
+              label: <BrandHeading brand={brand} checkout={checkout !== undefined} />,
+              rows: connections
+                .toSorted((left, right) => Number(right === checkout) - Number(left === checkout))
+                .map((connection) => {
+                  const use = (
+                    <ConnectionUse key="use" connection={connection} checkout={checkout} />
+                  );
+                  const status = <ConnectionStatus key="status" connection={connection} />;
+                  return {
+                    key: connection.id,
+                    onOpen: () => open(connection.id),
+                    cells: [
+                      <span key="name" className="block min-w-0 font-normal">
+                        <ConnectionName connection={connection} />
+                        <span className="hidden pl-7 text-[13px] whitespace-normal max-[1000px]:block">
+                          {use}
+                        </span>
+                        <span className="mt-0.5 hidden pl-7 text-[13px] whitespace-normal max-[1000px]:block">
+                          {status}
+                        </span>
+                      </span>,
+                      use,
+                      status,
+                    ],
+                  };
+                }),
+            };
+          })}
         />
       ) : defaultBrand ? (
         <Empty
@@ -176,21 +183,56 @@ export function Connections() {
   );
 }
 
-function ConnectionStatus({ connection }: { connection: Connection }) {
-  if (connection.provider === "lemonsqueezy") return <LemonLegacyStatus state={connection.state} />;
+function BrandHeading({ brand, checkout }: { brand: Brand; checkout: boolean }) {
+  return (
+    <span className="flex w-0 min-w-full items-center gap-2 max-[1000px]:flex-wrap">
+      <BrandLogoTile brand={brand} />
+      <span className="min-w-0 max-[1000px]:flex-[1_1_0]">
+        <Truncate>{brand.name}</Truncate>
+      </span>
+      {checkout ? null : (
+        <span className="ok-text-links flex shrink-0 items-center gap-2.5 text-[13px] font-normal tracking-normal max-[1000px]:basis-full max-[1000px]:pl-7">
+          <Status tone="warn">No checkout</Status>
+          <Link to="/settings/brands/$id" params={{ id: brand.id }}>
+            Set checkout
+          </Link>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ConnectionUse({
+  connection,
+  checkout,
+}: {
+  connection: Connection;
+  checkout: Connection | undefined;
+}) {
+  if (connection === checkout) return "New purchases and renewals";
+  return (
+    <span className="text-muted">
+      {connection.state === "closed" ? "Nothing" : "Existing subscriptions"}
+    </span>
+  );
+}
+
+/** Names a problem or a date to know about. A connection that works as expected has none. */
+export function ConnectionStatus({ connection }: { connection: Connection }) {
   if (connection.state === "closed") return <Status tone="muted">Closed</Status>;
-  if (connection.state === "legacy") {
+  if (connection.provider === "lemonsqueezy") {
+    if (connection.state === "active")
+      return <Status tone="warn">Switch to legacy by {lemonLegacyDate}</Status>;
+  } else if (!connection.has_webhook_secret) {
     return (
       <Status tone="warn">
-        {connection.closes_at ? `Legacy, closes ${formatDate(connection.closes_at)}` : "Legacy"}
+        {connection.provider === "paddle_classic" ? "No public key" : "No webhook secret"}
       </Status>
     );
   }
-  return connection.has_webhook_secret ? null : (
-    <Status tone="warn">
-      {connection.provider === "paddle_classic" ? "No public key" : "No webhook secret"}
-    </Status>
-  );
+  if (connection.closes_at)
+    return <span className="text-muted">Closes {formatDate(connection.closes_at)}</span>;
+  return connection.state === "legacy" ? <span className="text-muted">Legacy</span> : null;
 }
 
 function ConnectionDrawer({
@@ -368,6 +410,7 @@ function ConnectionDetails({
   const missing = !connection.has_webhook_secret;
   const checkout = brand?.checkout_connection_id === connection.id ? brand : undefined;
   const closed = connection.state === "closed";
+  const blocked = missing && !closed && connection.provider !== "lemonsqueezy";
 
   function changeState(closeInstead = false) {
     replace(
@@ -380,8 +423,32 @@ function ConnectionDetails({
     );
   }
 
+  function changeVerification() {
+    replace(
+      <ConnectionSecretForm
+        connection={connection}
+        credential={verification}
+        adding={missing}
+        onSaved={onCredentialsSaved}
+      />,
+    );
+  }
+
   return (
     <>
+      {blocked ? (
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 rounded-input border border-border p-3">
+          <div className="min-w-0 flex-[1_1_220px]">
+            <p className="font-medium">{verification.label} is missing</p>
+            <p className="mt-0.5 text-[13px] text-muted">
+              Ownkey cannot verify events from this provider until it is set.
+            </p>
+          </div>
+          <WriteButton size="sm" variant="primary" onClick={changeVerification}>
+            Add {verification.name}
+          </WriteButton>
+        </div>
+      ) : null}
       {connection.provider === "lemonsqueezy" && connection.state === "active" && (
         <LegacyNotice connection={connection.id} />
       )}
@@ -422,10 +489,6 @@ function ConnectionDetails({
       <Section title="Connection">
         <Rows
           items={[
-            {
-              label: "Provider",
-              value: <ProviderLabel provider={connection.provider} />,
-            },
             ...(connection.stripe_mode
               ? [
                   {
@@ -447,7 +510,7 @@ function ConnectionDetails({
               label: "State",
               value:
                 connection.provider === "lemonsqueezy" && connection.state === "legacy" ? (
-                  <LemonLegacyStatus state={connection.state} />
+                  <span className="text-muted">Active · Legacy</span>
                 ) : connection.state === "active" ? (
                   "Active"
                 ) : connection.state === "legacy" ? (
@@ -456,7 +519,12 @@ function ConnectionDetails({
                   <Status tone="muted">Closed</Status>
                 ),
               action: (
-                <WriteButton variant="ghost" size="sm" onClick={() => changeState()}>
+                <WriteButton
+                  variant="ghost"
+                  size="sm"
+                  className={rowEdge}
+                  onClick={() => changeState()}
+                >
                   Change
                 </WriteButton>
               ),
@@ -492,6 +560,7 @@ function ConnectionDetails({
                   <WriteButton
                     variant="ghost"
                     size="sm"
+                    className={rowEdge}
                     onClick={() =>
                       replace(
                         <ConnectionSecretForm
@@ -508,22 +577,16 @@ function ConnectionDetails({
               },
               {
                 label: verification.label,
-                ...(missing ? { help: "Ownkey cannot verify events until it is set." } : {}),
+                ...(missing && !blocked
+                  ? { help: "Ownkey cannot verify events until it is set." }
+                  : {}),
                 value: missing ? <Status tone="warn">Missing</Status> : "Set",
                 action: (
                   <WriteButton
                     variant="ghost"
                     size="sm"
-                    onClick={() =>
-                      replace(
-                        <ConnectionSecretForm
-                          connection={connection}
-                          credential={verification}
-                          adding={missing}
-                          onSaved={onCredentialsSaved}
-                        />,
-                      )
-                    }
+                    className={rowEdge}
+                    onClick={changeVerification}
                   >
                     {missing ? "Add" : "Replace"}
                   </WriteButton>

@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDateTime } from "../../../shared/format.ts";
 import { type Output, op } from "../../api.ts";
-import { Page, Rows, useBusyAction, WriteButton } from "../../kit/index.ts";
+import { Button } from "../../components/ui/button.tsx";
+import { Page, useBusyAction, WriteButton } from "../../kit/index.ts";
 
 export function DataExport() {
   const { busy, error, run } = useBusyAction();
@@ -24,47 +25,62 @@ export function DataExport() {
 
   return (
     <Page title="Data export">
-      <Rows
-        items={[
-          {
-            label: "Seller data",
-            value:
-              "Download your catalog, customers, licenses, and payment history across all brands.",
-            action: (
-              <WriteButton busy={busy} busyLabel="Preparing…" onClick={() => void createExport()}>
-                Create export
-              </WriteButton>
-            ),
-          },
-        ]}
-      />
+      <div className="border-y border-border">
+        <ExportRow
+          title="Seller data"
+          text="Catalog, customers, licenses and payment history across all brands."
+        >
+          <WriteButton busy={busy} busyLabel="Preparing…" onClick={() => void createExport()}>
+            Create export
+          </WriteButton>
+        </ExportRow>
+        <div aria-live="polite">
+          {result ? (
+            <div className="border-t border-border">
+              <ExportRow
+                title="Export is ready"
+                text={`Available until ${formatDateTime(result.expires_at)}.`}
+              >
+                <Button className="hover:bg-subtle" asChild>
+                  <a href={result.json.dashboard_url} download>
+                    Download JSON
+                  </a>
+                </Button>
+                <Button className="hover:bg-subtle" asChild>
+                  <a href={result.csv.dashboard_url} download>
+                    Download CSV
+                  </a>
+                </Button>
+              </ExportRow>
+            </div>
+          ) : null}
+        </div>
+      </div>
       {error ? (
-        <p className="mt-3 wrap-anywhere text-danger" role="alert">
+        <p className="ok-error mt-3 wrap-anywhere" role="alert">
           {error}
         </p>
       ) : null}
-      <div aria-live="polite">
-        {result ? (
-          <Rows
-            items={[
-              {
-                label: "Download export",
-                value: (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1">
-                    <a href={result.json.dashboard_url} download>
-                      JSON
-                    </a>
-                    <a href={result.csv.dashboard_url} download>
-                      CSV ZIP
-                    </a>
-                  </div>
-                ),
-                help: `Available until ${formatDateTime(result.expires_at)}.`,
-              },
-            ]}
-          />
-        ) : null}
-      </div>
     </Page>
+  );
+}
+
+function ExportRow({
+  title,
+  text,
+  children,
+}: {
+  title: string;
+  text: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
+      <div className="min-w-0 flex-[1_1_320px]">
+        <h2>{title}</h2>
+        <p className="mt-0.5 text-muted">{text}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </div>
   );
 }

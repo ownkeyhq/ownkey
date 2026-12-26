@@ -10,7 +10,6 @@ import {
   Input,
   RoleContext,
   Select,
-  Status,
   useBusyAction,
   WriteButton,
 } from "../../../kit/index.ts";
@@ -28,15 +27,6 @@ const { key } = connectionFields("lemonsqueezy");
 const storeError = "Enter the store ID, a number.";
 const legacyClosesAt = "2027-03-31T00:00:00.000Z";
 export const lemonLegacyDate = formatDate(legacyClosesAt);
-type Connection = Output<"connections.list">["connections"][number];
-
-export function LemonLegacyStatus({ state }: Pick<Connection, "state">) {
-  if (state === "active") {
-    return <Status tone="warn">Switch to legacy by {lemonLegacyDate}</Status>;
-  }
-  if (state === "legacy") return <span className="text-muted">Active · Legacy</span>;
-  return <Status tone="muted">Closed</Status>;
-}
 
 function useSetLegacy() {
   const save = useOpMutation("connections.setState", { invalidates: ["connections", "brands"] });

@@ -19,8 +19,8 @@ In Polar, give each product one active fixed USD price at the matching [hosted t
 ## Sandbox acceptance
 
 1. Deploy staging from a clean tree with the sandbox configuration and enable registration only in the approved test environment. Create a synthetic seller and check that the 14-day trial starts without opening Polar or requesting a card.
-2. Use an expired synthetic trial. In Settings → Usage, open checkout. Verify both periods for the tier that covers the seller's valid keys. Open it again from another tab and confirm it returns the same quote until Polar expires that session.
-3. Complete the checkout with Polar sandbox payment details. Wait for the signed subscription event and confirm that Usage shows the paid storage quota. Repeat with webhook delivery paused and use Check payment to recover the subscription from Polar. Open Manage billing and verify that it opens the same account.
+2. Use an expired synthetic trial. In Settings → Plan and usage, open checkout. Verify both periods for the tier that covers the seller's valid keys. Open it again from another tab and confirm it returns the same quote until Polar expires that session.
+3. Complete the checkout with Polar sandbox payment details. Wait for the signed subscription event and confirm that Plan and usage shows the paid storage quota. Repeat with webhook delivery paused and use Check payment to recover the subscription from Polar. Open Manage billing and verify that it opens the same account.
 4. Use synthetic usage above the paid tier and run the daily job with a usage notice sent 30 or more days earlier. Check for one step up in the same billing period. In Polar, verify that the prorated adjustment is on the next invoice. Run the same daily job again and confirm that the adjustment appears once.
 5. Exercise cancellation at the end of the sandbox period and verify that new release uploads stop when Polar revokes the subscription. Existing release downloads still follow their license rules.
 6. Restore the test environment's registration setting after the check.

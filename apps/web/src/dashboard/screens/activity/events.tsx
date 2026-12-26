@@ -32,7 +32,12 @@ import { useList, useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
+import {
+  type ActivityConnection,
+  ConnectionCell,
+  connectionColumn,
+  useActivityConnections,
+} from "./connections.tsx";
 import { eventList, eventPageSize } from "./list-query.ts";
 
 type ProviderEvent = Output<"providerEvents.get">;
@@ -160,11 +165,7 @@ function EventsTable({
       chevron
       openColumn="event"
       head={[
-        {
-          key: "connection",
-          label: <span className="sr-only">Connection</span>,
-          className: "w-px pr-2",
-        },
+        connectionColumn,
         { key: "event", label: "Event", wide: true, className: "w-full" },
         { key: "received", label: "Received", className: "text-right tabular-nums text-muted" },
       ]}
@@ -175,7 +176,7 @@ function EventsTable({
           key: event.id,
           onOpen: () => onOpen(event),
           cells: [
-            <ConnectionName key="connection" connection={connection} compact />,
+            <ConnectionCell key="connection" connection={connection} />,
             <span key="event" className="flex w-0 min-w-full flex-col gap-1">
               <Mono>
                 <Truncate>{event.type}</Truncate>

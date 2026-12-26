@@ -368,14 +368,14 @@ export function DrawerForm({
   const className = "flex min-h-0 flex-1 flex-col";
   const content = (
     <>
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 pt-6 pr-5 pl-7 max-[760px]:px-4">
-        <div className="basis-full">
-          <DrawerBack onClick={back} disabled={busy} />
-        </div>
-        <SheetTitle className="min-w-0 flex-1 pt-[3px] text-[22px] leading-[1.5] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
+      <header className="relative shrink-0 px-7 pt-6 max-[760px]:px-4">
+        <DrawerBack onClick={back} disabled={busy} />
+        <SheetTitle className="mt-3 pt-[3px] text-[22px] leading-[1.5] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
           {title}
         </SheetTitle>
-        <CloseButton onClick={back} disabled={busy} />
+        <div className="absolute top-6 right-7 max-[760px]:top-5 max-[760px]:right-4">
+          <CloseButton onClick={back} disabled={busy} />
+        </div>
       </header>
       {lead ? <div className="px-7 pt-1.5 text-muted max-[760px]:px-4">{lead}</div> : null}
       <div className="ok-drawer-scroll grid min-h-0 flex-1 content-start gap-5 px-7 py-6 max-[760px]:px-4">

@@ -24,7 +24,12 @@ import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
+import {
+  type ActivityConnection,
+  ConnectionCell,
+  connectionColumn,
+  useActivityConnections,
+} from "./connections.tsx";
 import { matchQueueInput } from "./list-query.ts";
 import { FindLicense, type LinkTarget, MatchLicenseById } from "./match-licenses.tsx";
 
@@ -137,17 +142,13 @@ export function MatchQueue() {
                 chevron
                 openColumn="subscription"
                 head={[
-                  {
-                    key: "connection",
-                    label: <span className="sr-only">Connection</span>,
-                    className: "w-px pr-2",
-                  },
+                  connectionColumn,
                   { key: "subscription", label: "Subscription", wide: true },
                   { key: "reason", label: "Reason", wide: true, className: "max-[760px]:hidden" },
                   {
                     key: "received",
                     label: "Received",
-                    className: "tabular-nums text-muted max-[760px]:hidden",
+                    className: "text-right tabular-nums text-muted max-[760px]:hidden",
                   },
                 ]}
                 rows={items.map((item) => ({
@@ -159,10 +160,9 @@ export function MatchQueue() {
                       search: true,
                     }),
                   cells: [
-                    <ConnectionName
+                    <ConnectionCell
                       key="connection"
                       connection={connections.data?.get(item.connection_id)}
-                      compact
                     />,
                     <span key="subscription" className="block w-0 min-w-full">
                       <Mono>

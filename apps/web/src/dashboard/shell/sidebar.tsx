@@ -26,6 +26,7 @@ import { queryClient, useOp } from "../query.ts";
 import { usePendingMarks } from "../screens/notifications/mark-read.ts";
 import { withRead } from "../screens/notifications/read-state.ts";
 import { flipTheme, useScheme } from "../theme.ts";
+import { activityLimit, useActivityCounts } from "./activity-tabs.tsx";
 import { useBrandSelection, useChangeBrand } from "./brand.ts";
 import { SellerSearch } from "./palette.tsx";
 
@@ -46,8 +47,8 @@ const settingsNav = [
   ["/settings/imports", "Imports"],
   ["/settings/data-export", "Data export"],
   ["/settings/api-keys", "API keys"],
-  ["/settings/usage", "Usage"],
-  ["/settings/notifications", "Notifications"],
+  ["/settings/usage", "Plan and usage"],
+  ["/settings/notifications", "Push notifications"],
 ] as const;
 
 export function ThemeButton({ className = "" }: { className?: string }) {
@@ -73,7 +74,6 @@ export function ThemeButton({ className = "" }: { className?: string }) {
 }
 
 const roleLabel = { owner: "Owner", admin: "Admin", support: "Support" };
-const listLimit = 200;
 
 export function Wordmark({ onClick }: { onClick?: (() => void) | undefined }) {
   return (
@@ -135,17 +135,17 @@ export function OrganizationScope({ name, portal }: { name: string; portal?: HTM
 }
 
 function ActivityCount() {
-  const failed =
-    useOp("providerEvents.list", { status: "failed", limit: listLimit }).data?.events.length ?? 0;
-  const open = useOp("matchQueue.list", { resolved: false }).data?.items.length ?? 0;
+  const { failed, open } = useActivityCounts();
   const total = failed + open;
   if (total === 0) return null;
 
-  const capped = failed === listLimit || open === listLimit;
+  const capped = failed === activityLimit || open === activityLimit;
   const title = [
-    failed === listLimit ? `${listLimit}+ failed events` : failed && count(failed, "failed event"),
-    open === listLimit
-      ? `${listLimit}+ open matches`
+    failed === activityLimit
+      ? `${activityLimit}+ failed events`
+      : failed && count(failed, "failed event"),
+    open === activityLimit
+      ? `${activityLimit}+ open matches`
       : open && count(open, "open match", "open matches"),
   ]
     .filter(Boolean)
@@ -154,7 +154,7 @@ function ActivityCount() {
     <Tooltip content={title}>
       <span className="rounded-full bg-plate px-1.5 text-xs tabular-nums text-muted">
         <span className="sr-only">{title}: </span>
-        {capped ? `${listLimit}+` : total}
+        {capped ? `${activityLimit}+` : total}
       </span>
     </Tooltip>
   );

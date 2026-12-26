@@ -105,19 +105,26 @@ export function ApiKeys() {
                 {
                   key: "scope",
                   label: "Scope",
-                  className: "max-[760px]:w-[84px] max-[760px]:pr-2 max-[760px]:text-[13px]",
+                  className:
+                    "min-w-[140px] pr-8 max-[760px]:w-[84px] max-[760px]:min-w-0 max-[760px]:pr-2 max-[760px]:text-[13px]",
                 },
                 {
                   key: "used",
                   label: "Last used",
-                  className: "max-[760px]:w-[92px] max-[760px]:pr-2 max-[760px]:text-[13px]",
+                  className:
+                    "min-w-[120px] max-[760px]:w-[92px] max-[760px]:min-w-0 max-[760px]:pr-2 max-[760px]:text-[13px]",
                 },
               ]}
               rows={activeKeys.map((item) => ({
                 key: item.id,
                 onOpen: () => open(item.id),
                 cells: [
-                  <Truncate key="name">{item.name}</Truncate>,
+                  <span key="name" className="block min-w-0">
+                    <Truncate>{item.name}</Truncate>
+                    <span className="block truncate text-[13px] font-normal text-muted">
+                      <Mono>{item.prefix}…</Mono>
+                    </span>
+                  </span>,
                   scopes[item.scope],
                   item.last_used_at ? (
                     formatLastUsed(item.last_used_at, now)

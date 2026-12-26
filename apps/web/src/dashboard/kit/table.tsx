@@ -47,12 +47,15 @@ export function Table({
   groups,
   chevron = false,
   quiet = false,
+  sections = false,
   hideHead = false,
   openColumn = head[0]?.key,
 }: {
   head: readonly TableColumn[];
   chevron?: boolean;
   quiet?: boolean;
+  /** Sets each group apart as a heading over its own divided rows. */
+  sections?: boolean;
   hideHead?: boolean;
   openColumn?: Key;
 } & (
@@ -143,6 +146,7 @@ export function Table({
                 className={cn(
                   !hideHead &&
                     "border-b pr-4 pb-2 text-left text-[13px] font-normal whitespace-nowrap text-muted last:pr-0",
+                  sections && "border-b-0 pb-0",
                   className,
                 )}
               >
@@ -152,7 +156,10 @@ export function Table({
             {chevron ? (
               <th
                 scope="col"
-                className={cn("ok-row-chevron w-[1%]", !hideHead && "relative border-b")}
+                className={cn(
+                  "ok-row-chevron w-[1%]",
+                  !hideHead && !sections && "relative border-b",
+                )}
               >
                 <span className="sr-only">Open</span>
               </th>
@@ -166,7 +173,12 @@ export function Table({
                 <th
                   scope="rowgroup"
                   colSpan={head.length + Number(chevron)}
-                  className={cn("pb-1 text-left font-medium", index === 0 ? "pt-2" : "pt-6")}
+                  className={cn(
+                    "text-left font-medium",
+                    sections
+                      ? ["border-b pb-2.5 text-[15px] tracking-[-0.005em]", index ? "pt-9" : "pt-4"]
+                      : ["pb-1", index ? "pt-6" : "pt-2"],
+                  )}
                 >
                   {group.label}
                 </th>

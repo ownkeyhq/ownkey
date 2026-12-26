@@ -14,17 +14,26 @@ import {
   WriteButton,
 } from "../../kit/index.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
+import { cn } from "../../lib/utils.ts";
 import { queryClient, useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { formatBytes } from "../products/format-bytes.ts";
 
 type StorageUsage = Output<"releases.storageUsage">;
 
-function tierLabel(tier: StorageUsage["tier"]) {
+function planValue(tier: StorageUsage["tier"]) {
   if (tier === "operator_managed") return "Operator managed";
   if (tier === "trial") return "Trial";
   if (tier === "inactive") return "Inactive";
-  return hostedTiers[tier].name;
+  const { name, licenses } = hostedTiers[tier];
+  return (
+    <>
+      {name}
+      <span className="block text-[13px] text-muted">
+        Up to {licenses.toLocaleString("en")} valid licenses
+      </span>
+    </>
+  );
 }
 
 function storageSize(bytes: number | null) {
@@ -35,7 +44,7 @@ export function Usage() {
   const usage = useOp("releases.storageUsage", {});
 
   return (
-    <Page title="Usage" rest="Release storage across all brands.">
+    <Page title="Plan and usage">
       {usage.error ? (
         <LoadFailure
           error={usage.error}
@@ -43,12 +52,12 @@ export function Usage() {
         />
       ) : usage.data ? (
         <>
-          <AccountStorage usage={usage.data} />
-          <HostedBilling />
+          <Subscription tier={usage.data.tier} />
+          <StorageBar usage={usage.data} />
           <ProductStorage usage={usage.data.products} />
         </>
       ) : (
-        <Skeleton label="Loading storage usage…" />
+        <Skeleton label="Loading plan and usage…" />
       )}
     </Page>
   );
@@ -60,7 +69,7 @@ const price = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
-function HostedBilling() {
+function Subscription({ tier }: { tier: StorageUsage["tier"] }) {
   const [returnedFromPolar] = useState(
     () => new URLSearchParams(location.search).get("billing") === "return",
   );
@@ -88,7 +97,13 @@ function HostedBilling() {
       void queryClient.invalidateQueries({ queryKey: ["releases.storageUsage"] });
     }
   }, [returnedFromPolar, state]);
-  if (!account || account.state === "unavailable") return null;
+  const plan = { label: "Plan", value: planValue(tier) };
+  if (!account || account.state === "unavailable")
+    return (
+      <Section title="Subscription">
+        <Rows items={[plan]} />
+      </Section>
+    );
 
   const subscribe = account.state === "subscribe" || account.state === "checkout_open";
   const checkPayment = account.state === "checkout_open" && returnedFromPolar;
@@ -127,11 +142,12 @@ function HostedBilling() {
       break;
   }
   return (
-    <Section title="Billing">
+    <Section title="Subscription">
       <Rows
         items={[
+          plan,
           {
-            label: "Subscription",
+            label: "Billing",
             value,
             action:
               subscribe || account.state === "subscribed" ? (
@@ -153,7 +169,7 @@ function HostedBilling() {
         ]}
       />
       {error ? (
-        <p className="mt-3 wrap-anywhere text-danger" role="alert">
+        <p className="ok-error mt-3 wrap-anywhere" role="alert">
           {error}
         </p>
       ) : null}
@@ -161,36 +177,40 @@ function HostedBilling() {
   );
 }
 
-function AccountStorage({ usage }: { usage: StorageUsage }) {
-  const {
-    tier,
-    storage_limit_bytes,
-    file_limit_bytes,
-    committed_bytes,
-    reserved_bytes,
-    available_bytes,
-  } = usage;
-  const overage =
-    storage_limit_bytes === null ? 0 : committed_bytes + reserved_bytes - storage_limit_bytes;
-
+function StorageBar({ usage }: { usage: StorageUsage }) {
+  const { storage_limit_bytes: limit, file_limit_bytes, committed_bytes, reserved_bytes } = usage;
+  const used = committed_bytes + reserved_bytes;
+  const over = limit === null ? 0 : used - limit;
   return (
-    <Section title="Account storage">
-      <div className="tabular-nums">
-        <Rows
-          items={[
-            { label: "Plan", value: tierLabel(tier) },
-            { label: "Storage limit", value: storageSize(storage_limit_bytes) },
-            { label: "File size limit", value: storageSize(file_limit_bytes) },
-            { label: "Stored", value: storageSize(committed_bytes) },
-            { label: "Reserved for uploads", value: storageSize(reserved_bytes) },
-            { label: "Available", value: storageSize(available_bytes) },
-          ]}
-        />
-        {overage > 0 ? (
-          <p className="mt-3">
-            <Status tone="warn">{storageSize(overage)} over the storage limit</Status>
+    <Section title="Release storage">
+      <div className="pt-1 tabular-nums">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <p>
+            <span className="text-[22px] tracking-[-0.022em]">{storageSize(used)}</span>
+            <span className="text-muted">
+              {limit === null ? " used, no limit" : ` of ${storageSize(limit)} used`}
+            </span>
           </p>
-        ) : null}
+          {limit === null ? null : over > 0 ? (
+            <Status tone="warn">{storageSize(over)} over the storage limit</Status>
+          ) : (
+            <p className="text-muted">{storageSize(usage.available_bytes)} left</p>
+          )}
+        </div>
+        {limit === null ? null : (
+          <div aria-hidden="true" className="mt-3 h-2 overflow-hidden rounded-full bg-well">
+            <div
+              className={cn("h-full rounded-full", over > 0 ? "bg-warn" : "bg-primary")}
+              style={{ width: `${used ? Math.min(100, (used / limit) * 100) : 0}%` }}
+            />
+          </div>
+        )}
+        <p className="mt-3 text-[13px] text-muted">
+          {file_limit_bytes ? `One file can be up to ${storageSize(file_limit_bytes)}. ` : null}
+          {reserved_bytes
+            ? `${storageSize(reserved_bytes)} is reserved for uploads in progress.`
+            : null}
+        </p>
       </div>
     </Section>
   );
@@ -199,6 +219,7 @@ function AccountStorage({ usage }: { usage: StorageUsage }) {
 function ProductStorage({ usage }: { usage: StorageUsage["products"] }) {
   const products = useOp("products.list", {}, { enabled: usage.length > 0 });
   const names = new Map(products.data?.products.map(({ id, name }) => [id, name]));
+  const reserved = usage.some(({ reserved_bytes }) => reserved_bytes > 0);
 
   return (
     <Section title="Storage by product">
@@ -218,14 +239,16 @@ function ProductStorage({ usage }: { usage: StorageUsage["products"] }) {
           head={[
             { key: "product", label: "Product", wide: true, className: "w-full wrap-anywhere" },
             { key: "stored", label: "Stored", className: "text-right tabular-nums" },
-            { key: "reserved", label: "Reserved", className: "text-right tabular-nums" },
+            ...(reserved
+              ? [{ key: "reserved", label: "Reserved", className: "text-right tabular-nums" }]
+              : []),
           ]}
           rows={usage.map(({ product_id, committed_bytes, reserved_bytes }) => ({
             key: product_id,
             cells: [
               names.get(product_id) ?? "Unknown product",
               storageSize(committed_bytes),
-              storageSize(reserved_bytes),
+              ...(reserved ? [storageSize(reserved_bytes)] : []),
             ],
           }))}
         />

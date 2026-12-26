@@ -40,6 +40,9 @@ export function Facts({ items }: { items: readonly (readonly [string, ReactNode]
   );
 }
 
+/** Ends the word of a small ghost button on the edge of its row. */
+export const rowEdge = "-mr-[13px]";
+
 export type Row = { label: string; value: ReactNode; action?: ReactNode; help?: string };
 
 export function Rows({ items }: { items: readonly Row[] }) {

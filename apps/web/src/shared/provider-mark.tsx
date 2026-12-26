@@ -10,8 +10,8 @@ interface Mark {
   round?: true;
 }
 
-// Lemon Squeezy and Paddle are Simple Icons paths, CC0, https://simpleicons.org. Polar is its logomark from
-// https://polar.sh/brand, drawn inside a circle. EDD is the Downloads cart icon of the plugin's admin menu
+// Lemon Squeezy, Paddle and Stripe are Simple Icons paths, CC0, https://simpleicons.org. Polar is
+// its logomark from https://polar.sh/brand, drawn inside a circle. EDD is the Downloads cart icon of the plugin's admin menu
 // ($icon-edd-cart in assets/src/scss/variables/_icons.scss), GPL-2.0.
 const paddleMark = {
   viewBox: "0 0 24 24",
@@ -39,6 +39,13 @@ const marks = {
       "M1189.51 757.326C1189.51 550.283 1290.75 361.31 1444.36 246.645L1342.97 110.824C1147.75 256.556 1020.02 495.271 1020.02 757.326C1020.02 985.231 1118.44 1184.81 1268.48 1329L1370.05 1432.88L1491.24 1314.39L1387.8 1208.6L1386.79 1207.63C1265.9 1091.86 1189.51 934.764 1189.51 757.326Z",
     ],
   },
+  stripe: {
+    name: "Stripe",
+    viewBox: "0 0 24 24",
+    paths: [
+      "M13.976 9.15c-2.172-.806-3.356-1.426-3.356-2.409 0-.831.683-1.305 1.901-1.305 2.227 0 4.515.858 6.09 1.631l.89-5.494C18.252.975 15.697 0 12.165 0 9.667 0 7.589.654 6.104 1.872 4.56 3.147 3.757 4.992 3.757 7.218c0 4.039 2.467 5.76 6.476 7.219 2.585.92 3.445 1.574 3.445 2.583 0 .98-.84 1.545-2.354 1.545-1.875 0-4.965-.921-6.99-2.109l-.9 5.555C5.175 22.99 8.385 24 11.714 24c2.641 0 4.843-.624 6.328-1.813 1.664-1.305 2.525-3.236 2.525-5.732 0-4.128-2.524-5.851-6.594-7.305h.003z",
+    ],
+  },
   edd: {
     name: "Easy Digital Downloads",
     shortName: "EDD",
@@ -56,7 +63,6 @@ function isMarkedProvider(provider: string): provider is keyof typeof marks {
 }
 
 export function providerName(provider: string, format: "short" | "full" = "short"): string {
-  if (provider === "stripe") return "Stripe";
   const key = provider === "paddleclassic" ? "paddle_classic" : provider;
   if (!isMarkedProvider(key)) return provider;
   const mark: Mark = marks[key];

@@ -1,4 +1,4 @@
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useContext, useId, useState } from "react";
 import { ApiError } from "../../../../shared/errors.ts";
 import type { Output } from "../../../api.ts";
@@ -8,13 +8,8 @@ import {
   Empty,
   Field,
   Input,
-  ProviderLabel,
-  providerName,
   RoleContext,
-  Section,
   Select,
-  Table,
-  Truncate,
   useBusyAction,
   WriteButton,
 } from "../../../kit/index.ts";
@@ -26,19 +21,22 @@ import { importError } from "./import-error.ts";
 
 type Brand = Output<"brands.list">["brands"][number];
 
-export function EddStores({
+/** The drawers of the EDD stores that the Imports list opens. */
+export function EddDrawers({
   brands,
   sidebarBrand,
+  adding,
+  onAddClose,
 }: {
   brands: readonly Brand[];
   sidebarBrand: string | undefined;
+  adding: boolean;
+  onAddClose: () => void;
 }) {
   const { id } = useParams({ strict: false });
   const { source, job } = useSearch({ from: "/settings/imports" });
   const navigate = useNavigate({ from: "/settings/imports" });
-  const [adding, setAdding] = useState(false);
   const { data, error, refetch } = useOp("imports.edd.listSources", {});
-  const stores = data?.sources.filter(({ brand_id }) => !sidebarBrand || brand_id === sidebarBrand);
   const selected = data?.sources.find((store) => store.id === source);
   const defaultBrand =
     sidebarBrand ??
@@ -60,57 +58,15 @@ export function EddStores({
   ) : (
     <Skeleton label="Loading imports…" />
   );
-  const add = (size?: "sm") => (
-    <WriteButton size={size} onClick={() => setAdding(true)}>
-      Add EDD store
-    </WriteButton>
-  );
-
   return (
     <>
-      <Section title={providerName("edd", "full")} aside={defaultBrand && add("sm")}>
-        {!stores ? (
-          loading
-        ) : stores.length ? (
-          <Table
-            chevron
-            head={[{ key: "store", label: "Store", wide: true, className: "w-full" }]}
-            rows={stores.map((store) => ({
-              key: store.id,
-              onOpen: () => open(store.id),
-              cells: [
-                <div key="store">
-                  <ProviderLabel provider="edd" suffix={` · ${store.slug}`} />
-                  {!sidebarBrand && (
-                    <span className="block pl-[22px] text-[13px] font-normal text-muted">
-                      <Truncate>
-                        {brands.find((brand) => brand.id === store.brand_id)?.name}
-                      </Truncate>
-                    </span>
-                  )}
-                </div>,
-              ],
-            }))}
-          />
-        ) : (
-          <Empty
-            title="No EDD store added"
-            text={
-              defaultBrand
-                ? "Add your EDD store once. Each import then uploads a fresh export from it."
-                : "Add a brand first, then add its EDD store."
-            }
-            action={defaultBrand ? add() : <Link to="/settings/brands">Open brands</Link>}
-          />
-        )}
-      </Section>
       {adding && defaultBrand ? (
         <AddEddStore
           brands={brands}
           defaultBrand={defaultBrand}
-          onClose={() => setAdding(false)}
+          onClose={onAddClose}
           onCreated={(store) => {
-            setAdding(false);
+            onAddClose();
             open(store);
           }}
         />

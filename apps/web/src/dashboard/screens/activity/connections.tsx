@@ -56,20 +56,35 @@ export function useActivityConnections() {
   };
 }
 
-export function ConnectionName({
-  connection,
-  compact = false,
-}: {
-  connection: Pick<ActivityConnection, "provider" | "suffix"> | undefined;
-  compact?: boolean;
-}) {
-  if (!connection) {
-    return compact ? (
-      <ProviderIcon provider="Unknown connection" />
-    ) : (
-      <span className="text-muted">Unknown connection</span>
-    );
-  }
-  const Label = compact ? ProviderIcon : ProviderLabel;
-  return <Label provider={connection.provider} suffix={connection.suffix} />;
+type NamedConnection = Pick<ActivityConnection, "provider" | "suffix"> | undefined;
+
+export function ConnectionName({ connection }: { connection: NamedConnection }) {
+  return connection ? (
+    <ProviderLabel provider={connection.provider} suffix={connection.suffix} />
+  ) : (
+    <span className="text-muted">Unknown connection</span>
+  );
+}
+
+export const connectionColumn = {
+  key: "connection",
+  label: <span className="max-[1000px]:sr-only">Connection</span>,
+  className: "w-px pr-8 max-[1000px]:pr-2",
+};
+
+/** Names the provider and brand, or shows only the provider's mark where the table is narrow. */
+export function ConnectionCell({ connection }: { connection: NamedConnection }) {
+  return (
+    <>
+      <span className="block max-w-[240px] text-muted max-[1000px]:hidden">
+        <ConnectionName connection={connection} />
+      </span>
+      <span className="min-[1001px]:hidden">
+        <ProviderIcon
+          provider={connection?.provider ?? "Unknown connection"}
+          suffix={connection?.suffix ?? ""}
+        />
+      </span>
+    </>
+  );
 }

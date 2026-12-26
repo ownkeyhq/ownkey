@@ -13,6 +13,7 @@ import {
   READ_ONLY,
   RoleContext,
   Rows,
+  rowEdge,
   Section,
   Select,
   Status,
@@ -84,19 +85,27 @@ export function Brands() {
         <Table
           chevron
           head={[
-            { key: "name", label: "Name", wide: true },
-            { key: "domain", label: "Domain", wide: true },
-            { key: "checkout", label: "Checkout", wide: true },
+            { key: "name", label: "Name", wide: true, className: "w-full max-w-0" },
+            {
+              key: "checkout",
+              label: "Checkout",
+              wide: true,
+              className: "min-w-[240px] max-[760px]:min-w-0",
+            },
           ]}
           rows={visible.map((item) => ({
             key: item.id,
             onOpen: () => open(item.id),
             cells: [
-              <span key="name" className="flex min-w-0 items-center gap-2">
+              <span key="name" className="flex min-w-0 items-start gap-2">
                 <BrandLogoTile brand={item} />
-                <Truncate>{item.name}</Truncate>
+                <span className="min-w-0">
+                  <Truncate>{item.name}</Truncate>
+                  <Truncate className="text-[13px] font-normal text-muted">
+                    {item.domain ?? "No domain"}
+                  </Truncate>
+                </span>
               </span>,
-              item.domain ? <BrandDomain key="domain" domain={item.domain} /> : "—",
               item.checkout_connection_id ? (
                 <ConnectionName key="checkout" connection={byId.get(item.checkout_connection_id)} />
               ) : (
@@ -158,6 +167,7 @@ function BrandDetails({ brand, connections }: { brand: Brand; connections: Activ
         <WriteButton
           variant="ghost"
           size="sm"
+          className={rowEdge}
           onClick={() => replace(<BrandForm brand={brand} focus={field} onClose={back} />)}
         >
           Edit

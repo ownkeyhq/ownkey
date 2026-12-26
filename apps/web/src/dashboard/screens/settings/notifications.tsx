@@ -8,7 +8,15 @@ import {
   type PushDevice,
   type NotificationSettings as Settings,
 } from "../../api.ts";
-import { Button, Confirm, Empty, Page, Section, Truncate, useBusyAction } from "../../kit/index.ts";
+import {
+  Button,
+  Confirm,
+  Page,
+  rowEdge,
+  Section,
+  Truncate,
+  useBusyAction,
+} from "../../kit/index.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { queryClient, useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -98,7 +106,7 @@ export function NotificationSettings() {
   }, [support]);
 
   return (
-    <Page title="Notifications">
+    <Page title="Push notifications">
       {settings.error ? (
         <LoadFailure
           error={settings.error}
@@ -106,14 +114,13 @@ export function NotificationSettings() {
         />
       ) : settings.data && endpoint !== undefined ? (
         <>
-          <ThisDevice
+          <Devices
             settings={settings.data}
             support={support}
             endpoint={endpoint}
             onEndpoint={setEndpoint}
           />
           <Events events={settings.data.events} />
-          <Devices devices={settings.data.devices} endpoint={endpoint} />
         </>
       ) : (
         <Skeleton label="Loading notification settings…" />
@@ -122,7 +129,7 @@ export function NotificationSettings() {
   );
 }
 
-function ThisDevice({
+function Devices({
   settings,
   support,
   endpoint,
@@ -168,60 +175,84 @@ function ThisDevice({
 
   async function turnOff(current: PushDevice) {
     await (await currentSubscription())?.unsubscribe();
-    onEndpoint(null);
     await op("notifications.removeDevice", { device: current.id });
     await refreshSettings();
+    onEndpoint(null);
   }
 
-  let body: ReactNode;
+  let blocked: string | undefined;
   if (support === "ios-install") {
-    body = (
-      <p className="text-muted">
-        On iPhone or iPad, add Ownkey to the Home Screen (Share, then Add to Home Screen) and open
-        it from there to turn on notifications.
-      </p>
-    );
+    blocked =
+      "On iPhone or iPad, add Ownkey to the Home Screen (Share, then Add to Home Screen) and open it from there to turn on notifications.";
   } else if (support === "unsupported") {
-    body = <p className="text-muted">This browser does not support push notifications.</p>;
+    blocked = "This browser does not support push notifications.";
   } else if (pushKey === null) {
-    body = <p className="text-muted">{notSetUp}</p>;
+    blocked = notSetUp;
   } else if (permission === "denied") {
-    body = (
-      <p className="text-muted">
-        Notifications are blocked for this site. Allow them in the browser's site settings, then
-        reload.
-      </p>
-    );
-  } else if (device) {
-    body = (
-      <DeviceOn
-        device={device}
-        turningOff={action.busy}
-        onTurnOff={() => void action.run(() => turnOff(device))}
-      />
-    );
-  } else {
-    body = (
-      <Button
-        variant="primary"
-        busy={action.busy}
-        busyLabel="Turning on…"
-        onClick={() => void action.run(() => turnOn(pushKey))}
-      >
-        Turn on push on this device
-      </Button>
-    );
+    blocked =
+      "Notifications are blocked for this site. Allow them in the browser's site settings, then reload.";
   }
 
   return (
-    <Section title="This device">
-      <div className="grid justify-items-stretch gap-3 border-t border-border pt-4">
-        <div className="justify-self-start">{body}</div>
+    <Section title="Devices">
+      <div className="grid border-t border-border">
+        {device && !blocked ? (
+          <DeviceRow device={device} current>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={rowEdge}
+              busy={action.busy}
+              busyLabel="Turning off…"
+              onClick={() => void action.run(() => turnOff(device))}
+            >
+              Turn off
+            </Button>
+          </DeviceRow>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border py-3">
+            <div className="min-w-0 flex-[1_1_260px]">
+              <p>This device</p>
+              <p className="max-w-[560px] text-[13px] text-muted">{blocked ?? "Push is off"}</p>
+            </div>
+            {blocked || pushKey === null ? null : (
+              <Button
+                variant="primary"
+                busy={action.busy}
+                busyLabel="Turning on…"
+                onClick={() => void action.run(() => turnOn(pushKey))}
+              >
+                Turn on push on this device
+              </Button>
+            )}
+          </div>
+        )}
         {action.error ? (
-          <p className="ok-error wrap-anywhere" role="alert">
+          <p className="ok-error border-b border-border py-3 wrap-anywhere" role="alert">
             {action.error}
           </p>
         ) : null}
+        {settings.devices
+          .filter((item) => blocked || item !== device)
+          .map((item) => (
+            <DeviceRow key={item.id} device={item} current={item === device}>
+              <Confirm
+                title="Remove this device?"
+                text="It stops receiving push notifications."
+                confirm="Remove device"
+                busyLabel="Removing…"
+                trigger={
+                  <Button size="sm" variant="ghost" className={rowEdge}>
+                    Remove
+                  </Button>
+                }
+                onConfirm={async () => {
+                  await op("notifications.removeDevice", { device: item.id });
+                  await refreshSettings();
+                }}
+              />
+            </DeviceRow>
+          ))}
       </div>
     </Section>
   );
@@ -334,23 +365,15 @@ function useDeviceTest(device: PushDevice) {
   return { button, message, expired: result?.result === "removed" };
 }
 
-function Devices({ devices, endpoint }: { devices: PushDevice[]; endpoint: string | null }) {
-  return (
-    <Section title="Devices">
-      {devices.length === 0 ? (
-        <Empty title="No devices receive push yet" />
-      ) : (
-        <div className="grid border-t border-border">
-          {devices.map((device) => (
-            <DeviceRow key={device.id} device={device} current={device.endpoint === endpoint} />
-          ))}
-        </div>
-      )}
-    </Section>
-  );
-}
-
-function DeviceRow({ device, current }: { device: PushDevice; current: boolean }) {
+function DeviceRow({
+  device,
+  current,
+  children,
+}: {
+  device: PushDevice;
+  current: boolean;
+  children: ReactNode;
+}) {
   const test = useDeviceTest(device);
   return (
     <div className="flex items-start justify-between gap-4 border-b border-border py-3">
@@ -364,47 +387,9 @@ function DeviceRow({ device, current }: { device: PushDevice; current: boolean }
       {test.expired ? null : (
         <div className="-my-[3px] flex shrink-0 items-center gap-1">
           {test.button}
-          <Confirm
-            title="Remove this device?"
-            text="It stops receiving push notifications."
-            confirm="Remove device"
-            busyLabel="Removing…"
-            trigger={
-              <Button size="sm" variant="ghost">
-                Remove
-              </Button>
-            }
-            onConfirm={async () => {
-              await op("notifications.removeDevice", { device: device.id });
-              await refreshSettings();
-            }}
-          />
+          {children}
         </div>
       )}
-    </div>
-  );
-}
-
-function DeviceOn({
-  device,
-  turningOff,
-  onTurnOff,
-}: {
-  device: PushDevice;
-  turningOff: boolean;
-  onTurnOff: () => void;
-}) {
-  const test = useDeviceTest(device);
-  return (
-    <div className="grid gap-3">
-      <p>Push is on for this device.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {test.button}
-        <Button size="sm" busy={turningOff} busyLabel="Turning off…" onClick={onTurnOff}>
-          Turn off
-        </Button>
-      </div>
-      {test.message ? <p className="text-[13px]">{test.message}</p> : null}
     </div>
   );
 }
