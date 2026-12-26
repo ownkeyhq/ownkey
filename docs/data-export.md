@@ -68,6 +68,8 @@ values as the dashboard and API. Preserve them, or keep a mapping when importing
 Connection credentials, webhook signing secrets, mailing opt-in settings and their Poise keys, API
 keys and their hashes, sign-in state, push credentials, and machine fingerprint hashes stay
 private. The license key itself is part of the export so a migrated license can keep working.
+Zapier callback addresses, their digests, credential bindings, event payloads, external order
+bindings and replay records are not exported. The webhook tables contain only the metadata above.
 Provider event bodies, checkout and receipt links, provider reconciliation state, match payloads,
 and delivery errors are omitted. The
 checkout offer snapshot preserves the JSON fields `productId`, `planId`, `amount`, and

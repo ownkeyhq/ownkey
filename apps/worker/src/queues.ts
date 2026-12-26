@@ -3,6 +3,7 @@ import {
   applyRefundCancellation,
   applyUsageLimits,
   dailyUsageHour,
+  deliverAutomation,
   deliverEmail,
   deliverPush,
   deliverSignupLink,
@@ -19,6 +20,7 @@ import {
   parseDeliveryEvent,
   pollPolarDisputes,
   pruneSignupLinks,
+  queueAutomation,
   queuePendingPushes,
   reconcileLemonSqueezy,
   reconcilePolarPaymentMoney,
@@ -26,6 +28,7 @@ import {
   refundCancellationEvent,
   refundCancellationKey,
   requeueStaleEmails,
+  scheduleAutomation,
   sendDueLicenseNotices,
   sendMailingOptIns,
   statement,
@@ -138,6 +141,11 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
       )?.status,
   });
   await queuePushes(env, row.connection.sellerId);
+  waitUntil(
+    queueAutomation(ctx, row.connection.sellerId).catch(() =>
+      log("warn", "Automation queue unavailable"),
+    ),
+  );
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -149,6 +157,19 @@ async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContex
       continue;
     }
     const { eventId } = message.body;
+    if (eventId.startsWith("whd_")) {
+      try {
+        await deliverAutomation(
+          backgroundContext(env, "", (p) => ctx.waitUntil(p)),
+          eventId,
+        );
+      } catch {
+        // The outbox lease expires even if the consumer loses its D1 connection.
+        log("warn", "Automation delivery interrupted", { eventId });
+      }
+      message.ack();
+      continue;
+    }
     try {
       await applyEvent(env, eventId, (p) => ctx.waitUntil(p));
       message.ack();
@@ -450,6 +471,12 @@ export async function scheduled(
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
+    Promise.resolve().then(() =>
+      scheduleAutomation(
+        backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+        controller.scheduledTime,
+      ),
+    ),
     Promise.resolve().then(() =>
       pollPolarDisputes(
         backgroundContext(env, "", (p) => ctx?.waitUntil(p)),

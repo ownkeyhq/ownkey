@@ -7,7 +7,7 @@ import { defineOp, Refusal } from "./registry";
 import { id, nowIso, timestamps } from "./shared";
 
 const sellerScope = z.enum(["admin", "read"]);
-const scope = z.enum([...sellerScope.options, "proxy"]);
+const scope = z.enum([...sellerScope.options, "proxy", "automation_read", "automation_write"]);
 const createInput = z.object({ name: z.string().min(1).max(120), scope });
 
 const apiKeyOut = z.object({

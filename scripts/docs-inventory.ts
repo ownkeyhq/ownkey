@@ -47,7 +47,7 @@ process.stdout.write(
           summary: command.summary,
         })),
         ...[...registry.values()]
-          .filter((op) => op.scope !== "customer" && !custom.has(op.name))
+          .filter((op) => ["admin", "read", "public"].includes(op.scope) && !custom.has(op.name))
           .map((op) => ({
             id: op.name.split(".").map(kebab).join("-"),
             label: `ownkey ${op.name.split(".").map(kebab).join(" ")}`,

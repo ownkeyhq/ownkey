@@ -303,7 +303,13 @@ export const secretKeyAuth =
       } else if (proxy === "eddLegacy") {
         throw new Refusal("forbidden", "This endpoint needs the registered proxy", 403);
       }
-      touchKey(c, touch);
+      if (auth.scope === "automation_read" || auth.scope === "automation_write") {
+        if (!c.req.path.startsWith("/v1/automation/")) {
+          throw new Refusal("forbidden", "This key only permits automation operations", 403);
+        }
+        c.header("Cache-Control", "no-store");
+      }
+      if (c.req.path !== "/v1/automation/connection") touchKey(c, touch);
       c.set("auth", auth);
     } catch (error) {
       if (error instanceof Refusal) {

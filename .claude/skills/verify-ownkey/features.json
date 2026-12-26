@@ -7161,6 +7161,30 @@
       "role": "owner"
     },
     {
+      "id": "zapier-key-create-form",
+      "title": "Start with Zapier read access and check the warning before granting writes",
+      "path": "/settings/api-keys",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys$",
+      "steps": [
+        { "click": "role=button[name=\"Create Zapier key\"s]" },
+        { "wait": "role=dialog >> role=radio[name=/^Zapier read/][checked=true]" },
+        { "click": "role=dialog >> text=\"Zapier write\"" }
+      ],
+      "proof": [
+        "role=dialog >> role=radio[name=/^Zapier write/][checked=true]",
+        "role=dialog >> text=/Test actions with a separate seller/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
+        "apps/web/src/dashboard/screens/settings/zapier-deliveries.tsx",
+        "apps/web/src/dashboard/api.ts",
+        "packages/core/src/ops/api-keys.ts",
+        "packages/core/src/automation/hooks.ts"
+      ],
+      "role": "owner"
+    },
+    {
       "id": "api-key-create",
       "title": "Create an API key, see its secret once, then close it",
       "path": "/settings/api-keys",

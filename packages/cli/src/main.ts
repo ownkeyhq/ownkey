@@ -74,7 +74,8 @@ const all: Command[] = [
   ...operations()
     .filter(
       (op) =>
-        op.scope !== "customer" && !commands.some((command) => command.words.join(".") === op.name),
+        ["admin", "read", "public"].includes(op.scope) &&
+        !commands.some((command) => command.words.join(".") === op.name),
     )
     .map(generic),
 ];

@@ -98,6 +98,28 @@ state. License access follows the ledger and the rules below.
 * After the payment, where the provider allows it, Ownkey moves the subscription's next charge to the new `paid_until` (Polar `current_billing_period_end`, Paddle Billing `next_billed_at`, or the Paddle Classic charge date). Where it does not (Lemon Squeezy), the provider charges again one interval after the payment, and that payment again extends from `paid_until`: the customer keeps paying a little early but never loses time.
 * An upgrade payment does not add time ([Upgrades](#upgrades)).
 
+### External orders
+
+An external store can grant access through Zapier. The store remains responsible for charging,
+refunding and renewing subscriptions. A grant writes the customer if needed, the key, the first
+period, the order binding and any requested delivery email in one batch. It uses the selected
+plan's activation limit, grants, term and locked price. It never creates a sale. A sales-only
+product cannot issue a key. Ownkey offers no renewal checkout or renewal reminder for these keys.
+
+Within one seller, the source, store, original order and line identify one grant. A subscription
+can match several lines. In that case, supply enough of the original order to select one.
+An invoice ID must be unique across the seller's stores and periods. A change reference must be
+unique across suspensions, reinstatements, limit changes and site deactivations. Reuse the
+original values and event time on retry. A replay returns the original response even if the
+current state differs. A new reference cannot supersede a later decision with an older event.
+
+Only a license issued for an external order can renew this way. The new period starts at the
+later of the invoice time and the existing end date. A provider payment, subscription or open
+checkout prevents an external renewal. An open connection for the brand blocks both issue and
+renewal, even before its webhook arrives. A matching store or mapped plan also blocks both
+after disconnection, since a seller can reopen the connection. A Zap can lift only its class
+of suspension, never a manual block, refund or chargeback. Reinstatement adds no time.
+
 ### Locked renewal price
 
 * Every license carries `locked_renewal_amount` and `locked_renewal_currency` for the recurring base

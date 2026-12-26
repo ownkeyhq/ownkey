@@ -76,6 +76,25 @@ function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
   );
 }
 
+export function paidUntilFromPeriods() {
+  return sql`CASE
+    WHEN EXISTS (SELECT 1 FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL AND p.ends_at IS NULL) THEN NULL
+    ELSE coalesce(
+      (SELECT max(p.ends_at) FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL),
+      (SELECT min(p.starts_at) FROM license_periods p WHERE p.license_id = licenses.id),
+      licenses.paid_until)
+    END`;
+}
+
+export function blockingReversals() {
+  const chargeback = sql`EXISTS (SELECT 1 FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.license_id = licenses.id AND r.kind = 'chargeback' AND r.refunded_at > coalesce(licenses.enabled_at, ''))`;
+  const purchase = sql.raw(
+    "(SELECT p.id FROM payments p WHERE p.license_id = licenses.id AND p.kind = 'new' ORDER BY p.paid_at, p.id LIMIT 1)",
+  );
+  const purchaseRefunded = sql`(${purchase} IS NOT NULL AND ${fullyRefunded(purchase)} AND (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = ${purchase}) > coalesce(licenses.enabled_at, ''))`;
+  return { chargeback, purchaseRefunded };
+}
+
 export function settle(
   d1: D1Database,
   license: SQL,
@@ -150,13 +169,7 @@ export function settle(
       OR license_periods.ends_at IS NOT excluded.ends_at`,
   );
 
-  const paidUntil = sql`CASE
-    WHEN EXISTS (SELECT 1 FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL AND p.ends_at IS NULL) THEN NULL
-    ELSE coalesce(
-      (SELECT max(p.ends_at) FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL),
-      (SELECT min(p.starts_at) FROM license_periods p WHERE p.license_id = licenses.id),
-      licenses.paid_until)
-    END`;
+  const paidUntil = paidUntilFromPeriods();
   const recompute = statement(
     d1,
     sql`
@@ -164,11 +177,7 @@ export function settle(
     WHERE id = ${lic} AND paid_until IS NOT ${paidUntil}`,
   );
 
-  const chargeback = sql`EXISTS (SELECT 1 FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.license_id = licenses.id AND r.kind = 'chargeback' AND r.refunded_at > coalesce(licenses.enabled_at, ''))`;
-  const purchase = sql.raw(
-    "(SELECT p.id FROM payments p WHERE p.license_id = licenses.id AND p.kind = 'new' ORDER BY p.paid_at, p.id LIMIT 1)",
-  );
-  const purchaseRefunded = sql`(${purchase} IS NOT NULL AND ${fullyRefunded(purchase)} AND (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = ${purchase}) > coalesce(licenses.enabled_at, ''))`;
+  const { chargeback, purchaseRefunded } = blockingReversals();
   const disable = statement(
     d1,
     sql`
