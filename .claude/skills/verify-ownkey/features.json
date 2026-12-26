@@ -659,9 +659,12 @@
       "url": "^/overview$",
       "steps": [
         { "wait": ".ok-stats >> dt:text-is(\"Production sites\")" },
-        { "hidden": "role=button[name=/^Measure:/]" }
+        { "hidden": "role=button[name=/^Measure:/]" },
+        { "hover": ".ok-stats >> role=slider[name=\"Revenue\"s]" }
       ],
       "proof": [
+        ".re-chart-tip >> i >> nth=3",
+        ".ok-stats >> div:has(> dt:text-is(\"Revenue\")) >> text=/^[+−][\\d,]+% vs prior$/",
         ".ok-stats >> dt:text-is(\"Revenue\")",
         ".ok-stats >> dt:text-is(\"New licenses\")",
         ".ok-stats >> dt:text-is(\"Valid licenses\")",

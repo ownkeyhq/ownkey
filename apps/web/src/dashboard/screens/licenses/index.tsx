@@ -28,7 +28,6 @@ import { preloadLicense } from "../../preload.ts";
 import { useList, useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { useChartColor } from "../overview/chart-color.ts";
 import { LicenseDrawer } from "./license-drawer.tsx";
 import { licenseFilters, licenseHistoryInput, licenseList, licensePageSize } from "./list-query.ts";
 import { LicenseStatus, licenseStates } from "./status.tsx";
@@ -36,6 +35,12 @@ import { LicenseStatus, licenseStates } from "./status.tsx";
 type List = DashboardOutput<"licenses.listForDashboard">;
 type StatsKey = keyof List["counts"];
 type HistoryKey = Exclude<StatsKey, "past_due">;
+
+const trendColors: Record<HistoryKey, string> = {
+  valid: "var(--re-chart-violet)",
+  expiring: "var(--re-chart-amber)",
+  disabled: "var(--re-chart-red)",
+};
 
 const statusOptions = Object.entries(licenseStates).map(([value, { label }]) => ({
   value,
@@ -45,7 +50,7 @@ const statusOptions = Object.entries(licenseStates).map(([value, { label }]) => 
 export function Licenses() {
   const { id } = useParams({ strict: false });
   const { q, product, status, sort } = useSearch({ from: "/licenses" });
-  const { filter: brand, filterReady, selected } = useBrandSelection();
+  const { filter: brand, filterReady } = useBrandSelection();
   const navigate = useNavigate({ from: "/licenses" });
   const router = useRouter();
   const writeQuery = useCallback(
@@ -72,7 +77,6 @@ export function Licenses() {
   const history = useOp("licenses.statusHistory", licenseHistoryInput(brand, productIds), {
     enabled: filterReady,
   });
-  const color = useChartColor(selected?.colors?.primary);
   const daily = history.data?.daily.some((day) => day.valid || day.expiring || day.disabled)
     ? history.data
     : undefined;
@@ -86,7 +90,7 @@ export function Licenses() {
       <StatSparkline
         label={label}
         points={daily.daily.map((day) => ({ date: day.date, value: day[value] }))}
-        color={color}
+        color={trendColors[value]}
       />
     );
   }

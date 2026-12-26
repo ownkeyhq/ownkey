@@ -1,7 +1,7 @@
 import { hostedTiers } from "@ownkey/core/billing/tiers";
 import { sparklineBucket } from "@ownkey/core/report-buckets";
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { TrendingDown, TrendingUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewChart, OverviewSummary } from "../../api.ts";
 import { loadingStat, Stats, Truncate } from "../../kit/index.ts";
@@ -26,25 +26,32 @@ export function spanWords(report: OverviewChart) {
       };
 }
 
-function statHint(trend: Trend | undefined, details: string[] = [], scope?: string) {
-  if (!trend && !details.length && !scope) return undefined;
-  const delta = trend?.delta ?? 0;
-  const Arrow = delta > 0 ? ArrowUp : ArrowDown;
-  const change = delta
-    ? `${signedCount.format(delta).replace("-", "−")}${trend?.suffix ?? ""}`
-    : "";
+const signed = ({ delta = 0, suffix = "" }: Trend) =>
+  `${signedCount.format(delta).replace("-", "−")}${suffix}`;
+
+/** A change that is not zero, in the color and with the icon of its direction. */
+export function Delta({ trend }: { trend: Trend }) {
+  const isUp = (trend.delta ?? 0) > 0;
+  const Icon = isUp ? TrendingUp : TrendingDown;
+  return (
+    <span className={cn("whitespace-nowrap", isUp ? "text-ok" : "text-danger")}>
+      <Icon size={14} className="mr-1 inline align-[-0.15em]" aria-hidden="true" />
+      {signed(trend)}
+    </span>
+  );
+}
+
+/** The change comes first, because a narrow card cuts the end. */
+function statHint(trend: Trend | undefined, details: string[] = []) {
+  if (!trend && !details.length) return undefined;
+  const change = trend?.delta ? signed(trend) : "";
   const words = [trend?.text, ...details].filter(Boolean).join(" · ");
-  const prefix = scope && (change || words) ? `${scope} · ` : (scope ?? "");
-  const title = `${prefix}${change ? `${change} ` : ""}${words}`;
+  const title = `${change ? `${change} ` : ""}${words}`;
   return (
     <Truncate title={title} className="line-clamp-2 whitespace-normal">
-      {prefix}
-      {change ? (
+      {trend?.delta ? (
         <>
-          <span className={delta > 0 ? "text-ok" : "text-danger"}>
-            <Arrow size={12} className="mr-0.5 inline align-[-0.125em]" aria-hidden="true" />
-            {change}
-          </span>{" "}
+          <Delta trend={trend} />{" "}
         </>
       ) : null}
       {words}
@@ -52,8 +59,8 @@ function statHint(trend: Trend | undefined, details: string[] = [], scope?: stri
   );
 }
 
-function change(current: number, previous: number): Trend | undefined {
-  if (previous === 0) return current === 0 ? undefined : { text: "No prior activity" };
+export function change(current: number, previous: number, none = "No prior activity") {
+  if (previous === 0) return current === 0 ? undefined : { text: none };
   const difference = ((current - previous) / Math.abs(previous)) * 100;
   const delta = Math.sign(difference) * Math.round(Math.abs(difference));
   return delta === 0 ? { text: "Same as prior period" } : { delta, suffix: "%", text: "vs prior" };
@@ -105,22 +112,18 @@ export function OverviewStats({
   siteHistory,
   brand,
   hasProvider,
-  color,
 }: {
   summary: Summary;
   validHistory: History;
   siteHistory: History;
   brand: string | undefined;
   hasProvider: boolean;
-  color: string;
 }) {
   const bucket = sparklineBucket(summary.from, summary.to);
   const [main, ...others] = summary.revenue;
   const othersWithTransactions = others.filter(({ has_transactions }) => has_transactions);
   const revenueChange =
-    main && main.previous_amount !== 0 && !main.missing_count && !main.previous_missing_count
-      ? statHint(change(main.amount, main.previous_amount))
-      : undefined;
+    main && statHint(change(main.amount, main.previous_amount, "No prior revenue"));
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
   // The summary counts licenses and sites as of now, and a past period ends on its last day.
@@ -128,21 +131,17 @@ export function OverviewStats({
   const validCount = ongoing ? licenses.count : validHistory?.at(-1)?.count;
   const siteCount = ongoing ? summary.production_sites : siteHistory?.at(-1)?.count;
   const valid = validCount?.toLocaleString("en") ?? "—";
-  const scope =
-    [hasProvider ? "All providers" : "", ongoing ? "" : `On ${formatDay(summary.to)}`]
-      .filter(Boolean)
-      .join(" · ") || undefined;
-  // A single day has no earlier one to count from.
-  const atStart = validHistory && validHistory.length > 1 ? validHistory[0]?.count : undefined;
-  const validDelta =
-    atStart === undefined || validCount === undefined ? undefined : validCount - atStart;
-  const validChange =
-    validDelta === undefined
-      ? undefined
-      : {
-          delta: validDelta,
-          text: `${validDelta === 0 ? "0 " : ""}since ${formatDay(summary.from)}`,
-        };
+  const scope = [
+    ...(ongoing ? [] : [`On ${formatDay(summary.to)}`]),
+    ...(hasProvider ? ["All providers"] : []),
+  ];
+  const sinceStart = (count: number | undefined, history: History): Trend | undefined => {
+    // A single day has no earlier one to count from.
+    const atStart = history && history.length > 1 ? history[0]?.count : undefined;
+    if (count === undefined || atStart === undefined) return undefined;
+    const delta = count - atStart;
+    return { delta, text: `${delta === 0 ? "0 " : ""}since ${formatDay(summary.from)}` };
+  };
   const items = [
     {
       label: "Revenue",
@@ -151,16 +150,19 @@ export function OverviewStats({
         revenueChange || othersWithTransactions.length ? (
           <>
             {revenueChange}
-            {othersWithTransactions.map(({ amount, currency }) => (
-              <span key={currency} className="block">
-                {formatMoney(amount, currency)}
-              </span>
-            ))}
+            {othersWithTransactions.map(({ amount, previous_amount, currency }) => {
+              const trend = change(amount, previous_amount);
+              return (
+                <span key={currency} className="block">
+                  {formatMoney(amount, currency)} {trend?.delta ? <Delta trend={trend} /> : null}
+                </span>
+              );
+            })}
           </>
         ) : undefined,
       trend: main && (
         <StatSparkline
-          color={color}
+          color="var(--chart)"
           bucket={bucket}
           label="Revenue"
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
@@ -174,7 +176,7 @@ export function OverviewStats({
       hint: statHint(change(newLicenses.count, newLicenses.previous_count)),
       trend: (
         <StatSparkline
-          color={color}
+          color="var(--series-new)"
           bucket={bucket}
           label="New licenses"
           points={newLicenses.daily.map(({ date, count }) => ({ date, value: count }))}
@@ -196,14 +198,13 @@ export function OverviewStats({
           {valid}
         </Link>
       ),
-      hint: statHint(
-        validChange,
-        ongoing ? [tierHint(licenses.tier, brand !== undefined)] : [],
-        scope,
-      ),
+      hint: statHint(sinceStart(validCount, validHistory), [
+        ...scope,
+        ...(ongoing ? [tierHint(licenses.tier, brand !== undefined)] : []),
+      ]),
       trend: validHistory && (
         <StatSparkline
-          color={color}
+          color="var(--re-chart-violet)"
           bucket={bucket}
           label="Valid licenses"
           points={validHistory.map(({ date, count }) => ({ date, value: count }))}
@@ -213,10 +214,10 @@ export function OverviewStats({
     {
       label: "Production sites",
       value: siteCount?.toLocaleString("en") ?? "—",
-      hint: scope,
+      hint: statHint(sinceStart(siteCount, siteHistory), scope),
       trend: siteHistory && (
         <StatSparkline
-          color={color}
+          color="var(--re-chart-orange)"
           bucket={bucket}
           label="Production sites"
           points={siteHistory.map(({ date, count }) => ({ date, value: count }))}

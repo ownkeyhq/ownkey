@@ -58,8 +58,8 @@ The dashboard maps them into Tailwind with `@theme inline` (`bg-bg`, `text-muted
 | `--warn` | `#9a5b00` | `#fbbf24` | expiring, past due, pending, missing setup |
 | `--danger` | `#c4232d` | `#ff6b6b` | destructive actions, failed, disabled, chargeback |
 | `--scrim` | `rgb(11 11 12 / 0.16)` | `rgb(0 0 0 / 0.5)` | behind a drawer, palette or dialog |
-| `--chart` | `#2f6fed` | `#6b9bff` | stat sparklines, the brand color's fallback |
-| `--series-new` | `#269364` | `#0e9a3f` | overview chart: new purchases, green like the New badge |
+| `--chart` | `#2f6fed` | `#6b9bff` | revenue on Overview, the fallback for a brand color on Products |
+| `--series-new` | `#269364` | `#0e9a3f` | overview: new purchases in the chart and the New licenses stat, green like the New badge |
 | `--series-renewal` | `#1b97e2` | `#1180b5` | overview chart: renewals, blue like the Renewal badge |
 | `--series-upgrade` | `#6a4ce2` | `#9887ef` | overview chart: upgrades |
 | `--series-refund` | `#ec4647` | `#eb6263` | overview chart: refunds and chargebacks |
@@ -149,9 +149,10 @@ uses the kit and adds no parallel component.
 - Group up to four stats in one divided surface.
 - A stat may carry hint lines under its label (13px, `--muted`): the change from the previous
   period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers.
-  Pair positive and negative changes with an up or down arrow and the corresponding foreground
-  tone. Neutral hints use `--muted`. A hint wraps to a second line only when it does not fit,
-  then clamps. Sparklines align to the bottom of their stat.
+  Pair positive and negative changes with Lucide's `TrendingUp` or `TrendingDown` icon at 14px, a
+  sign and the corresponding foreground tone. Revenue always compares with the period before, also
+  when some of its amounts are recorded sales without confirmed proceeds. Neutral hints use
+  `--muted`. A hint wraps to a second line only when it does not fit, then clamps. Sparklines align to the bottom of their stat.
 - Charts come from `@reuse-sh/charts` and keep its look: dotted grid, rounded bars, one dark
   tooltip, and a pill that names the point on the axis. `dashboard/styles.css` maps its colors to
   the dashboard theme. Do not restyle a chart here; change the library. The one exception is the
@@ -167,6 +168,11 @@ uses the kit and adds no parallel component.
   selected period's data in summary sparklines. Show a count when history is unavailable. A
   group of stat sparklines shares one selected day: hovering, dragging across, or arrowing over
   one sparkline marks that day on all of them, and one tooltip lists its date and every value.
+  Each stat of a group has its own color, and the tooltip marks its value with a square of that
+  color. Overview uses `--chart` for Revenue, `--series-new` for New licenses, and the library's
+  violet for Valid licenses, lighter in the light theme to show on the dark tooltip, and orange for Production sites. Licenses uses the same violet for
+  Valid, amber for Expiring and red for Disabled. A brand color does not replace them, because it
+  could match another stat.
   The Licenses stat cards form such a group over the last 30 days; a stat without stored
   history (Past due) shows its count only. A product row (Products, Top products) may carry a
   static sparkline: no hover, tooltip or focus. In Top products it sits left of its number in
@@ -176,8 +182,8 @@ uses the kit and adds no parallel component.
   draws a flat grey line there. Revenue, New, Valid licenses and Plans are right-aligned
   columns of fixed width, Valid licenses sized to content below 1100px; Valid licenses carries its change over the period beside the count (+55 green,
   −2 red, 0 muted). New and Plans hide below 1045px, so the table fits beside the sidebar, and Valid licenses hides below 480px. Below 760px the Name column may take 176px, so a short name and its badge fit; from 760px to 1045px it is capped at the room the other columns leave with amounts up to five digits, so a long name truncates instead of pushing the table sideways. A product row's revenue sparkline draws the trailing
-  7-day average of daily values; weekly buckets draw as they are. A sparkline uses `--chart`, or the selected brand's
-  primary color when it has a 3:1 contrast with `--bg` in the current scheme.
+  7-day average of daily values; weekly buckets draw as they are. A revenue sparkline on Products uses the selected brand's
+  primary color when it has a 3:1 contrast with `--bg` in the current scheme, or else `--chart`.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
   thin, stable scrollbar with a transparent track. Pending content shows a static skeleton.
