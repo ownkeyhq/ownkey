@@ -90,6 +90,25 @@ type ReportInput = Omit<OverviewQuery, "provider" | "period"> & {
 };
 
 interface DashboardOps {
+  "automation.history": {
+    input: { cursor?: string };
+    output: {
+      items: {
+        id: string;
+        event: string;
+        event_id: string;
+        api_key_id: string;
+        status: "pending" | "delivered" | "failed" | "canceled";
+        attempts: number;
+        created_at: string;
+        next_attempt_at: string | null;
+        updated_at: string;
+        can_retry: boolean;
+      }[];
+      next: string | null;
+    };
+  };
+  "automation.retry": { input: { delivery_id: string }; output: { id: string } };
   "hostedBilling.get": {
     input: Record<string, never>;
     output:

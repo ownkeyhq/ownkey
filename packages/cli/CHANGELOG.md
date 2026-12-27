@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+- Test sign-in with `ownkey devices start` and `ownkey devices poll`, or exchange a license key with `ownkey devices activate`.
+- Check access with `ownkey devices check` and sign out with `ownkey devices deactivate`.
+- List a license's active devices with `ownkey devices list` and free a slot with `ownkey devices release`.
+- Read plan features and offline days with `ownkey plans desktop` and change them with `ownkey plans set-desktop`.
+- Give a buyer a fixed trial with `ownkey licenses issue-trial`.
+- Configure an uploaded build for Electron, Tauri or Sparkle with `ownkey releases set-native-update`.
+- Switch a release file to a prepared replacement with `ownkey releases replace-asset`.
+- Import Polar orders for sales-only products with `ownkey products import-polar-sales` and list their subscriptions with `ownkey customers list-subscriptions`.
+- Connect a Polar checkout opt-in to Poise with `ownkey connections set-mailing-opt-in` or disconnect it with `ownkey connections remove-mailing-opt-in`.
+- Delete a customer's copies of Lemon Squeezy receipts from Ownkey with `ownkey lemon-receipts delete`.
+
 ## 0.6.0
 
 - Connect a Stripe account with `ownkey connections create --provider stripe` and choose Stripe Billing or Managed Payments with `--stripe-mode billing` or `--stripe-mode managed_payments`.

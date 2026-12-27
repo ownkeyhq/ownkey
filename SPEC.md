@@ -35,6 +35,7 @@ to run Ownkey.
 | Keys, activations, entitlements, and renewals | [Licensing](docs/licensing.md) |
 | Desktop apps | [Sign-in and SDKs](docs/desktop.md), [plan features and trials](docs/desktop-plans.md), [native updates](docs/native-updates.md) |
 | Checkout, incoming webhooks, and imports | [Payment integrations](docs/provider-reference.md) and [adapter guide](docs/providers.md) |
+| Zapier | [External orders](docs/licensing.md#external-orders), [event delivery](docs/architecture.md#outgoing-webhooks) and [app checks](apps/zapier/README.md) |
 | Buyer payments, usage, and hosted plans | [Billing](docs/billing.md) |
 | Buyer sign-in, purchase delivery, and embedding | [Customer account](docs/customer-account.md) |
 | Scheduled notices and notifications | [Email](docs/email.md) |
@@ -161,3 +162,17 @@ URL alone grants no access. [rule-23 test](apps/worker/test/native-updates.test.
 A seller admin can issue one fixed trial per buyer and product, without a charge or subscription.
 The trial grants the plan's features and ends without grace or lifetime downloads, including under
 rule-12. A retry never extends it. [rule-24 test](apps/worker/test/desktop-plans.test.ts)
+
+### rule-25
+
+An external order line grants one license. A renewal invoice adds one period to that license.
+Neither operation records a payment or opens a checkout. Replaying the same command returns its
+original result without repeating its effects. A conflicting reference or an ambiguous billing
+source stops the change. [rule-25 test](apps/worker/test/automation-actions.test.ts)
+
+### rule-26
+
+A Zapier event and its matching deliveries commit with the change. A retry keeps the event ID.
+Only the active subscription and credential can resolve a notification. Revoking a key stops its
+subscriptions. No callback carries a license key, customer address or device fingerprint.
+[rule-26 tests](apps/worker/test/automation-events.test.js) · [Delivery tests](apps/worker/test/automation-hooks.test.ts)

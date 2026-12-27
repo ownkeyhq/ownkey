@@ -429,11 +429,23 @@ describe("moving a subscription between products", () => {
     expect(switched.body.sales_only).toBe(false);
     await deliver("order.paid", first);
     expect(await count("licenses")).toBe(0);
+    await api(world.seller.admin, "POST", "/v1/api-keys", {
+      name: "New keys",
+      scope: "automation_read",
+    });
     await deliver(
       "order.paid",
       sale("ord_d2", { reason: "subscription_cycle", subscription: sub("sub_d") }),
     );
     expect(await count("licenses")).toBe(1);
+    const license = await licenseOfOrder(world.seller.sellerId, "ord_d2");
+    expect(
+      await rows(
+        `SELECT event, json_extract(payload,'$.paid_until') AS term FROM automation_events
+         WHERE seller_id = ? AND event LIKE 'license.%'`,
+        world.seller.sellerId,
+      ),
+    ).toEqual([{ event: "license.created", term: license.paid_until }]);
   });
 
   it("does not issue a key for a renewal of a subscription Ownkey never saw paid", async () => {

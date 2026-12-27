@@ -733,6 +733,10 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
   });
 
   it("rule-05: settles the full initial invoice refund even when the order shares its refund ID", async () => {
+    await api(world.seller.admin, "POST", "/v1/api-keys", {
+      name: "Refunds",
+      scope: "automation_read",
+    });
     const user = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
@@ -768,6 +772,15 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
       .bind(world.connection)
       .all();
     expect(refund.results).toEqual([{ amount: 4900 }]);
+    const events = await env.DB.prepare(`SELECT json_extract(payload,'$.refund_kind') AS kind,
+      json_extract(payload,'$.amount') AS amount FROM automation_events
+      WHERE seller_id = ? AND event = 'payment.refunded' ORDER BY amount DESC`)
+      .bind(world.seller.sellerId)
+      .all();
+    expect(events.results).toEqual([
+      { kind: "partial", amount: 4083 },
+      { kind: "full", amount: 817 },
+    ]);
     const notices = await env.DB.prepare(
       "SELECT amount FROM notifications WHERE user_id = ? AND kind = 'refund'",
     )

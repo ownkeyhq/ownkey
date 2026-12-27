@@ -31,6 +31,8 @@ const idPrefixes = [
   "ses",
   "whe",
   "whd",
+  "acm",
+  "aor",
   "usd",
   "usl",
   "shb",

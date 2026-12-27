@@ -86,6 +86,12 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+it("keeps the dedicated Zapier connection and private callback fields out of seller commands", async () => {
+  const { stdout } = await ownkey(seller.admin, ["--help"]);
+  expect(stdout).toContain("brands");
+  expect(stdout).not.toContain("automation");
+});
+
 describe("ownkey login", () => {
   it("checks the key, saves it with the URL, and uses the saved config afterwards", async () => {
     const s = session();

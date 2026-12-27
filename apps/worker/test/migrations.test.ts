@@ -22,7 +22,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(50);
+    expect(schemaTables).toHaveLength(53);
   });
 
   it("create the data model's unique indexes and lookup indexes", async () => {
@@ -35,6 +35,10 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX activations_active_site_unique ON activations (license_id,product_id,site_url_normalized) WHERE activations.deactivated_at IS NULL",
       "CREATE UNIQUE INDEX activations_license_instance_unique ON activations (license_id,instance_id)",
       "CREATE UNIQUE INDEX api_keys_hash_unique ON api_keys (hash)",
+      "CREATE UNIQUE INDEX automation_commands_reference_unique ON automation_commands (seller_id,reference)",
+      "CREATE UNIQUE INDEX automation_deadline_unique ON automation_events (deadline_key)",
+      "CREATE UNIQUE INDEX automation_orders_license_unique ON automation_orders (license_id)",
+      "CREATE UNIQUE INDEX automation_orders_line_unique ON automation_orders (seller_id,source,store_id,order_id,line_id)",
       "CREATE UNIQUE INDEX brands_seller_slug_unique ON brands (seller_id,slug)",
       "CREATE UNIQUE INDEX checkouts_open_license_unique ON checkouts (license_id) WHERE checkouts.status = 'open'",
       "CREATE UNIQUE INDEX connections_store_unique ON connections (seller_id,provider,mode,external_store_id)",
@@ -76,6 +80,7 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX sessions_hash_unique ON sessions (hash)",
       "CREATE UNIQUE INDEX subscriptions_connection_external_unique ON subscriptions (connection_id,external_subscription_id)",
       "CREATE UNIQUE INDEX users_email_unique ON users (email)",
+      "CREATE UNIQUE INDEX webhook_active_target_unique ON webhook_endpoints (api_key_id,secret) WHERE webhook_endpoints.disabled_at IS NULL",
     ]);
   });
 
@@ -222,12 +227,62 @@ describe("migrations", () => {
     const [existing] = await drizzle(db).select({ id: schema.plans.id }).from(schema.plans);
     expect(existing).toEqual({ id: "pln_grace" });
     expect(await check()).toEqual({ state: "valid" });
-    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index + 1));
+    const automation = env.TEST_MIGRATIONS.findIndex((migration) =>
+      migration.name.startsWith("0046_"),
+    );
+    expect(automation).toBeGreaterThan(index);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index + 1, automation));
     expect(await check()).toEqual({ state: "valid" });
     await db.prepare("UPDATE subscriptions SET grace_blocked = 1 WHERE id = 'sub_grace'").run();
     expect(await check()).toEqual({ state: "expired" });
     await db.prepare("UPDATE subscriptions SET grace_blocked = 0 WHERE id = 'sub_grace'").run();
     await db.prepare("UPDATE plans SET grace_days = 2 WHERE id = 'pln_grace'").run();
     expect(await check()).toEqual({ state: "expired" });
+  });
+
+  it("preserves prior keys and hooks and keeps accepting their old insert shapes", async () => {
+    const db = env.TEST_MIGRATION_DB;
+    const index = env.TEST_MIGRATIONS.findIndex((migration) => migration.name.startsWith("0046_"));
+    expect(index).toBeGreaterThan(0);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(0, index));
+    await db.prepare("INSERT INTO sellers(id,name) VALUES ('sel_existing','Existing')").run();
+    const legacy = (suffix: string) =>
+      db.batch([
+        db
+          .prepare(
+            "INSERT INTO api_keys(id,seller_id,name,prefix,hash,scope) VALUES (?,'sel_existing','CLI','prefix',?,'read')",
+          )
+          .bind(`apk_${suffix}`, suffix),
+        db
+          .prepare(
+            `INSERT INTO webhook_endpoints(id,seller_id,url,secret,events) VALUES (?,'sel_existing','fixture','same','[]')`,
+          )
+          .bind(`whe_${suffix}`),
+        db
+          .prepare(
+            `INSERT INTO webhook_deliveries(id,seller_id,endpoint_id,event,status) VALUES (?,'sel_existing',?,'legacy','failed')`,
+          )
+          .bind(`whd_${suffix}`, `whe_${suffix}`),
+      ]);
+    await legacy("old");
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index));
+    await legacy("new");
+    const hooks = await db
+      .prepare(`SELECT d.id,d.status,h.secret,h.events,h.api_key_id,d.event_id FROM webhook_deliveries d
+      JOIN webhook_endpoints h ON h.id = d.endpoint_id ORDER BY d.id`)
+      .all();
+    expect(hooks.results).toEqual(
+      ["whd_new", "whd_old"].map((id) => ({
+        id,
+        status: "failed",
+        secret: "same",
+        events: "[]",
+        api_key_id: null,
+        event_id: null,
+      })),
+    );
+    expect(
+      await db.prepare("SELECT count(*) AS n FROM api_keys WHERE scope = 'read'").first("n"),
+    ).toBe(2);
   });
 });

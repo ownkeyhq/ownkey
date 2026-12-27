@@ -119,7 +119,9 @@ export async function renewability(
     .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
     .limit(1);
   if (!license) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
-  if (license.source === "trial") return { renewable: false, reason: null };
+  if (license.source === "trial" || license.source === "automation") {
+    return { renewable: false, reason: null };
+  }
   const result = await renewabilityFor(ctx, licenseId, license);
   if (!result.renewable || ctx.providerMode === undefined || license.eddBound) return result;
   try {
@@ -489,7 +491,7 @@ export async function renewalPrice(
   plan: Pick<typeof plans.$inferSelect, "renewalAmount" | "currency">,
   eddBound: boolean,
 ): Promise<Price | null> {
-  if (license.source === "trial") return null;
+  if (license.source === "trial" || license.source === "automation") return null;
   if (eddBound) return (await eddRenewalRoute(ctx, license.id))?.price ?? null;
   const amount = license.lockedRenewalAmount ?? plan.renewalAmount;
   const currency = license.lockedRenewalCurrency ?? plan.currency;
@@ -571,6 +573,9 @@ export async function createRenewalCheckout(
       "A trial cannot be renewed. Start a new purchase instead.",
       409,
     );
+  }
+  if (row.license.source === "automation") {
+    throw new Refusal("not_renewable", "The original store manages this renewal.", 409);
   }
   const assertRenewable = async () => {
     const r = await renewabilityFor(ctx, licenseId, {

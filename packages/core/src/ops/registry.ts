@@ -1,7 +1,8 @@
 import type { z } from "zod";
 import type { OpContext } from "./context";
 
-export type Scope = "admin" | "read" | "public" | "customer";
+export type Scope =
+  "admin" | "read" | "public" | "customer" | "automation_read" | "automation_write";
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface Upload {
@@ -118,6 +119,13 @@ export async function runOp<C extends Pick<OpContext, "auth" | "proxySellerId">>
 ): Promise<OpResult> {
   const op = registry.get(name);
   if (!op) return refused(new Refusal("unknown_op", `No operation "${name}"`, 404));
+  if (op.scope === "automation_read" || op.scope === "automation_write") {
+    if (ctx.auth.scope !== "automation_write" && ctx.auth.scope !== op.scope) {
+      return refused(new Refusal("forbidden", `"${name}" needs a dedicated ${op.scope} key`, 403));
+    }
+  } else if (ctx.auth.scope === "automation_read" || ctx.auth.scope === "automation_write") {
+    return refused(new Refusal("forbidden", "This key only permits automation operations", 403));
+  }
   const proxyAllowed = op.proxy === true && ctx.auth.scope === "proxy";
   if (op.scope === "admin" && ctx.auth.scope !== "admin" && !proxyAllowed) {
     return refused(new Refusal("forbidden", `"${name}" needs an admin key`, 403));

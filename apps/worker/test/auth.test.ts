@@ -47,6 +47,36 @@ describe("secret key authentication on /v1 and /mcp", () => {
     expect(after.body.error.code).toBe("invalid_key");
   });
 
+  it.each(["automation_read", "automation_write"])(
+    "isolates %s from other APIs, sessions and sellers",
+    async (scope) => {
+      const path = "/v1/automation/connection";
+      const created = await api(seller.admin, "POST", "/v1/api-keys", { name: "Zapier", scope });
+      expect(created.status).toBe(200);
+      const { key, id } = created.body;
+      const connection = await api(key, "GET", path);
+      expect(connection.headers.get("cache-control")).toBe("no-store");
+      expect(connection.body).toEqual({ seller_name: "nK", mode: "test", scope });
+      expect(
+        await env.DB.prepare("SELECT last_used_at FROM api_keys WHERE id = ?")
+          .bind(id)
+          .first("last_used_at"),
+      ).toBeNull();
+      for (const ordinary of [seller.admin, seller.read, other.admin]) {
+        expect((await api(ordinary, "GET", path)).status).toBe(403);
+      }
+      expect((await mcp(key, "tools/list")).status).toBe(403);
+      expect((await api(key, "GET", "/v1/licenses")).status).toBe(403);
+      expect(
+        (await api(key, "POST", "/v1/api-keys", { name: "Admin", scope: "admin" })).status,
+      ).toBe(403);
+      expect((await api(other.admin, "POST", `/v1/api-keys/${id}/revoke`)).status).toBe(404);
+      expect((await api(key, "GET", path)).status).toBe(200);
+      expect((await api(seller.admin, "POST", `/v1/api-keys/${id}/revoke`)).status).toBe(200);
+      expect((await api(key, "GET", path)).status).toBe(401);
+    },
+  );
+
   it("writes last_used_at on first use and not again within the hour", async () => {
     const created = await api(seller.admin, "POST", "/v1/api-keys", {
       name: "touch",
