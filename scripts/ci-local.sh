@@ -10,7 +10,7 @@ else
   pnpm check
 fi
 bash scripts/test-deploy.sh
-node --test scripts/prepare-d1-restore.test.mjs
+node --test scripts/prepare-d1-restore.test.mjs scripts/local-worker.test.mjs
 bash scripts/check-npm-packages.sh
 
 pnpm --filter @ownkey/core db:generate
