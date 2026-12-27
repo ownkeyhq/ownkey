@@ -7,9 +7,11 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  watch,
   writeFileSync,
 } from "node:fs";
 import { get } from "node:http";
+import { createRequire } from "node:module";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -108,6 +110,14 @@ export function createDevVars() {
   }
 }
 
+export function localWranglerConfig() {
+  const { experimental_readRawConfig } = createRequire(wranglerBin)("wrangler");
+  const { rawConfig } = experimental_readRawConfig({ config: join(worker, "wrangler.jsonc") });
+  // With secrets.required, Wrangler only loads other .dev.vars entries that override a var.
+  rawConfig.env.staging.vars.OFFLINE_SIGNING_KEY = "";
+  return rawConfig;
+}
+
 export async function serve(config) {
   mkdirSync(config.state, { recursive: true, mode: 0o700 });
   createDevVars();
@@ -123,11 +133,16 @@ export async function serve(config) {
   process.stdout.write(migration.stdout);
   const ownGroup =
     Number((await run("ps", ["-p", String(process.pid), "-o", "pgid="])).stdout) === process.pid;
+  // Keep the config beside .dev.vars so Wrangler selects and reads the secrets itself.
+  const configPath = join(worker, `wrangler.local-${randomBytes(8).toString("hex")}.json`);
+  writeFileSync(configPath, JSON.stringify(localWranglerConfig()), { flag: "wx" });
   const child = spawn(
     process.execPath,
     [
       wranglerBin,
       "dev",
+      "--config",
+      configPath,
       "--env",
       "staging",
       "--local",
@@ -183,6 +198,16 @@ export async function serve(config) {
   }
 
   try {
+    // Wrangler watches only the file passed to --config, including across editor saves.
+    watch(worker, { signal: controller.signal }, (_, name) => {
+      if (name !== "wrangler.jsonc") return;
+      try {
+        writeFileSync(configPath, JSON.stringify(localWranglerConfig()));
+      } catch (error) {
+        const at = error.location ? `:${error.location.line}:${error.location.column + 1}` : "";
+        process.stderr.write(`Could not refresh wrangler.jsonc${at}: ${error.message}\n`);
+      }
+    });
     const exit = new Promise((done, fail) => {
       child.once("error", fail);
       child.once("exit", (code, signal) => done({ code, signal }));
@@ -206,6 +231,7 @@ export async function serve(config) {
     throw new Error(`Wrangler exited ${code ?? signal}`);
   } finally {
     controller.abort();
+    rmSync(configPath, { force: true });
     if (group) {
       const { owned } = await groupMembers(group);
       for (const pid of owned) signalProcess(pid, cleanupSignal);

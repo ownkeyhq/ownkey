@@ -1,6 +1,7 @@
 node_modules/
 .specs/
 .wrangler/
+apps/worker/wrangler.local-*.json
 .dev.vars*
 dist/
 coverage/

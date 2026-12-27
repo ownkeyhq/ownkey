@@ -32,6 +32,12 @@ Open the sign-in link printed by the last command. Run the same script with `sto
 See the [local verification guide](.claude/skills/verify-ownkey/SKILL.md) for ports and test data.
 Try the CLI from the checkout with `pnpm ownkey help`.
 
+To test [offline licenses](docs/desktop.md#enable-offline-checks), set a positive number of offline
+days on the plan. After the first `start`, add `OFFLINE_SIGNING_KEY` (a test-only Ed25519 private
+key in base64 PKCS#8 DER) to `apps/worker/.dev.vars`, keeping both generated keys. If you use
+`.dev.vars.staging`, put all three keys there instead. Run `stop` and `start` to reload them.
+Without a signing key, `devices.check` still works and returns `offline_license: null`.
+
 ## Self-hosting
 
 Ownkey runs on Cloudflare Workers with D1, private R2, Queues, and Email Sending. Use the
