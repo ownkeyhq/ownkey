@@ -1,7 +1,34 @@
 # Ownkey desktop client for C#
 
-Reference `Ownkey/Ownkey.csproj` from a .NET 10 app. There are no NuGet dependencies.
+Download [Ownkey.0.2.1.nupkg](https://github.com/ownkeyhq/ownkey/releases/download/v0.2.1/Ownkey.0.2.1.nupkg)
+to a `packages` directory in your .NET 10 project. Register that directory as a local
+NuGet source in your project's `NuGet.Config` so other machines can restore the package:
+
+```xml
+<configuration>
+  <packageSources>
+    <add key="Ownkey" value="./packages" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="Ownkey"><package pattern="Ownkey" /></packageSource>
+    <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
+</configuration>
+```
+
+This example assumes the default `nuget.org` source for other packages. If you already
+have a configuration, keep your existing sources and mappings and map `Ownkey` only to
+the local source. Keep the package alongside that configuration on your build machines.
+From the project directory, run:
+
+```sh
+dotnet package add Ownkey --version 0.2.1
+```
+
+For local development, reference `Ownkey/Ownkey.csproj` instead. There are no NuGet dependencies.
 Run `dotnet run --project Tests` here on Linux with system OpenSSL 3.
+
+The C# client and its examples are [MIT licensed](LICENSE). Include this notice with your app.
 
 Use a trusted HTTPS origin. Generate and persist one case-sensitive random installation
 ID, not a hardware serial number. Reuse the client and dispose it when the app closes.

@@ -3,5 +3,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <Version>0.2.1</Version>
+    <Authors>Devoice LLC</Authors>
+    <Description>Activate devices and check desktop licenses with Ownkey.</Description>
+    <RepositoryUrl>https://github.com/ownkeyhq/ownkey</RepositoryUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="../LICENSE;../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>

@@ -81,13 +81,24 @@ delivery limits. Publish complete installers, not differential patches.
 ## Electron
 
 Use [electron-updater](https://www.electron.build/docs/features/auto-update/), not Electron's built-in
-updater. In the main process, configure the **directory** URL, not a YAML filename.
-Use a signed macOS app and keep platform code-signature checks enabled. SHA-512 is
-an integrity check, not a publisher signature.
+updater. Configure a generic `publish` provider in `electron-builder.yml` so the packaged app
+includes `resources/app-update.yml`. Even when you call `setFeedURL`, the updater reads this
+file to find its download cache. Keep credentials out of the build configuration.
 
-```ts
-import { autoUpdater } from "electron-updater";
+```yaml
+publish:
+  provider: generic
+  url: https://api.ownkey.dev/
+```
 
+In the main process, set the feed **directory** URL, not a YAML filename. With native ES
+modules, use the default import for this CommonJS package. Use a signed macOS app and keep
+platform code-signature checks enabled. SHA-512 is an integrity check, not a publisher signature.
+
+```js
+import electronUpdater from "electron-updater";
+
+const { autoUpdater } = electronUpdater;
 const platform = process.platform === "win32" ? "windows" : process.platform;
 autoUpdater.setFeedURL({
   provider: "generic",
@@ -175,6 +186,10 @@ if let Some(update) = updater.check().await? {
     update.download_and_install(|_, _| {}, || {}).await?;
 }
 ```
+
+On Linux and macOS the running process still uses the old code. After a successful install,
+let the user save their work, then call `app.restart()` to run the new build. On Windows the
+installer exits the app, so save any pending changes before starting the install.
 
 This is the dynamic JSON protocol: `version`, `pub_date`, `notes`, `url` and `signature`
 at the top level. A missing matching build or an up-to-date client gets `204 No Content`.

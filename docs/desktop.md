@@ -9,8 +9,9 @@ a key for the same kind of device session. Neither method needs a seller API key
    once. Keep that exact string as `fingerprint` across restarts. Never use a hardware serial.
 3. Integrate a client: [TypeScript](../packages/sdk/README.md), [Swift](../sdks/swift/README.md),
    [Go](../sdks/go/README.md), [Rust](../sdks/rust/README.md) or [C#](../sdks/dotnet/README.md).
-   These links include local build instructions or examples. See [licensing](../LICENSING.md)
-   before redistributing a client. No native package registry is required.
+   Each guide includes installation instructions and examples. All five clients are
+   [MIT licensed](../LICENSING.md) and can ship in closed-source apps. Include the client's
+   copyright and permission notice. For native clients, use `v0.2.1` or later.
 4. Configure [native updates](native-updates.md) separately. The publisher still signs each
    build. An offline license cannot fetch updates.
 
@@ -47,7 +48,8 @@ license still lets the app release its own slot, but grants no device access. Th
 Offline access is off by default. First sign-in and the first check need a connection. The
 operator needs a dedicated Ed25519 key pair for each environment. Store the standard base64
 PKCS#8 DER private key as the Worker secret `OFFLINE_SIGNING_KEY`. Never reuse download,
-provider or installer keys. For example, on a trusted operator machine with OpenSSL 3:
+provider or installer keys. For a **new** deployment only, in an empty private directory
+outside the checkout on a trusted operator machine with OpenSSL 3:
 
 ```sh
 umask 077
@@ -57,7 +59,8 @@ openssl pkey -in offline.pem -pubout -outform DER | tail -c 32 | openssl base64 
 
 The output is the public pin. Transfer it independently to app developers and bundle it with
 the app. Pipe `openssl pkcs8 -topk8 -nocrypt -in offline.pem -outform DER | openssl base64 -A`
-directly into the secret manager, never a console or source control. Keep a protected backup.
+directly into the secret manager, never a console or source control. Keep a protected backup
+of `offline.pem` and [test recovery](runbooks/d1-backup.md#restore-offline-signing) before distributing the pin.
 Without the secret, checks still work online and return `offline_license: null`. Before rotating
 the key, ship the new pin. An app with only the old pin will reject newly signed licenses.
 

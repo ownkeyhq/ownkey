@@ -85,6 +85,30 @@ and commits already released. After an interrupted publish, retry with the
 same inputs. The workflow can reuse a bare tag at the approved commit.
 Publication and deployment run separately.
 
+## Release native SDK changes
+
+When releasing native clients, use the service release that contains them. Before tagging,
+match the Cargo and NuGet versions and the SDK install examples to the service preview.
+Run the Native SDKs workflow on the release commit. Swift Package Manager and Cargo use
+the service tag directly. Go needs a module tag, and .NET uses a NuGet release asset.
+
+From a clean checkout of the published tag, with `version` set to the version without `v`:
+
+```sh
+set -eu
+test "$(git rev-parse HEAD)" = "$(git rev-parse "v$version^{commit}")"
+out=$(mktemp -d)
+dotnet pack sdks/dotnet/Ownkey --output "$out"
+pkg="$out/Ownkey.$version.nupkg"
+unzip -p "$pkg" LICENSE | cmp - sdks/dotnet/LICENSE
+gh release upload "v$version" "$pkg"
+git push origin "HEAD:refs/tags/sdks/go/v$version"
+```
+
+On a retry, inspect the existing tag and asset first. Never move a tag or replace an
+asset. Complete only missing steps. Follow each SDK README from a clean app and confirm
+the Go module zip and NuGet package include the client's MIT notice.
+
 ## Publish CLI and TypeScript SDK notes
 
 In the npm version PR, run the pending tools preview. Move each bullet under

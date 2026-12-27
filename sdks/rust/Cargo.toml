@@ -1,7 +1,10 @@
 [package]
 name = "ownkey"
-version = "0.1.0"
+version = "0.2.1"
 edition = "2021"
+license = "MIT"
+description = "Activate devices and check desktop licenses with Ownkey"
+repository = "https://github.com/ownkeyhq/ownkey"
 publish = false
 
 [dev-dependencies]

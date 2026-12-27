@@ -1,7 +1,16 @@
 # Ownkey desktop client for Go
 
-Go 1.22+, standard library only. Use the local module `github.com/ownkeyhq/ownkey/sdks/go`
-with a `replace` directive pointing to this directory, or vendor the package. Run `go test ./...` here.
+From a Go 1.22 or later module, run:
+
+```sh
+go get github.com/ownkeyhq/ownkey/sdks/go@v0.2.1
+```
+
+Import `"github.com/ownkeyhq/ownkey/sdks/go"` as `ownkey`. The client uses only the
+standard library. For local development, point a `replace` directive at this directory
+and run `go test ./...` here.
+
+The Go client and its examples are [MIT licensed](LICENSE). Include this notice with your app.
 
 Generate one random installation ID, not a hardware serial number. Persist it unchanged.
 Use your trusted HTTPS origin, never a seller key. For browser sign-in:

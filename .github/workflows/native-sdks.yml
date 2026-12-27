@@ -1,0 +1,64 @@
+name: Native SDKs
+
+on:
+  pull_request:
+    paths: &sdk-paths
+      - sdks/**
+      - Package.swift
+      - LICENSE
+      - LICENSING.md
+      - packages/sdk/LICENSE
+      - packages/sdk/package.json
+      - packages/cli/LICENSE
+      - packages/cli/package.json
+      - scripts/check-sdk-licenses.sh
+      - .github/workflows/native-sdks.yml
+  push:
+    branches: [main]
+    paths: *sdk-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/check-sdk-licenses.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sdks/go/go.mod
+          cache: false
+      - run: go -C sdks/go test ./...
+      - name: Test and inspect the Rust crate
+        working-directory: sdks/rust
+        run: |
+          cargo test --all-targets
+          cargo package
+          tar -xzOf target/package/ownkey-*.crate --wildcards 'ownkey-*/LICENSE' | cmp - LICENSE
+          cargo metadata --format-version 1 --no-deps | jq -e '.packages[0].license == "MIT"'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test and inspect the NuGet package
+        working-directory: sdks/dotnet
+        run: |
+          dotnet run --project Tests
+          dotnet pack Ownkey --output "$RUNNER_TEMP/packages"
+          unzip -p "$RUNNER_TEMP"/packages/Ownkey.*.nupkg LICENSE | cmp - LICENSE
+          unzip -p "$RUNNER_TEMP"/packages/Ownkey.*.nupkg Ownkey.nuspec | grep -F '<license type="expression">MIT</license>'
+
+  swift:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: swift test
+      - run: swift test --package-path sdks/swift

@@ -1,10 +1,23 @@
 # Ownkey desktop client for Rust
 
-Use `ownkey = { path = "path/to/sdks/rust" }`. The library has no dependencies.
+From your application's directory, run:
+
+```sh
+cargo add ownkey --git https://github.com/ownkeyhq/ownkey --tag v0.2.1
+```
+
+For local development, use `ownkey = { path = "path/to/sdks/rust" }` instead.
+The Rust client and its examples are [MIT licensed](LICENSE). Include this notice with your app.
+
+The library has no dependencies.
 Implement `Host` and `Json` using your app's network, serialization and crypto stack,
 or copy [the blocking adapter](examples/support/mod.rs) and its `[dev-dependencies]`
 into your app. It uses `ureq`, `serde_json`, `ed25519-dalek`, `sha2`, `base64` and
 `time`. Use an HTTPS origin you trust, with no redirect following or seller credentials.
+
+The adapter uses `ureq`'s built-in trust roots. If your test server uses a private CA
+trusted by the OS, enable the `platform-verifier` feature on `ureq` and set
+`RootCerts::PlatformVerifier` in the agent's TLS configuration. Keep certificate verification on.
 
 Run `cargo test --all-targets` here. For a **test** product, set `OWNKEY_ORIGIN`,
 `OWNKEY_PRODUCT` and `OWNKEY_INSTALLATION` (a persistent random ID, not a serial
