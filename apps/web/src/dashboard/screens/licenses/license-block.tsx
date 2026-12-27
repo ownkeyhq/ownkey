@@ -12,6 +12,7 @@ import { Skeleton } from "../../kit/skeleton.tsx";
 import { type Connections, ExternalId, type Payment } from "../customers/customer-tabs.tsx";
 import { LicenseDevices } from "./license-devices.tsx";
 import { PeriodsTable, SitesList, SubscriptionsList } from "./license-tables.tsx";
+import { ActivationUsage, useActivationUsage } from "./license-usage.tsx";
 
 type License = Output<"licenses.get">;
 type LicenseSummary = Pick<
@@ -21,26 +22,16 @@ type LicenseSummary = Pick<
   | "source"
   | "paid_until"
   | "support_until"
-  | "activation_limit"
   | "locked_renewal_amount"
   | "locked_renewal_currency"
   | "payment_grace_until"
 >;
 
-export function activeSiteCount(license: License) {
-  return license.activations.filter(
-    (site) =>
-      site.deactivated_at === null && (site.kind === "production" || !license.site_exemption),
-  ).length;
-}
-
 export function LicenseBlock({
   license,
-  activeSites,
   children,
 }: {
   license: LicenseSummary;
-  activeSites: number | undefined;
   children: ReactNode;
 }) {
   return (
@@ -65,10 +56,6 @@ export function LicenseBlock({
                 "Paid until",
                 license.paid_until === null ? "Lifetime" : formatDate(license.paid_until),
               ],
-          [
-            "Sites",
-            `${activeSites?.toLocaleString("en") ?? "—"} of ${license.activation_limit?.toLocaleString("en") ?? "unlimited"}`,
-          ],
           [
             "Support until",
             license.support_until === null ? "—" : formatDate(license.support_until),
@@ -99,12 +86,16 @@ export function LicenseSections({
   payments: ReadonlyMap<string, Payment> | undefined;
 }) {
   const loading = <Skeleton label="Loading payments…" />;
+  const usage = useActivationUsage(license);
   return (
     <div className="grid gap-2">
+      <DetailSection title="Activations">
+        <ActivationUsage usage={usage} limit={license.activation_limit} />
+      </DetailSection>
       <DetailSection title="Sites">
         <SitesList sites={license.activations} siteExemption={license.site_exemption} />
       </DetailSection>
-      <LicenseDevices key={license.id} license={license} />
+      <LicenseDevices key={license.id} license={license} devices={usage.devices} />
       <DetailSection
         title="Periods"
         aside={license.periods.length.toLocaleString("en")}

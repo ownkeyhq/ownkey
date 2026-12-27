@@ -107,12 +107,62 @@
       "path": "/licenses/lic_verify06",
       "url": "^/licenses/lic_verify06$",
       "proof": [
+        "section:has(h2:text-is(\"Activations\")) >> text=\"0 used, no limit\"",
         ".ok-detail-section:has(h2:has-text(\"Devices\")) p:has-text(\"No active devices\")"
       ],
       "role": "support",
       "code": [
         "apps/web/src/dashboard/screens/licenses/license-devices.tsx",
+        "apps/web/src/dashboard/screens/licenses/license-usage.tsx",
         "packages/core/src/ops/devices.ts"
+      ]
+    },
+    {
+      "id": "license-shared-limit",
+      "title": "rule-02: refresh shared usage and the limit warning after releasing a device",
+      "route": "/licenses",
+      "path": "/licenses/lic_verify02",
+      "url": "^/licenses/lic_verify02$",
+      "role": "owner",
+      "steps": [
+        {
+          "respond": "**/app/ops/devices.list",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "devices": [
+                  {
+                    "id": "act_verifydevice",
+                    "product_id": "prd_verifyblocks",
+                    "label": "Device 00000001",
+                    "instance_id": "verify-device",
+                    "first_seen_at": "2026-01-01T00:00:00Z",
+                    "last_seen_at": "2026-01-02T00:00:00Z"
+                  }
+                ]
+              }
+            },
+            { "status": 200, "body": { "devices": [] } }
+          ]
+        },
+        {
+          "respond": "**/app/ops/devices.release",
+          "with": [{ "status": 200, "body": { "deactivated": true } }]
+        },
+        { "wait": "section:has(h2:text-is(\"Activations\")) >> text=\"2 of 3\"" },
+        { "click": "[name=release-device]" },
+        { "click": "[role=alertdialog] button:has-text(\"Release device\")" },
+        { "wait": "section:has(h2:text-is(\"Activations\")) >> text=\"1 of 3\"" },
+        { "click": "button[aria-label='License actions']" },
+        { "click": "[role=menuitem]:has-text(\"Set activation limit\")" },
+        { "fill": "form input[type=number]", "value": "0" }
+      ],
+      "proof": ["form >> text=\"1 of 3\"", "form >> text=/stay active/"],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/devices.ts",
+        "packages/core/src/ops/licenses.ts"
       ]
     },
     {
@@ -7844,7 +7894,7 @@
     },
     {
       "id": "set-site-limit",
-      "title": "Open Set site limit",
+      "title": "Edit the activation limit for a bundle without adding its products together",
       "path": "/customers/cus_verify01?license=lic_verify01",
       "route": "/customers",
       "url": "^/customers/cus_verify01\\?license=lic_verify01$",
@@ -7853,10 +7903,14 @@
           "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         },
         {
-          "click": "role=menuitem[name=\"Set site limit\"s]"
+          "click": "role=menuitem[name=\"Set activation limit\"s]"
         }
       ],
-      "proof": "role=dialog[name=\"Set site limit\"s] >> role=spinbutton[name=\"Production sites\"s]",
+      "proof": [
+        "role=dialog[name=\"Set activation limit\"s] >> role=spinbutton[name=\"Activations per product\"s]",
+        "form >> li:has-text(\"Publisher Bundle\") >> text=\"50 of 50\"",
+        "form >> li:has-text(\"Layout Blocks\") >> text=\"0 of 50\""
+      ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -7999,7 +8053,7 @@
       ],
       "proof": [
         "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Add period\")",
-        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Set site limit\")",
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Set activation limit\")",
         "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Set locked renewal price\")",
         "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Disable license\")",
         "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Resend license email\")",

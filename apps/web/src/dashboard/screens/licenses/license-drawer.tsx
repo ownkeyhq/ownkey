@@ -8,7 +8,7 @@ import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { LicenseActions } from "./license-actions.tsx";
-import { activeSiteCount, LicenseBlock, LicenseSections } from "./license-block.tsx";
+import { LicenseBlock, LicenseSections } from "./license-block.tsx";
 import { failedOf, useLicenseRecords } from "./license-records.ts";
 import { loadedCustomerLicense, loadedLicense } from "./loaded.ts";
 import { LicenseStatus } from "./status.tsx";
@@ -42,11 +42,6 @@ export function LicenseDrawer({
   const records = useLicenseRecords(ownerId);
   const details = shown && records.catalog(shown);
   const planName = details?.plan?.name ?? row?.plan_name;
-  const activeSites = license
-    ? activeSiteCount(license)
-    : row
-      ? row.sites.production + (row.site_exemption ? 0 : row.sites.staging + row.sites.local)
-      : undefined;
   const failure = failedOf(
     record,
     customer,
@@ -87,7 +82,6 @@ export function LicenseDrawer({
       license && details && records.actionsReady ? (
         <LicenseActions
           license={license}
-          activeSites={activeSiteCount(license)}
           plan={details.plan}
           priceWarning={details.priceWarning}
           showRenewal={!!onClose}
@@ -107,7 +101,7 @@ export function LicenseDrawer({
     ) : shown ? (
       <>
         {retry ? <div className="mb-4">{retry}</div> : null}
-        <LicenseBlock license={shown} activeSites={activeSites}>
+        <LicenseBlock license={shown}>
           {license ? (
             <LicenseSections
               license={license}

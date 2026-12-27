@@ -1,3 +1,4 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
@@ -9,8 +10,13 @@ import { LoadFailure } from "../customers/load-failure.tsx";
 
 type Device = Output<"devices.list">["devices"][number];
 
-export function LicenseDevices({ license }: { license: Output<"licenses.get"> }) {
-  const devices = useOp("devices.list", { license_id: license.id }, { retry: false, staleTime: 0 });
+export function LicenseDevices({
+  license,
+  devices,
+}: {
+  license: Output<"licenses.get">;
+  devices: UseQueryResult<Output<"devices.list">>;
+}) {
   const products = useOp("products.list", {});
   const release = useOpMutation("devices.release", { invalidates: ["devices"] });
   const [selected, setSelected] = useState<Device>();
