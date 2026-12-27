@@ -22,7 +22,7 @@ the local source. Keep the package alongside that configuration on your build ma
 From the project directory, run:
 
 ```sh
-dotnet package add Ownkey --version 0.2.1 --source ./packages
+dotnet package add Ownkey --version 0.2.1
 ```
 
 For local development, reference `Ownkey/Ownkey.csproj` instead. There are no NuGet dependencies.

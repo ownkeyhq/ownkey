@@ -81,13 +81,24 @@ delivery limits. Publish complete installers, not differential patches.
 ## Electron
 
 Use [electron-updater](https://www.electron.build/docs/features/auto-update/), not Electron's built-in
-updater. In the main process, configure the **directory** URL, not a YAML filename.
-Use a signed macOS app and keep platform code-signature checks enabled. SHA-512 is
-an integrity check, not a publisher signature.
+updater. Configure a generic `publish` provider in `electron-builder.yml` so the packaged app
+includes `resources/app-update.yml`. Even when you call `setFeedURL`, the updater reads this
+file to find its download cache. Keep credentials out of the build configuration.
 
-```ts
-import { autoUpdater } from "electron-updater";
+```yaml
+publish:
+  provider: generic
+  url: https://api.ownkey.dev/
+```
 
+In the main process, set the feed **directory** URL, not a YAML filename. With native ES
+modules, use the default import for this CommonJS package. Use a signed macOS app and keep
+platform code-signature checks enabled. SHA-512 is an integrity check, not a publisher signature.
+
+```js
+import electronUpdater from "electron-updater";
+
+const { autoUpdater } = electronUpdater;
 const platform = process.platform === "win32" ? "windows" : process.platform;
 autoUpdater.setFeedURL({
   provider: "generic",
