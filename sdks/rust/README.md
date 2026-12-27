@@ -15,6 +15,10 @@ or copy [the blocking adapter](examples/support/mod.rs) and its `[dev-dependenci
 into your app. It uses `ureq`, `serde_json`, `ed25519-dalek`, `sha2`, `base64` and
 `time`. Use an HTTPS origin you trust, with no redirect following or seller credentials.
 
+The adapter uses `ureq`'s built-in trust roots. If your test server uses a private CA
+trusted by the OS, enable the `platform-verifier` feature on `ureq` and set
+`RootCerts::PlatformVerifier` in the agent's TLS configuration. Keep certificate verification on.
+
 Run `cargo test --all-targets` here. For a **test** product, set `OWNKEY_ORIGIN`,
 `OWNKEY_PRODUCT` and `OWNKEY_INSTALLATION` (a persistent random ID, not a serial
 number), then `cargo run --example sign_in`. [The example](examples/sign_in.rs)

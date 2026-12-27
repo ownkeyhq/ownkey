@@ -187,6 +187,10 @@ if let Some(update) = updater.check().await? {
 }
 ```
 
+On Linux and macOS the running process still uses the old code. After a successful install,
+let the user save their work, then call `app.restart()` to run the new build. On Windows the
+installer exits the app, so save any pending changes before starting the install.
+
 This is the dynamic JSON protocol: `version`, `pub_date`, `notes`, `url` and `signature`
 at the top level. A missing matching build or an up-to-date client gets `204 No Content`.
 Tauri can report a refused feed as `ReleaseNotFound` without exposing the HTTP status.
