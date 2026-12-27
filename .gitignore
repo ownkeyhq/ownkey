@@ -10,3 +10,5 @@ coverage/
 .claude/launch.json
 .oner/
 .amp/portals/
+/.build/
+/.swiftpm/

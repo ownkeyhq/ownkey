@@ -96,5 +96,6 @@ optional billing. See [seller data export](docs/data-export.md) for moving data 
 
 ## License
 
-Ownkey is licensed under [AGPL-3.0-only](LICENSE). The TypeScript SDK and CLI are licensed under
-MIT. See [LICENSING.md](LICENSING.md) for details.
+Ownkey is licensed under [AGPL-3.0-only](LICENSE). The TypeScript, Swift, Go, Rust and C# SDKs
+and the CLI are licensed under [MIT](packages/sdk/LICENSE). See [LICENSING.md](LICENSING.md)
+for the files covered by each license.

@@ -12,6 +12,7 @@ fi
 bash scripts/test-deploy.sh
 node --test scripts/prepare-d1-restore.test.mjs
 bash scripts/check-npm-packages.sh
+bash scripts/check-sdk-licenses.sh
 
 pnpm --filter @ownkey/core db:generate
 pnpm --filter @ownkey/worker types

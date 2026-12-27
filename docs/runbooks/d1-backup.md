@@ -79,7 +79,35 @@ is removed and the regular reconciliation trigger is still present.
 
 5. Confirm the number of objects matches the one the script printed, `quick_check` returns `ok`
    and `foreign_key_check` returns zero rows. Verify migration history and representative records
-   in the recovery environment. A production traffic switch requires its own approval.
+   in the recovery environment. Use a Worker compatible with the restored data. Do not roll back
+   to `v0.1.0` after [issuing trials](../desktop.md#rollout-and-rollback) or creating a
+   [Zapier key](../../apps/zapier/README.md#stop-and-recover). That version lacks the new access
+   rules. A production traffic switch requires its own approval.
 
 [D1 export API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/export/)
 [Cloudflare D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
+
+## Restore offline signing
+
+D1 exports contain no Worker secrets. Restoring D1 alone does not require replacing a working
+signer. For a new Worker, recover the original Ed25519 private key from the protected backup.
+Cloudflare lists the secret name, not its value. The public key in an app cannot replace it.
+
+On a trusted machine outside the checkout, restore the backup to a restricted `offline.pem`.
+Set `APP_PIN` to the public key from a shipped app, independently of the backup. Check it with
+OpenSSL 3 before installing anything. A mismatch or read error must stop recovery.
+
+```bash
+set -euo pipefail
+pin=$(openssl pkey -in offline.pem -pubout -outform DER | tail -c 32 | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+test "$pin" = "${APP_PIN:?Set the pin from the shipped app}"
+```
+
+After approval, [install the matching key](../desktop.md#enable-offline-checks) as
+`OFFLINE_SIGNING_KEY` on the recovery Worker. Use a synthetic installation with offline days
+enabled. Check online, disconnect, and verify the returned license with the shipped pin.
+Remove the temporary key file. Never print the private key or put it in a log or ticket.
+
+If the key is lost, keep any working signer in place. If no signer remains, keep checks
+online only. Before switching to a new key, back it up, test recovery and distribute an app
+that trusts the new pin. Older apps will reject newly signed licenses.

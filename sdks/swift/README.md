@@ -1,7 +1,17 @@
 # Ownkey for Swift
 
-Add `sdks/swift` as a local Swift package in Xcode and link the `Ownkey` library. It uses
-Foundation and CryptoKit on macOS 12 or iOS 15 and later. Run `swift test` from this directory.
+In Xcode, add `https://github.com/ownkeyhq/ownkey.git` with **Exact Version** `0.2.1`
+and link the `Ownkey` library. In a Swift package, use this dependency:
+
+```swift
+.package(url: "https://github.com/ownkeyhq/ownkey.git", exact: "0.2.1")
+```
+
+Add `.product(name: "Ownkey", package: "ownkey")` to your target's dependencies.
+You can also add `sdks/swift` as a local package. The client uses Foundation and CryptoKit
+on macOS 12 or iOS 15 and later. Run `swift test` from this directory.
+
+The Swift client and its examples are [MIT licensed](LICENSE). Include this notice with your app.
 
 ## Activate an installation
 
