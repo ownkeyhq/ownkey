@@ -166,7 +166,7 @@ function DesktopSettings({ product, plan, policy }: PlanProps & { policy: Policy
       </p>
       <Field
         label="Features"
-        help="Up to 64 feature names, one per line or separated by commas. For example, export.pdf and team_sync."
+        help="Up to 64 feature names, one per line or separated by commas. For example, pdf.export and team-sync."
         error={submitted && typeof features === "string" ? features : null}
       >
         {(attrs) => (

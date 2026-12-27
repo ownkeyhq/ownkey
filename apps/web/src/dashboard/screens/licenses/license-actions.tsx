@@ -7,6 +7,7 @@ import {
   Choice,
   Confirm,
   CopyButton,
+  count,
   DrawerForm,
   Field,
   Input,
@@ -18,9 +19,11 @@ import {
   useDrawerView,
   writeItem,
 } from "../../kit/index.ts";
-import { useOpMutation } from "../../query.ts";
+import { useOp, useOpMutation } from "../../query.ts";
 import { ActionForm, nativeSelectClass } from "../customers/action-form.tsx";
+import { LoadFailure } from "../customers/load-failure.tsx";
 import { PriceWarning } from "../price-warning.tsx";
+import { ActivationUsage, useActivationUsage } from "./license-usage.tsx";
 
 type License = Output<"licenses.get">;
 type Plan = Output<"plans.list">["plans"][number];
@@ -37,14 +40,12 @@ const renewalReasons = {
 
 export function LicenseActions({
   license,
-  activeSites,
   plan,
   priceWarning,
   showRenewal = false,
   inline = false,
 }: {
   license: License;
-  activeSites: number;
   plan: Plan | undefined;
   priceWarning: boolean;
   showRenewal?: boolean;
@@ -98,9 +99,9 @@ export function LicenseActions({
     });
   }
   items.push({
-    label: "Set site limit",
+    label: "Set activation limit",
     disabled: quick.busy,
-    onSelect: () => replace(<SetLimit license={license} activeSites={activeSites} />),
+    onSelect: () => replace(<SetLimit license={license} />),
   });
   if (!trial) {
     items.push({
@@ -324,33 +325,39 @@ function AddPeriod({ license, paidUntil }: { license: string; paidUntil: string 
   );
 }
 
-function SetLimit({ license, activeSites }: { license: License; activeSites: number }) {
+function SetLimit({ license: initial }: { license: License }) {
+  const { data: license = initial } = useOp(
+    "licenses.get",
+    { license: initial.id },
+    { retry: false },
+  );
   const mutation = useOpMutation("licenses.setLimit", { invalidates: ["licenses"] });
   const [unlimited, setUnlimited] = useState(license.activation_limit === null);
   const [limit, setLimit] = useState(license.activation_limit?.toString() ?? "5");
-  const siteType = license.site_exemption ? "production " : "";
-  const exemption = license.site_exemption ? " Local and staging sites do not count." : "";
+  const usage = useActivationUsage(license);
+  const next = unlimited || limit.trim() === "" ? null : Number(limit);
+  const over = next !== null && usage.rows?.filter(({ used }) => used > next).length;
 
   return (
     <ActionForm
-      title="Set site limit"
-      lead={`${activeSites} ${siteType}${activeSites === 1 ? "site" : "sites"} active now.${exemption}`}
-      submit="Save limit"
-      onSave={() =>
-        mutation.mutateAsync({
-          license: license.id,
-          activation_limit: unlimited || limit.trim() === "" ? null : Number(limit),
-        })
+      title="Set activation limit"
+      lead={
+        <>
+          Sites and devices share the limit for each product.
+          {license.site_exemption && " Local and staging sites do not count."}
+        </>
       }
+      submit="Save limit"
+      onSave={() => mutation.mutateAsync({ license: license.id, activation_limit: next })}
     >
       {(error) => (
         <>
           <Field
-            label={license.site_exemption ? "Production sites" : "Sites"}
+            label="Activations per product"
             help={
-              unlimited || !limit || Number(limit) >= activeSites
-                ? "An empty field means no limit."
-                : "Sites over the new limit stay active. New sites are refused until one is freed."
+              over
+                ? `This puts ${count(over, "product")} over the limit. Existing sites and devices stay active. New activations need a free slot.`
+                : "An empty field means no limit."
             }
             error={error}
           >
@@ -373,6 +380,14 @@ function SetLimit({ license, activeSites }: { license: License; activeSites: num
             />
             Unlimited
           </label>
+          <div>
+            <h3 className="mb-2 font-medium">Current usage</h3>
+            {usage.devices.error ? (
+              <LoadFailure error={usage.devices.error} retry={() => void usage.devices.refetch()} />
+            ) : (
+              <ActivationUsage usage={usage} limit={license.activation_limit} />
+            )}
+          </div>
         </>
       )}
     </ActionForm>
