@@ -53,7 +53,9 @@ export function ActivationUsage({
 }) {
   const products = useOp("products.list", {});
   const { rows } = usage;
-  if (usage.pending) return <Skeleton label="Loading activations…" />;
+  if (usage.pending || (rows && rows.length > 1 && products.isPending)) {
+    return <Skeleton label="Loading activations…" />;
+  }
   if (!rows) return <p className="text-muted">Usage unavailable.</p>;
   const names = new Map(products.data?.products.map(({ id, name }) => [id, name]));
 
