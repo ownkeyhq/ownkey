@@ -166,11 +166,11 @@ test("a test purchase promises no updates and says when a live payment starts", 
   assert.equal(yearly.billing, "Canceled. Paid until Dec 31, 2099.");
   assert.equal(
     yearly.billingNotice,
-    "You pay now, a year of updates starts on the payment date, and you keep the same key. Then it renews every year until you cancel.",
+    "A live payment adds a year of updates from its date, and you keep the same key. Then it renews every year until you cancel.",
   );
   assert.equal(
     licenseState({ ...license, plan: { interval: "month", interval_count: 3 } }).billingNotice,
-    "You pay now, 3 months of updates start on the payment date, and you keep the same key. Then it renews every 3 months until you cancel.",
+    "A live payment adds 3 months of updates from its date, and you keep the same key. Then it renews every 3 months until you cancel.",
   );
   const lifetime = licenseState({ ...license, paid_until: null, subscription: null });
   assert.equal(lifetime.billing, "One-time purchase.");

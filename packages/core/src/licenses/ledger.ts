@@ -29,8 +29,13 @@ export function importedPaymentCutoff(licenseId: SQL, requireUnlinkedPeriod = fa
 const ledgerPayment = (alias: string) => {
   const payment = sql.raw(alias);
   const cutoff = importedPaymentCutoff(sql`${payment}.license_id`);
+  // An import from a sandbox store covers no live payment.
+  const testImport = isTestPayment(
+    sql`(SELECT payment_id FROM license_periods WHERE id = 'per_' || substr(${payment}.license_id, 5))`,
+  );
   return sql`${payment}.kind IN ('new', 'renewal') AND (
-    (${payment}.imported_at IS NULL AND NOT coalesce(${cutoff} >= ${payment}.paid_at, 0))
+    (${payment}.imported_at IS NULL AND NOT (coalesce(${cutoff} >= ${payment}.paid_at, 0)
+      AND ${testImport} <= ${isTestPayment(sql`${payment}.id`)}))
     OR (${payment}.imported_at IS NOT NULL AND EXISTS (
       SELECT 1 FROM subscriptions s JOIN external_refs r ON r.connection_id = s.connection_id
       WHERE s.license_id = ${payment}.license_id AND s.seller_id = ${payment}.seller_id

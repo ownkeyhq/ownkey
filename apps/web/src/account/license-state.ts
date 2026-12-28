@@ -11,12 +11,12 @@ function renewalTerms(
   if (plan.interval === null) return "";
   const one = plan.interval_count === 1;
   const every = one ? plan.interval : `${plan.interval_count} ${plan.interval}s`;
-  // A live payment does not start after time bought through a sandbox connection.
+  // Renew can open a sandbox checkout, so the text names the payment that adds updates.
   const added = test_purchase
-    ? `${one ? "a " : ""}${every} of updates ${one ? "starts" : "start"} on the payment date`
-    : `another ${every} ${one ? "is" : "are"} added after ${end}`;
+    ? `A live payment adds ${one ? "a " : ""}${every} of updates from its date`
+    : `You pay now, another ${every} ${one ? "is" : "are"} added after ${end}`;
   const key = key_visible === true ? ", and you keep the same key" : "";
-  return `You pay now, ${added}${key}. Then it renews every ${every} until you cancel.`;
+  return `${added}${key}. Then it renews every ${every} until you cancel.`;
 }
 
 export function licenseState(license: License, providerLabel: string | null = null) {

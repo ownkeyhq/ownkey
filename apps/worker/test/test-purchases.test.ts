@@ -462,6 +462,36 @@ describe("rule-07: live and sandbox payments on one license", () => {
     ]);
   });
 
+  it("cancels the replaced live subscription when a later sandbox payment arrives first", async () => {
+    const { license, sub: replaced } = await buy("live", at(-40));
+    const current = renewal("live", await subscribe("live", license.id), at(-20));
+    await renewal("sandbox", await subscribe("sandbox", license.id), at(-10)).deliver();
+    await current.deliver();
+    await expectEventsProcessed();
+    expect(await subscriptionOf(replaced.id)).toEqual({
+      status: "canceled",
+      cancel_at_period_end: 1,
+    });
+  });
+
+  it("keeps the period of a live payment when a sandbox store is imported later", async () => {
+    const { license } = await buy("sandbox", at(-40));
+    const liveSub = await subscribe("live", license.id);
+    const paidAt = at(-10);
+    const paid = renewal("live", liveSub, paidAt);
+    await paid.deliver();
+    // The import replaces the periods of its own payments with one read from the store.
+    await env.DB.prepare(
+      `UPDATE license_periods SET id = 'per_' || substr(license_id, 5), ends_at = ?, created_at = ?
+        WHERE license_id = ? AND payment_id IN (SELECT id FROM payments WHERE connection_id = ?)`,
+    )
+      .bind(at(500), at(0), license.id, world.connection)
+      .run();
+    await renewal("live", liveSub, at(-5)).deliver();
+    expect(await periodOf(paid.id)).toEqual({ starts_at: paidAt, ends_at: plusYears(paidAt, 1) });
+    expect(await fileAccess(license.id, at(300))).toBe("open");
+  });
+
   it("starts a live payment on its date after a sandbox plan switch that added time", async () => {
     const { license } = await buy("sandbox", at(-40));
     seq += 1;

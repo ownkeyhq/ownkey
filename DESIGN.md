@@ -324,7 +324,7 @@ and keys and versions use monospace.
 | Paused | | Billing shows the pause. Download is primary. When paying resumes the subscription, Billing offers Renew and says the card is charged at once. |
 | Expired | Expired | Show the end date. Renew is primary when available, and says the card is charged at once when it resumes a paused subscription. Plans with lifetime download rights retain the latest download. |
 | Disabled | Disabled | Explain the known cause and provide support guidance. |
-| Test purchase | Test purchase | The bar says downloads and updates open after a live payment. Billing promises no updates and says a live payment starts on its date. Replaces every status except Disabled and Expired without lifetime download rights. |
+| Test purchase | Test purchase | The bar says downloads and updates open after a live payment. Billing promises no updates and says a live payment adds updates from its date. Replaces every status except Disabled and Expired without lifetime download rights. |
 | Lifetime | | Billing identifies the one-time purchase. Download is primary. |
 
 A visible status has a 6px dot and a text label. The status, one sentence about it and its

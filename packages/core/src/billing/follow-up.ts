@@ -58,8 +58,12 @@ export async function afterOrder(
     .limit(1);
   // A subscription that left the key for a sales-only product has billing dates of its own.
   if (sub && sub.licenseId !== null && sub.status !== "ended") {
-    if (!(await replacedLater(ctx, row.licenseId, sub.id))) {
-      await cancelOtherSubscriptions(ctx, row.licenseId, sub.id, connection.mode);
+    // In production, a sandbox payment neither replaces nor cancels a live subscription.
+    const production = ctx.keyMode === "live";
+    const rivals = production && connection.mode === "live" ? "live" : ctx.providerMode;
+    const replaced = production && connection.mode === "sandbox" ? "sandbox" : ctx.providerMode;
+    if (!(await replacedLater(ctx, row.licenseId, sub.id, rivals))) {
+      await cancelOtherSubscriptions(ctx, row.licenseId, sub.id, replaced);
     }
     const due = row.paidUntil;
     const move = adapterFor(connection).moveNextCharge;
@@ -89,7 +93,12 @@ export async function afterOrder(
 
 // The provider's payment times decide which subscription replaced which, whatever order their
 // webhooks arrived in: a subscription whose first payment is later replaced this one.
-async function replacedLater(ctx: OpContext, licenseId: string, subscriptionId: string) {
+async function replacedLater(
+  ctx: OpContext,
+  licenseId: string,
+  subscriptionId: string,
+  mode: ConnectionRow["mode"] | undefined,
+) {
   const row = await ctx.d1
     .prepare(
       `WITH starts AS (
@@ -106,7 +115,7 @@ async function replacedLater(ctx: OpContext, licenseId: string, subscriptionId: 
          AND other.first_paid > me.first_paid
        LIMIT 1`,
     )
-    .bind(licenseId, ctx.providerMode ?? null, ctx.providerMode ?? null, subscriptionId)
+    .bind(licenseId, mode ?? null, mode ?? null, subscriptionId)
     .first<{ later: number }>();
   return row !== null;
 }
@@ -115,10 +124,8 @@ async function cancelOtherSubscriptions(
   ctx: OpContext,
   licenseId: string,
   keep: string,
-  paidThrough: ConnectionRow["mode"],
+  mode: OpContext["providerMode"],
 ): Promise<void> {
-  // In production, a sandbox payment never cancels a subscription that charges real money.
-  const mode = ctx.keyMode === "live" && paidThrough === "sandbox" ? paidThrough : ctx.providerMode;
   const others = await ctx.db
     .select({ sub: subscriptions, connection: connectionColumns })
     .from(subscriptions)
