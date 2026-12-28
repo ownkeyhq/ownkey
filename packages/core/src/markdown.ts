@@ -31,13 +31,18 @@ const maxNesting = 4;
 
 class InstructionTokenizer extends Tokenizer {
   private nesting = 0;
+  private inQuote = false;
 
   override blockquote(src: string) {
-    // A quote prints as source text, so the inline Markdown inside it is never needed.
+    // A quote prints as source text, so the inline Markdown of quotes inside it is never needed.
+    // The outer quote keeps its own: an HTML link left open there changes the text after it.
+    const { inQuote } = this;
     const { inlineQueue } = this.lexer;
     const queued = inlineQueue.length;
+    this.inQuote = true;
     const quote = this.nested(() => super.blockquote(src));
-    inlineQueue.length = queued;
+    this.inQuote = inQuote;
+    if (inQuote) inlineQueue.length = queued;
     return quote;
   }
 

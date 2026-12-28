@@ -132,4 +132,10 @@ it("does not parse inline Markdown inside quotes, which print as source text", (
   for (let i = 0; i < 20; i++) renderInstructions(input);
   expect(performance.now() - started).toBeLessThan(500);
   expect(renderInstructions("> **a**\n\n**b**")).toBe("<p>&gt; **a**</p><p><strong>b</strong></p>");
+  // An HTML link open at the edge of a quote decides whether the next address is a link.
+  const address = "\n\nhttps://example.com";
+  const closed = 'Click <a href="x">here\n\n> or here</a>';
+  const open = '> Click <a href="x">here';
+  expect(renderInstructions(closed + address)).toContain('<a href="https://example.com/"');
+  expect(renderInstructions(open + address)).not.toContain("<a href");
 });
