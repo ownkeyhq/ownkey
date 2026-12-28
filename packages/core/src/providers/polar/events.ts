@@ -990,6 +990,7 @@ async function orderPaid(
   ) {
     out.push(
       ...(await planChangeRecords(
+        ctx,
         s,
         {
           subscriptionId: sub.id,
@@ -1397,6 +1398,7 @@ export async function applyPolarEvent(
     try {
       let processedWhen: SQL | undefined;
       const planChange = await planChangeRecords(
+        ctx,
         s,
         {
           subscriptionId: sub.id,

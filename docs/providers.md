@@ -229,7 +229,9 @@ worker test in `apps/worker/test` that fakes the provider API through `ctx.fetch
 2. Signature. A signed test event is recorded once; a tampered, unsigned or replayed one is
    refused or deduplicated.
 3. Purchase. Map a plan, open `checkouts.createForPlan`, pay with a sandbox card, and check one
-   payment, one license, one period and the key email.
+   payment, one license, one period and the key email. In production the key works, but a sandbox
+   purchase opens no release files ([rule-12](../SPEC.md#rule-12)). Check downloads and updates on
+   staging. On a plan with an interval, a manual period also opens them in production.
 4. Renewal. Let the sandbox renew the subscription, or open `account.renew` on an expired
    license. Check one `renewal` payment, one added period on the same key, and the next charge
    at `paid_until`.

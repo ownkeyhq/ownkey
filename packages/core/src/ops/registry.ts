@@ -57,6 +57,14 @@ export class Refusal extends Error {
   }
 }
 
+export function testPurchaseRefusal() {
+  return new Refusal(
+    "test_purchase",
+    "This is a test purchase. Release files open only for time paid through a live connection",
+    403,
+  );
+}
+
 export type OpResult = { ok: true; data: unknown } | { ok: false; error: Refusal };
 
 const opName = /^[a-z][a-zA-Z]*(\.[a-z][a-zA-Z]*)+$/;

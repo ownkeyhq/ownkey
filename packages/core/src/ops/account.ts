@@ -39,7 +39,7 @@ import {
 } from "../db/schema";
 import { downloadLinkSeconds } from "../downloads/token";
 import { sendLoginLink } from "../emails/service";
-import { accessStateAt, mayDownload, paymentGraceUntil } from "../licenses/access";
+import { accessStateAt, fileDenial, fileStateAt, paymentGraceUntil } from "../licenses/access";
 import { deviceLabel, siteActivation, siteColumns } from "../licenses/activations";
 import { hiddenBuyerPlans } from "../licenses/key-visibility";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
@@ -50,7 +50,7 @@ import { receiptUrl } from "../providers/receipt-url";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
-import { defineOp, Refusal } from "./registry";
+import { defineOp, Refusal, testPurchaseRefusal } from "./registry";
 import { accountReleases, latestFor, version } from "./releases";
 import { id, timestamps, withProductFields } from "./shared";
 
@@ -112,6 +112,10 @@ const accountLicenseOut = z.object({
   }),
   status: z.enum(["valid", "expired", "disabled"]),
   trial: z.literal(true).optional(),
+  test_purchase: z
+    .literal(true)
+    .optional()
+    .describe("release files are closed because a sandbox connection paid for this time"),
   paid_until: z.string().nullable().describe("null = lifetime"),
   payment_grace_until: z.iso.datetime().optional(),
   support_until: z.string().nullable(),
@@ -174,7 +178,12 @@ function customerId(ctx: OpContext): string {
 
 async function ownLicense(ctx: OpContext, licenseId: string, now = ctx.now()) {
   const [row] = await ctx.db
-    .select({ license: licenses, plan: plans, state: accessStateAt(now.toISOString()) })
+    .select({
+      license: licenses,
+      plan: plans,
+      state: accessStateAt(now.toISOString()),
+      fileState: fileStateAt(now.toISOString(), ctx),
+    })
     .from(licenses)
     .innerJoin(plans, eq(plans.id, licenses.planId))
     .innerJoin(products, eq(products.id, licenses.productId))
@@ -303,16 +312,18 @@ function customerPayments(
 }
 
 function requireDownload(
-  { license, state, plan }: Awaited<ReturnType<typeof ownLicense>>,
+  { license, state, fileState, plan }: Awaited<ReturnType<typeof ownLicense>>,
   explicitVersion: boolean,
 ) {
-  if (
-    explicitVersion
-      ? state !== "valid"
-      : !mayDownload({ state, source: license.source, downloads: plan.downloads })
-  ) {
-    throw new Refusal("not_allowed", "Downloads stopped when this license expired", 403);
-  }
+  const denial = fileDenial({
+    state,
+    fileState,
+    source: license.source,
+    downloads: plan.downloads,
+  });
+  if (explicitVersion ? fileState === "valid" : denial === null) return;
+  if (denial === "test_purchase" || state === "valid") throw testPurchaseRefusal();
+  throw new Refusal("not_allowed", "Downloads stopped when this license expired", 403);
 }
 
 const accountInput = z.object({ brand: z.string().min(1).max(80) });
@@ -329,6 +340,7 @@ async function ownedLicenses(ctx: OpContext, brand: string, now: Date) {
         license: licenses,
         plan: plans,
         state: accessStateAt(now.toISOString()),
+        fileState: fileStateAt(now.toISOString(), ctx),
         graceUntil: paymentGraceUntil(now.toISOString()),
         eddBound: eddLicenseBinding(ctx.db, ctx.auth.sellerId),
         historyAvailable: sql<boolean>`exists (
@@ -411,17 +423,22 @@ async function accountOf(
   ]);
   const entriesRead = Promise.all(
     rows.map(async (row) => {
-      const { license, plan, eddBound, state } = row;
+      const { license, plan, eddBound, state, fileState } = row;
+      const denial = fileDenial({
+        state,
+        fileState,
+        source: license.source,
+        downloads: plan.downloads,
+      });
       const terms = await Promise.all([
         renewability(ctx, license.id),
         liveSubscription(ctx, license.id),
-        plan.kind === "single" &&
-        mayDownload({ state, source: license.source, downloads: plan.downloads })
+        plan.kind === "single" && denial === null
           ? latestFor(ctx, license.productId, license.planId)
           : Promise.resolve(null),
         renewalPrice(ctx, license, plan, Boolean(eddBound)),
       ]);
-      return { ...row, terms };
+      return { ...row, denial, terms };
     }),
   );
   const [[sites, devices, paymentHistory], bundleFiles, entries] = await Promise.all([
@@ -430,7 +447,7 @@ async function accountOf(
     entriesRead,
   ]);
   const out = [];
-  for (const { license, plan, product, state, graceUntil, terms } of entries) {
+  for (const { license, plan, product, state, denial, graceUntil, terms } of entries) {
     const [r, live, latest, renewal] = terms;
     out.push({
       id: license.id,
@@ -449,6 +466,7 @@ async function accountOf(
       },
       status: state,
       ...(license.source === "trial" ? { trial: true as const } : {}),
+      ...(denial === "test_purchase" ? { test_purchase: true as const } : {}),
       paid_until: license.paidUntil,
       ...(graceUntil === null ? {} : { payment_grace_until: graceUntil }),
       support_until: license.supportUntil,

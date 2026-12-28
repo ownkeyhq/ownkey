@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import {
   type ConnectionRow,
   connectionColumns,
@@ -8,6 +8,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { enqueueEmails, queuedEmailsOfLicense } from "../emails/service";
+import { livePeriods, paidUntilOf } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { adapterFor } from "../providers/adapter";
@@ -21,7 +22,14 @@ export async function afterOrder(
   followUp: OrderFollowUp,
 ): Promise<void> {
   const [row] = await ctx.db
-    .select({ licenseId: licenses.id, paidUntil: licenses.paidUntil })
+    .select({
+      licenseId: licenses.id,
+      // Time bought through a sandbox connection does not delay a live charge.
+      paidUntil:
+        connection.mode === "sandbox"
+          ? licenses.paidUntil
+          : sql<string | null>`${paidUntilOf(livePeriods)}`,
+    })
     .from(payments)
     .innerJoin(licenses, eq(licenses.id, payments.licenseId))
     .where(
@@ -50,8 +58,18 @@ export async function afterOrder(
     .limit(1);
   // A subscription that left the key for a sales-only product has billing dates of its own.
   if (sub && sub.licenseId !== null && sub.status !== "ended") {
-    if (!(await replacedLater(ctx, row.licenseId, sub.id))) {
-      await cancelOtherSubscriptions(ctx, row.licenseId, sub.id);
+    // In production, live and sandbox subscriptions replace each other apart, and a sandbox
+    // payment cancels no live one.
+    const modes =
+      ctx.keyMode !== "live"
+        ? [ctx.providerMode]
+        : connection.mode === "live"
+          ? (["live", "sandbox"] as const)
+          : (["sandbox"] as const);
+    for (const mode of modes) {
+      if (!(await replacedLater(ctx, row.licenseId, sub.id, mode))) {
+        await cancelOtherSubscriptions(ctx, row.licenseId, sub.id, mode);
+      }
     }
     const due = row.paidUntil;
     const move = adapterFor(connection).moveNextCharge;
@@ -81,24 +99,28 @@ export async function afterOrder(
 
 // The provider's payment times decide which subscription replaced which, whatever order their
 // webhooks arrived in: a subscription whose first payment is later replaced this one.
-async function replacedLater(ctx: OpContext, licenseId: string, subscriptionId: string) {
+async function replacedLater(
+  ctx: OpContext,
+  licenseId: string,
+  subscriptionId: string,
+  mode: ConnectionRow["mode"] | undefined,
+) {
   const row = await ctx.d1
     .prepare(
       `WITH starts AS (
          SELECT p.connection_id, p.external_subscription_id AS sub, min(p.paid_at) AS first_paid
          FROM payments p
          WHERE p.license_id = ? AND p.external_subscription_id IS NOT NULL AND p.kind IN ('new', 'renewal')
-           AND (? IS NULL OR EXISTS (
-             SELECT 1 FROM connections c WHERE c.id = p.connection_id AND c.mode = ?
-           ))
          GROUP BY p.connection_id, p.external_subscription_id)
-       SELECT 1 AS later FROM starts other JOIN subscriptions mine ON mine.id = ?
+       SELECT 1 AS later FROM starts other
+       JOIN connections c ON c.id = other.connection_id AND (? IS NULL OR c.mode = ?)
+       JOIN subscriptions mine ON mine.id = ?
        JOIN starts me ON me.connection_id = mine.connection_id AND me.sub = mine.external_subscription_id
        WHERE NOT (other.connection_id = me.connection_id AND other.sub = me.sub)
          AND other.first_paid > me.first_paid
        LIMIT 1`,
     )
-    .bind(licenseId, ctx.providerMode ?? null, ctx.providerMode ?? null, subscriptionId)
+    .bind(licenseId, mode ?? null, mode ?? null, subscriptionId)
     .first<{ later: number }>();
   return row !== null;
 }
@@ -107,6 +129,7 @@ async function cancelOtherSubscriptions(
   ctx: OpContext,
   licenseId: string,
   keep: string,
+  mode: ConnectionRow["mode"] | undefined,
 ): Promise<void> {
   const others = await ctx.db
     .select({ sub: subscriptions, connection: connectionColumns })
@@ -118,7 +141,7 @@ async function cancelOtherSubscriptions(
         ne(subscriptions.id, keep),
         inArray(subscriptions.status, ["active", "past_due", "paused"]),
         eq(subscriptions.cancelAtPeriodEnd, false),
-        ctx.providerMode === undefined ? undefined : eq(connections.mode, ctx.providerMode),
+        mode === undefined ? undefined : eq(connections.mode, mode),
       ),
     );
   for (const { sub, connection } of others) {

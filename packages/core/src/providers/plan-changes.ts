@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
-import { type Statement, statement } from "../licenses/ledger";
+import { isTestPayment, type Statement, statement } from "../licenses/ledger";
+import type { OpContext } from "../ops/context";
 
 export class PermanentError extends Error {}
 
@@ -30,6 +31,7 @@ interface Snapshot {
 }
 
 export async function planChangeRecords(
+  { keyMode }: Pick<OpContext, "keyMode">,
   s: Scope,
   {
     subscriptionId,
@@ -53,6 +55,14 @@ export async function planChangeRecords(
   ).first<{ plan_id: string }>();
   if (!current) return [];
   const plan = await findPlan(current.plan_id);
+  // In production, a sandbox subscription cannot move a license that also has live time.
+  const testPlanOfLiveLicense =
+    keyMode !== "live"
+      ? sql`0`
+      : sql`EXISTS (SELECT 1 FROM connections
+      WHERE id = ${s.connectionId} AND mode = 'sandbox')
+    AND EXISTS (SELECT 1 FROM license_periods p
+      WHERE p.license_id = licenses.id AND NOT ${isTestPayment(sql`p.payment_id`)})`;
   if (plan === undefined) return [];
   if (plan === null) throw new UnmappedPlanError(`${target} has no plan in Ownkey`);
   return [
@@ -62,6 +72,7 @@ export async function planChangeRecords(
         activation_limit = ${plan.activationLimit}, locked_renewal_amount = ${plan.renewalAmount},
         locked_renewal_currency = ${plan.currency}, updated_at = ${s.now}
         WHERE id = (${license}) AND seller_id = ${s.sellerId} AND plan_id <> ${plan.id}
+          AND NOT (${testPlanOfLiveLicense})
           ${plan.preserveCurrentPlanWhen ? sql`AND NOT (${plan.preserveCurrentPlanWhen})` : sql``}`,
     ),
   ];

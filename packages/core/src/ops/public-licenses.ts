@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { type LicenseForProduct, mayDownload, type ProductRef } from "../licenses/access";
+import {
+  fileDenial,
+  type LicenseForProduct,
+  mayDownload,
+  type ProductRef,
+} from "../licenses/access";
 import {
   type ActivateResult,
   activate,
@@ -20,7 +25,7 @@ import {
   updateInfo,
 } from "../licenses/service";
 import type { OpContext } from "./context";
-import { defineOp, parseInput, Refusal } from "./registry";
+import { defineOp, parseInput, Refusal, testPurchaseRefusal } from "./registry";
 
 const key = z.string().min(1).max(200).describe("the license key");
 const siteUrl = z.string().min(1).max(500).describe("the site's home URL");
@@ -153,6 +158,10 @@ export const publicLicenseOps = [
       version: z.string().nullable().describe("null when there is no published stable release"),
       notes: z.string().nullable(),
       download_link: z.string().nullable().describe("null when no download is available"),
+      download_denied: z
+        .literal("test_purchase")
+        .optional()
+        .describe("set when the license was paid only through a sandbox connection"),
     }),
     http: { method: "POST", path: "/v1/products/{product_id}/update" },
     handler: async (ctx, input) => {
@@ -163,9 +172,9 @@ export const publicLicenseOps = [
       if (product === null) return { version: null, notes: null, download_link: null };
       if (isLemonKey(key.trim()) && (await ctx.proxySellerId?.()) === product.sellerId) {
         if (license === null) throw await legacyLicenseNotFound(ctx, product, key);
-        if (!mayDownload(license)) {
-          throw activationRefusal(license.state === "disabled" ? "disabled" : "expired");
-        }
+        const denial = fileDenial(license);
+        if (denial === "test_purchase") throw testPurchaseRefusal();
+        if (denial !== null) throw activationRefusal(denial);
         // A release yanked at another edge can still be in the local release cache.
         const info = await updateInfo({ ...ctx, cache: null }, product, license, now);
         return { version: info.version, notes: null, download_link: info.downloadLink };

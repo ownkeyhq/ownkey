@@ -92,6 +92,8 @@ state. License access follows the ledger and the rules below.
 ### Renewal date rule (the same for every provider)
 
 * A new live payment adds one plan interval (calendar months or years, not a day count) to the later of the payment's `paid_at` and the current `paid_until`. The interval is copied onto the period, so a later plan change does not alter old periods.
+* A live payment does not start after time bought through a sandbox connection. It keeps its full length and starts at the later of its `paid_at` and the end of the live, manual, or imported time. The next charge of a live subscription moves to the end of that time.
+* In production, a sandbox payment does not cancel a live subscription on the same license.
 * Renewing early loses nothing: the customer pays earlier, the new period starts at the old `paid_until`.
 * A lapsed license renews from the payment date. The customer does not pay for the time they had no
   updates.
@@ -185,6 +187,9 @@ An EDD-bound license's renewal route:
 ### Upgrades
 
 An upgrade (for example Personal to Agency) changes the plan on the same key. The provider's subscription changes product with proration where the provider supports it, otherwise the customer pays the prorated difference as a one-time `upgrade` checkout. An upgrade payment adds no time: `paid_until` stays, the new activation limit applies at once, and the locked price becomes the new plan's `renewal_amount`.
+
+In production, a plan change on a sandbox subscription does not move a license that also has live,
+manual, or imported time.
 
 A Polar product switch that resolves to the license's current plan keeps the license's terms. For a
 Polar subscription linked to its Lemon Squeezy predecessor, an equivalent plan also keeps the existing

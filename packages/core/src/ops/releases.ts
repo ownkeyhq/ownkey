@@ -25,7 +25,7 @@ import { noPendingRemoval, removalRecorded, removeReleaseAsset } from "../releas
 import { compareVersions, isVersion } from "../releases/semver";
 import { type NewAsset, storeAsset } from "../releases/store";
 import type { Db, OpContext } from "./context";
-import { defineOp, Refusal } from "./registry";
+import { defineOp, Refusal, testPurchaseRefusal } from "./registry";
 import { chunks, findProduct, id, isoTime, nowIso, ref, timestamps, unique } from "./shared";
 
 const channel = z.enum(["stable", "beta"]);
@@ -831,9 +831,11 @@ export const releaseOps = [
         input.asset,
         input.license_id,
         now,
+        ctx,
         ctx.auth.sellerId,
       );
       if (!access.ok) {
+        if (access.denial === "test_purchase") throw testPurchaseRefusal();
         if (access.denial === "asset")
           throw new Refusal("not_found", `No asset "${input.asset}"`, 404);
         throw new Refusal("forbidden", `This file cannot be downloaded (${access.denial})`, 403);

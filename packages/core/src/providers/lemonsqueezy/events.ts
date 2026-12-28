@@ -252,6 +252,7 @@ export async function applyWebhook(
       variantId !== null &&
       (name === "subscription_updated" || name === "subscription_plan_changed")
         ? await planChangeRecords(
+            ctx,
             s,
             {
               subscriptionId: sub.id,

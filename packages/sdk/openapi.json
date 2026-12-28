@@ -18286,6 +18286,11 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "download_denied": {
+                      "description": "set when the license was paid only through a sandbox connection",
+                      "type": "string",
+                      "const": "test_purchase"
                     }
                   },
                   "required": [
@@ -26253,6 +26258,11 @@
                             "type": "boolean",
                             "const": true
                           },
+                          "test_purchase": {
+                            "description": "release files are closed because a sandbox connection paid for this time",
+                            "type": "boolean",
+                            "const": true
+                          },
                           "paid_until": {
                             "description": "null = lifetime",
                             "type": [
@@ -26890,6 +26900,11 @@
                             ]
                           },
                           "trial": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "test_purchase": {
+                            "description": "release files are closed because a sandbox connection paid for this time",
                             "type": "boolean",
                             "const": true
                           },
