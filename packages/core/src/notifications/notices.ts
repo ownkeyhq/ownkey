@@ -87,8 +87,8 @@ export function subscriptionNotices(
         WHERE sub.connection_id = ${s.connectionId}
           AND sub.external_subscription_id = ${externalSubscriptionId}
           AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${snapshotAt}
-            OR (sub.provider_updated_at = ${snapshotAt} AND ${refreshSameTime}))
-          AND ${before} AND ${applicable}`,
+            OR (sub.provider_updated_at = ${snapshotAt} AND (${refreshSameTime})))
+          AND (${before}) AND (${applicable})`,
     );
   const out: Statement[] = [];
   if (next.canceled) {
