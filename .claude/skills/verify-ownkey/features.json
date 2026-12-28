@@ -1519,6 +1519,9 @@
                   "pending": 1,
                   "variant_without_plan": 1,
                   "bundle_variant": 0,
+                  "versions_without_file": [
+                    { "product": "Aspect", "version": "1.4.0", "plans": ["Personal", "Freelancer"] }
+                  ],
                   "products": []
                 },
                 "records": {
@@ -1541,6 +1544,7 @@
         "role=dialog >> tr:has-text(\"Support Package\") >> text=\"No match\"",
         "role=dialog >> tr:has-text(\"Aspect Magazine Theme\") >> text=\"1 plan, 1 new\"",
         "role=dialog >> text=\"1 to import\"",
+        "role=dialog >> li:has-text(\"Aspect 1.4.0: Personal, Freelancer\")",
         "role=dialog >> text=\"Products without a match are skipped with their plans, files and keys. Give the Ownkey product the same name or slug as in Lemon Squeezy, then run the dry run again.\""
       ],
       "code": [

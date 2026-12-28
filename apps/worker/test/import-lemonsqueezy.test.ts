@@ -589,6 +589,18 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(forAgency.body.asset.filename).toBe("agency-addon.zip");
   });
 
+  it("names the versions some plans have no file for, before and after the import", async () => {
+    fake.removeFile("200002", "300002");
+    const gaps = [{ product: "Ghost Kit Pro", version: "3.8.0", plans: ["Personal"] }];
+    const planned = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/plan", {
+      connection: ghostKit,
+      parts: ["catalog", "files"],
+    });
+    expect(planned.body.files.versions_without_file).toEqual(gaps);
+    const imported = await runUntilDone(ghostKit);
+    expect(imported.runs[1].report.versions_without_file).toEqual(gaps);
+  });
+
   it("resumes after a failed download and adopts an R2 object a crashed run left without a row", async () => {
     fake.failing.add("300003");
     const first = await runUntilDone(ghostKit);

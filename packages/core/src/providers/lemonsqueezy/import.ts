@@ -52,10 +52,18 @@ export interface Counts {
   [name: string]: number;
 }
 
+/** A version that some plans of the product have no published file for. */
+interface VersionGap {
+  product: string;
+  version: string;
+  plans: string[];
+}
+
 export interface Report {
   unmapped: { ls_product_id: string; name: string; candidates: string[] }[];
   unplaced: { ls_file_id: string; name: string; reason: string }[];
   failed: { ls_file_id: string; name: string; error: string }[];
+  versions_without_file?: VersionGap[];
   selected_parts?: Part[];
   pending?: true;
   stalled?: true;
@@ -267,19 +275,54 @@ interface PendingFile extends LsFile {
   planId: string;
 }
 
+interface ProductFiles {
+  name: string;
+  /** Plan names by id, or by variant id for a plan the catalog part has yet to create. */
+  plans: Map<string, string>;
+  /** The plans with a published file, by version. */
+  versions: Map<string, Set<string>>;
+}
+
 async function listFiles(s: Session) {
   const lsProducts = await fetchProducts(s.client, s.connection.externalStoreId ?? "");
   const mapped = await mappedVariants(s);
+  const own = await brandProducts(s);
+  const planRows = await s.ctx.db
+    .select({ id: plans.id, name: plans.name })
+    .from(plans)
+    .where(eq(plans.sellerId, s.ctx.auth.sellerId));
+  const planNames = new Map(planRows.map((p) => [p.id, p.name]));
+  const byProduct = new Map<string, ProductFiles>();
+  function productFiles(id: string) {
+    const name = own.find((p) => p.id === id)?.name ?? id;
+    const product = byProduct.get(id) ?? { name, plans: new Map(), versions: new Map() };
+    byProduct.set(id, product);
+    return product;
+  }
+  for (const { productId, planId, bundle } of mapped.values()) {
+    if (!bundle) productFiles(productId).plans.set(planId, planNames.get(planId) ?? planId);
+  }
   const files: PendingFile[] = [];
   const skipped: LsFile[] = [];
   const bundled: LsFile[] = [];
   for (const product of lsProducts) {
+    const { productId } = matchProduct(product, own, s.map);
+    const sellable = sellableVariants(product);
     for (const variant of product.variants) {
       const target = mapped.get(variant.id);
+      let plan = target?.bundle ? undefined : target;
+      if (!target && productId !== null && sellable.includes(variant)) {
+        plan = { productId, planId: variant.id, bundle: false };
+        productFiles(productId).plans.set(variant.id, planNameOf(product, variant));
+      }
       for (const file of await fetchFiles(s.client, variant.id)) {
         if (!target) skipped.push(file);
         else if (target.bundle) bundled.push(file);
         else files.push({ ...file, lsProductId: product.id, ...target });
+        if (plan && file.version !== null && isVersion(file.version) && file.status !== "draft") {
+          const { versions } = productFiles(plan.productId);
+          versions.set(file.version, (versions.get(file.version) ?? new Set()).add(plan.planId));
+        }
       }
     }
   }
@@ -293,11 +336,24 @@ async function listFiles(s: Session) {
       ),
     );
   const done = new Set(seen.map((r) => r.externalId));
-  return { files, skipped, bundled, done };
+  return { files, skipped, bundled, done, planNames, byProduct };
+}
+
+function versionGaps(byProduct: Map<string, ProductFiles>): VersionGap[] {
+  return [...byProduct.values()].flatMap(({ name, plans, versions }) =>
+    [...versions]
+      .sort(([a], [b]) => compareVersions(b, a))
+      .map(([version, withFile]) => ({
+        product: name,
+        version,
+        plans: [...plans].filter(([id]) => !withFile.has(id)).map(([, plan]) => plan),
+      }))
+      .filter((gap) => gap.plans.length > 0),
+  );
 }
 
 export async function planFiles(s: Session) {
-  const { files, skipped, bundled, done } = await listFiles(s);
+  const { files, skipped, bundled, done, byProduct: listed } = await listFiles(s);
   const all = [...files, ...skipped, ...bundled];
   const byProduct = new Map<
     string,
@@ -323,6 +379,7 @@ export async function planFiles(s: Session) {
     pending: [...files, ...skipped].filter((f) => !done.has(f.id)).length,
     variant_without_plan: skipped.length,
     bundle_variant: bundled.length,
+    versions_without_file: versionGaps(listed),
     products: [...byProduct.entries()].map(([productId, p]) => ({
       product_id: productId,
       files: p.files,
@@ -682,14 +739,10 @@ async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, r
 }
 
 export async function runFiles(s: Session, counts: Counts, report: Report): Promise<boolean> {
-  const { files, bundled, done } = await listFiles(s);
+  const { files, bundled, done, planNames, byProduct } = await listFiles(s);
+  report.versions_without_file = versionGaps(byProduct);
   if (bundled.length > 0) counts.files_skipped_bundle = bundled.length;
   const pending = files.filter((f) => !done.has(f.id));
-  const planRows = await s.ctx.db
-    .select({ id: plans.id, name: plans.name })
-    .from(plans)
-    .where(eq(plans.sellerId, s.ctx.auth.sellerId));
-  const planNames = new Map(planRows.map((p) => [p.id, p.name]));
 
   const groups = new Map<string, PendingFile[]>();
   for (const file of pending) {
