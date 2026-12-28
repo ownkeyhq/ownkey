@@ -907,3 +907,46 @@ it("attaches a payment without overwriting a newer Paddle snapshot delivered bef
     .first();
   expect(result).toEqual({ status: "ended", linked: 1 });
 });
+
+it("creates a cancellation notice only for the subscription in the Paddle event", async () => {
+  const active = async () => {
+    const world = await setup();
+    const { checkout, transaction } = await open(world);
+    const sub = {
+      ...subscription(world, transaction.items),
+      custom_data: { ownkey_checkout_id: checkout.id },
+    };
+    const userId = newId("usr");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+        userId,
+        `${userId}@example.test`,
+      ),
+      env.DB.prepare(
+        "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+      ).bind(newId("sus"), world.seller.sellerId, userId),
+    ]);
+    await apply(world.connection, event("subscription.created", sub));
+    return { connection: world.connection, sub, userId };
+  };
+  const other = await active();
+  const own = await active();
+  await apply(
+    own.connection,
+    event("subscription.canceled", {
+      ...own.sub,
+      status: "canceled",
+      updated_at: "2026-04-15T12:00:00.000Z",
+    }),
+  );
+  const { results } = await env.DB.prepare(
+    `SELECT n.user_id, n.kind, s.external_subscription_id AS subscription
+     FROM notifications n JOIN subscriptions s ON s.id = n.subject_id
+     WHERE n.user_id IN (?, ?)`,
+  )
+    .bind(other.userId, own.userId)
+    .all();
+  expect(results).toEqual([
+    { user_id: own.userId, kind: "subscription_canceled", subscription: own.sub.id },
+  ]);
+});
