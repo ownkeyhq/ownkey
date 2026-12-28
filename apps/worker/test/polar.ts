@@ -134,7 +134,9 @@ export function fakeProviders() {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, path: `${url.host}${url.pathname}`, body });
     if (url.host === "api.lemonsqueezy.com") return new Response("{}", { status: 200 });
-    if (url.host !== "sandbox-api.polar.sh") throw new Error(`unexpected fetch ${url.host}`);
+    if (url.host !== "sandbox-api.polar.sh" && url.host !== "api.polar.sh") {
+      throw new Error(`unexpected fetch ${url.host}`);
+    }
     if (new Headers(init?.headers).get("authorization") !== `Bearer ${polarToken}`) {
       return new Response("{}", { status: 401 });
     }

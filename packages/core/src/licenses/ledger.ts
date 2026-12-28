@@ -60,8 +60,8 @@ function reversedAt(paymentId: SQL): SQL {
 
 // The latest end of the periods the chain does not own (imported, manual) that existed when
 // Ownkey recorded the payment, whatever their start.
-function fixedEnd(licenseId: SQL, recordedAt: SQL): SQL {
-  return sql`(SELECT max(f.ends_at) FROM license_periods f LEFT JOIN payments fp ON fp.id = f.payment_id WHERE f.license_id = ${licenseId} AND f.voided_at IS NULL AND f.ends_at IS NOT NULL AND f.created_at <= ${recordedAt} AND (fp.id IS NULL OR NOT (${ledgerPayment("fp")})))`;
+function fixedEnd(licenseId: SQL, recordedAt: SQL, test: SQL): SQL {
+  return sql`(SELECT max(f.ends_at) FROM license_periods f LEFT JOIN payments fp ON fp.id = f.payment_id WHERE f.license_id = ${licenseId} AND f.voided_at IS NULL AND f.ends_at IS NOT NULL AND f.created_at <= ${recordedAt} AND ${isTestPayment(sql`fp.id`)} <= ${test} AND (fp.id IS NULL OR NOT (${ledgerPayment("fp")})))`;
 }
 
 // A payment the import took over is no longer chained: its period, derived from its id, goes.
@@ -80,6 +80,10 @@ export function isTestPayment(paymentId: SQL): SQL {
   return sql`EXISTS (SELECT 1 FROM payments tp JOIN connections tc ON tc.id = tp.connection_id
     WHERE tp.id = ${paymentId} AND tc.mode = 'sandbox')`;
 }
+
+/** Periods paid live, added by hand or imported, as `p`. */
+export const livePeriods = sql`license_periods p WHERE p.license_id = licenses.id
+  AND NOT ${isTestPayment(sql`p.payment_id`)}`;
 
 export function paidUntilOf(periods: SQL): SQL {
   return sql`CASE
@@ -128,8 +132,9 @@ export function settle(
   // own period and moves no other. Time bought through a sandbox connection moves no live payment.
   const lid = sql.raw("(SELECT id FROM lic)");
   const earlier = sql`(SELECT max(json_extract(h.value, '$.e')) FROM json_each(chain.hist) h WHERE (json_extract(h.value, '$.g') IS NULL OR json_extract(h.value, '$.g') > pay.paid_at) AND json_extract(h.value, '$.t') <= pay.test)`;
-  const firstBase = sql`max(pay.paid_at, coalesce(${fixedEnd(lid, sql.raw("pay.recorded_at"))}, pay.paid_at))`;
-  const nextBase = sql`max(pay.paid_at, coalesce(${earlier}, pay.paid_at), coalesce(${fixedEnd(lid, sql.raw("pay.recorded_at"))}, pay.paid_at))`;
+  const fixed = fixedEnd(lid, sql.raw("pay.recorded_at"), sql.raw("pay.test"));
+  const firstBase = sql`max(pay.paid_at, coalesce(${fixed}, pay.paid_at))`;
+  const nextBase = sql`max(pay.paid_at, coalesce(${earlier}, pay.paid_at), coalesce(${fixed}, pay.paid_at))`;
   const endOf = (base: SQL) => addIntervalSql(base, sql.raw("pay.iv"), sql.raw("pay.ic"));
   const chain = statement(
     d1,

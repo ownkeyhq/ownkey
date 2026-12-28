@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import {
   type ConnectionRow,
   connectionColumns,
@@ -8,6 +8,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { enqueueEmails, queuedEmailsOfLicense } from "../emails/service";
+import { livePeriods, paidUntilOf } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { adapterFor } from "../providers/adapter";
@@ -21,7 +22,14 @@ export async function afterOrder(
   followUp: OrderFollowUp,
 ): Promise<void> {
   const [row] = await ctx.db
-    .select({ licenseId: licenses.id, paidUntil: licenses.paidUntil })
+    .select({
+      licenseId: licenses.id,
+      // Time bought through a sandbox connection does not delay a live charge.
+      paidUntil:
+        connection.mode === "sandbox"
+          ? licenses.paidUntil
+          : sql<string | null>`${paidUntilOf(livePeriods)}`,
+    })
     .from(payments)
     .innerJoin(licenses, eq(licenses.id, payments.licenseId))
     .where(
@@ -51,7 +59,7 @@ export async function afterOrder(
   // A subscription that left the key for a sales-only product has billing dates of its own.
   if (sub && sub.licenseId !== null && sub.status !== "ended") {
     if (!(await replacedLater(ctx, row.licenseId, sub.id))) {
-      await cancelOtherSubscriptions(ctx, row.licenseId, sub.id);
+      await cancelOtherSubscriptions(ctx, row.licenseId, sub.id, connection.mode);
     }
     const due = row.paidUntil;
     const move = adapterFor(connection).moveNextCharge;
@@ -107,7 +115,10 @@ async function cancelOtherSubscriptions(
   ctx: OpContext,
   licenseId: string,
   keep: string,
+  paidThrough: ConnectionRow["mode"],
 ): Promise<void> {
+  // In production, a sandbox payment never cancels a subscription that charges real money.
+  const mode = ctx.keyMode === "live" && paidThrough === "sandbox" ? paidThrough : ctx.providerMode;
   const others = await ctx.db
     .select({ sub: subscriptions, connection: connectionColumns })
     .from(subscriptions)
@@ -118,7 +129,7 @@ async function cancelOtherSubscriptions(
         ne(subscriptions.id, keep),
         inArray(subscriptions.status, ["active", "past_due", "paused"]),
         eq(subscriptions.cancelAtPeriodEnd, false),
-        ctx.providerMode === undefined ? undefined : eq(connections.mode, ctx.providerMode),
+        mode === undefined ? undefined : eq(connections.mode, mode),
       ),
     );
   for (const { sub, connection } of others) {

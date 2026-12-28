@@ -19,7 +19,7 @@ import {
 } from "../db/schema";
 import type { Db, OpContext } from "../ops/context";
 import { confirmedRenewalRef } from "../providers/paddle-classic/refs";
-import { isTestPayment, paidUntilOf } from "./ledger";
+import { livePeriods, paidUntilOf } from "./ledger";
 
 export function normalizeKey(key: string): string {
   return key.replace(/\s+/g, "").toUpperCase();
@@ -164,19 +164,20 @@ export function accessStateAt(now: string) {
 // release files. Other environments sell only through sandbox connections, so there it counts.
 export function fileStateAt(now: string, { keyMode }: Pick<OpContext, "keyMode">) {
   if (keyMode !== "live") return sql<FileState>`${accessStateAt(now)}`.as("file_state");
-  const periods = sql`license_periods p WHERE p.license_id = ${licenses.id}`;
-  const testPeriods = sql`EXISTS (SELECT 1 FROM ${periods} AND ${isTestPayment(sql`p.payment_id`)})`;
-  const livePeriods = sql`${periods} AND NOT ${isTestPayment(sql`p.payment_id`)}`;
+  // The join starts at the seller's sandbox connections, so without one no payment is read.
+  const testPeriods = sql`EXISTS (SELECT 1 FROM connections tc
+    CROSS JOIN payments tp ON tp.connection_id = tc.id AND tp.license_id = ${licenses.id}
+    CROSS JOIN license_periods p ON p.payment_id = tp.id
+    WHERE tc.seller_id = ${licenses.sellerId} AND tc.mode = 'sandbox')`;
   const paidUntil = sql`file.paid_until`;
   // D1 limits how deep one expression nests, so the date comes from a subquery.
   return sql<FileState>`(SELECT CASE
     WHEN ${licenses.disabledAt} IS NULL AND file.test
       AND NOT EXISTS (SELECT 1 FROM ${livePeriods} AND p.voided_at IS NULL) THEN 'test'
     ELSE ${stateAt(now, paidUntil, graceEligibleAt(now, paidUntil, sql`${connections.mode} <> 'sandbox'`))}
-  END FROM (SELECT ${testPeriods} AS test, CASE WHEN ${testPeriods}
-    THEN ${paidUntilOf(livePeriods)} ELSE ${licenses.paidUntil} END AS paid_until) file)`.as(
-    "file_state",
-  );
+  END FROM (SELECT test, CASE WHEN test THEN ${paidUntilOf(livePeriods)}
+    ELSE ${licenses.paidUntil} END AS paid_until
+    FROM (SELECT ${testPeriods} AS test)) file)`.as("file_state");
 }
 
 export function paymentGraceUntil(now: string) {

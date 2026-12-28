@@ -38,6 +38,7 @@ let world: PolarWorld;
 let live: string;
 let release: string;
 let asset: Json;
+let calls: ReturnType<typeof fakeProviders>["calls"];
 let seq = 0;
 
 async function request(
@@ -165,6 +166,7 @@ function renewal(mode: Mode, sub: Json, paidAt: string) {
             net: 4900,
           }),
         ),
+        environments.production,
       ),
   };
 }
@@ -185,12 +187,28 @@ async function fileAccess(license: string, when: string, keyMode: "live" | "test
   return access.ok ? "open" : access.denial;
 }
 
+const subscriptionOf = (id: string) =>
+  env.DB.prepare(
+    "SELECT status, cancel_at_period_end FROM subscriptions WHERE external_subscription_id = ?",
+  )
+    .bind(id)
+    .first();
+
+async function expectEventsProcessed() {
+  const { results } = await env.DB.prepare(
+    "SELECT type, error FROM provider_events WHERE connection_id IN (?, ?) AND status <> 'processed'",
+  )
+    .bind(live, world.connection)
+    .all();
+  expect(results).toEqual([]);
+}
+
 const paidUntil = (license: string) =>
   env.DB.prepare("SELECT paid_until FROM licenses WHERE id = ?").bind(license).first("paid_until");
 
 beforeEach(async () => {
   world = await seedPolarWorld();
-  fakeProviders();
+  calls = fakeProviders().calls;
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   vi.spyOn(env.EMAIL_QUEUE, "send").mockResolvedValue(undefined as never);
   vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
@@ -381,8 +399,10 @@ describe("rule-12: release files of a test purchase", () => {
 describe("rule-07: live and sandbox payments on one license", () => {
   it("does not extend file access of a paid license with a sandbox renewal", async () => {
     const paidAt = at(-100);
-    const { license } = await buy("live", paidAt);
+    const { license, sub } = await buy("live", paidAt);
     await renewal("sandbox", await subscribe("sandbox", license.id), at(-1)).deliver();
+    await expectEventsProcessed();
+    expect(await subscriptionOf(sub.id)).toEqual({ status: "active", cancel_at_period_end: 0 });
 
     expect(await paidUntil(license.id)).toBe(plusYears(paidAt, 2));
     const liveEnd = Date.parse(plusYears(paidAt, 1));
@@ -422,6 +442,45 @@ describe("rule-07: live and sandbox payments on one license", () => {
       expect(await fileAccess(license.id, new Date(liveEnd - day).toISOString())).toBe("open");
     },
   );
+
+  it("charges a live subscription again when its own paid time ends", async () => {
+    const paidAt = at(-40);
+    const { license, sub } = await buy("live", paidAt);
+    const testSub = await subscribe("sandbox", license.id);
+    for (const days of [-30, -20]) await renewal("sandbox", testSub, at(days)).deliver();
+    calls.length = 0;
+    await renewal("live", sub, at(-10)).deliver();
+
+    await expectEventsProcessed();
+    expect(await paidUntil(license.id)).toBe(plusYears(paidAt, 3));
+    expect(calls.filter(({ path }) => path.endsWith(`/v1/subscriptions/${sub.id}`))).toEqual([
+      {
+        method: "PATCH",
+        path: `api.polar.sh/v1/subscriptions/${sub.id}`,
+        body: { current_billing_period_end: plusYears(paidAt, 2) },
+      },
+    ]);
+  });
+
+  it("starts a live payment on its date after a sandbox plan switch that added time", async () => {
+    const { license } = await buy("sandbox", at(-40));
+    seq += 1;
+    const upgrade = `pay_testbuy${seq}`;
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO payments (id, seller_id, license_id, connection_id, external_payment_id, kind, amount, currency, paid_at, created_at)
+          SELECT ?, seller_id, id, ?, ?, 'upgrade', 100, 'USD', ?, ? FROM licenses WHERE id = ?`,
+      ).bind(upgrade, world.connection, upgrade, at(-39), at(-39), license.id),
+      env.DB.prepare(
+        `INSERT INTO license_periods (id, seller_id, license_id, payment_id, starts_at, ends_at, created_at)
+          SELECT ?, seller_id, id, ?, ?, ?, ? FROM licenses WHERE id = ?`,
+      ).bind(`per_switch${seq}`, upgrade, at(-39), at(700), at(-39), license.id),
+    ]);
+    const paidAt = at(-10);
+    const paid = renewal("live", await subscribe("live", license.id), paidAt);
+    await paid.deliver();
+    expect(await periodOf(paid.id)).toEqual({ starts_at: paidAt, ends_at: plusYears(paidAt, 1) });
+  });
 });
 
 describe("provider plan changes", () => {

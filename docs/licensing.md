@@ -91,7 +91,8 @@ state. License access follows the ledger and the rules below.
 ### Renewal date rule (the same for every provider)
 
 * A new live payment adds one plan interval (calendar months or years, not a day count) to the later of the payment's `paid_at` and the current `paid_until`. The interval is copied onto the period, so a later plan change does not alter old periods.
-* A live payment does not start after time bought through a sandbox connection. It keeps its full length and starts at the later of its `paid_at` and the end of the live, manual, or imported time.
+* A live payment does not start after time bought through a sandbox connection. It keeps its full length and starts at the later of its `paid_at` and the end of the live, manual, or imported time. The next charge of a live subscription moves to the end of that time.
+* In production, a sandbox payment does not cancel a live subscription on the same license.
 * Renewing early loses nothing: the customer pays earlier, the new period starts at the old `paid_until`.
 * A lapsed license renews from the payment date. The customer does not pay for the time they had no
   updates.
