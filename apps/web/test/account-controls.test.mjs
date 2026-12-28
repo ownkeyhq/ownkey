@@ -150,6 +150,34 @@ test("manual renewal guidance appears in Billing while disabled guidance stays b
   assert.equal(disabled.notice, "This license was disabled. Contact support if this is a mistake.");
 });
 
+test("a test purchase promises no updates and says when a live payment starts", () => {
+  const license = {
+    status: "valid",
+    test_purchase: true,
+    paid_until: "2099-12-31T00:00:00.000Z",
+    renewable: true,
+    renewal_price: { amount: 9900, currency: "USD" },
+    subscription: { status: "canceled", cancel_at_period_end: true },
+    plan: { interval: "year", interval_count: 1 },
+    key_visible: true,
+  };
+  const yearly = licenseState(license);
+  assert.equal(yearly.status?.label, "Test purchase");
+  assert.equal(yearly.billing, "Canceled. Paid until Dec 31, 2099.");
+  assert.equal(
+    yearly.billingNotice,
+    "A live payment adds a year of updates from its date, and you keep the same key. Then it renews every year until you cancel.",
+  );
+  assert.equal(
+    licenseState({ ...license, plan: { interval: "month", interval_count: 3 } }).billingNotice,
+    "A live payment adds 3 months of updates from its date, and you keep the same key. Then it renews every 3 months until you cancel.",
+  );
+  const lifetime = licenseState({ ...license, paid_until: null, subscription: null });
+  assert.equal(lifetime.billing, "One-time purchase.");
+  assert.equal(lifetime.term, "One-time purchase");
+  assert.equal(renewalUnavailable(license), "Online renewal is not available for this license.");
+});
+
 test("a subscription its provider will not charge again explains renewal without its billing or manage actions", () => {
   const subscription = {
     status: "active",

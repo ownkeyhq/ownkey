@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { open, seal } from "../crypto/secretbox";
 import { type brands, licenses, plans, products } from "../db/schema";
 import { downloadLinkSeconds, signDownload, verifyDownload } from "../downloads/token";
-import { accessStateAt } from "../licenses/access";
+import { accessStateAt, fileStateAt } from "../licenses/access";
 import type { OpContext } from "../ops/context";
 import { withProductFields } from "../ops/shared";
 import { purchaseAccountUrl } from "./brand";
@@ -39,6 +39,7 @@ export async function findPurchase(
         license: licenses,
         plan: plans,
         state: accessStateAt(ctx.now().toISOString()),
+        fileState: fileStateAt(ctx.now().toISOString(), ctx),
         name: products.name,
         ...fields,
       })

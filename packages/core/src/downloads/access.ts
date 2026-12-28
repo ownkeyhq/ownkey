@@ -9,14 +9,23 @@ import {
   releaseAssets,
   releases,
 } from "../db/schema";
-import { accessStateAt, mayDownload } from "../licenses/access";
-import type { Db } from "../ops/context";
-import { chunks } from "../ops/shared";
+import { accessStateAt, fileDenial, fileStateAt } from "../licenses/access";
+import type { Db, OpContext } from "../ops/context";
 import { hostedTierCase, sellerTier } from "../releases/quota";
 import type { EddDownloadGrant } from "./edd-grant";
 
 type Denial =
-  "asset" | "yanked" | "license" | "not_granted" | "disabled" | "expired" | "plan" | "activation";
+  | "asset"
+  | "yanked"
+  | "license"
+  | "not_granted"
+  | "disabled"
+  | "expired"
+  | "test_purchase"
+  | "plan"
+  | "activation";
+
+type Environment = Pick<OpContext, "keyMode">;
 
 export interface Downloadable {
   sellerId: string;
@@ -34,6 +43,7 @@ function downloadQuery(
   licenseId: string | null,
   assetIds: string[],
   now: Date,
+  environment: Environment,
   sellerId?: string,
 ) {
   return db
@@ -56,6 +66,7 @@ function downloadQuery(
       licenseId: sql<string | null>`${licenses.id}`.as("license_id"),
       planId: sql<string | null>`${plans.id}`.as("plan_id"),
       state: accessStateAt(now.toISOString()).as("access_state"),
+      fileState: fileStateAt(now.toISOString(), environment),
       source: licenses.source,
       downloads: plans.downloads,
       granted: sql<string | null>`${planGrants.id}`.as("grant_id"),
@@ -74,7 +85,7 @@ function downloadQuery(
     )
     .where(
       and(
-        inArray(releaseAssets.id, assetIds),
+        inArray(releaseAssets.id, sql`(SELECT value FROM json_each(${JSON.stringify(assetIds)}))`),
         sellerId === undefined ? undefined : eq(releaseAssets.sellerId, sellerId),
       ),
     );
@@ -99,6 +110,7 @@ function checkRow(row: DownloadRow | undefined, licenseBound: boolean): Access {
     licenseId,
     planId,
     state,
+    fileState,
     source,
     downloads,
     granted,
@@ -108,9 +120,8 @@ function checkRow(row: DownloadRow | undefined, licenseBound: boolean): Access {
   if (licenseId === null || planId === null || source === null || downloads === null)
     return { ok: false, denial: "license", attribution };
   if (granted === null) return { ok: false, denial: "not_granted", attribution };
-  if (state === "disabled") return { ok: false, denial: "disabled", attribution };
-  if (!mayDownload({ state, source, downloads }))
-    return { ok: false, denial: "expired", attribution };
+  const denial = fileDenial({ state, fileState, source, downloads });
+  if (denial !== null) return { ok: false, denial, attribution };
   if (planIds !== null && !planIds.includes(planId))
     return { ok: false, denial: "plan", attribution };
   return { ok: true, asset, attribution };
@@ -121,9 +132,10 @@ export async function checkDownload(
   assetId: string,
   licenseId: string | null,
   now: Date,
+  environment: Environment,
   sellerId?: string,
 ) {
-  const [row] = await downloadQuery(db, licenseId, [assetId], now, sellerId).limit(1);
+  const [row] = await downloadQuery(db, licenseId, [assetId], now, environment, sellerId).limit(1);
   return checkRow(row, licenseId !== null);
 }
 
@@ -131,10 +143,11 @@ export async function checkDownloadBatch(
   db: Db,
   assetsByLicense: ReadonlyMap<string, string[]>,
   now: Date,
+  environment: Environment,
   sellerId: string,
 ) {
-  const [first, ...rest] = [...assetsByLicense].flatMap(([licenseId, assets]) =>
-    chunks(assets, 1).map((ids) => downloadQuery(db, licenseId, ids, now, sellerId)),
+  const [first, ...rest] = [...assetsByLicense].map(([licenseId, assets]) =>
+    downloadQuery(db, licenseId, assets, now, environment, sellerId),
   );
   const authorized = new Map<string, Map<string, Downloadable>>();
   if (!first) return authorized;
@@ -154,8 +167,9 @@ export async function checkEddDownload(
   db: Db,
   grant: EddDownloadGrant,
   now: Date,
+  environment: Environment,
 ): Promise<Access> {
-  const access = await checkDownload(db, grant.assetId, grant.licenseId, now);
+  const access = await checkDownload(db, grant.assetId, grant.licenseId, now, environment);
   if (!access.ok) return access;
 
   const [activation] = await db

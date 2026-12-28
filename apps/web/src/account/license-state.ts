@@ -4,15 +4,19 @@ import type { License } from "./api.ts";
 
 type Status = { label: string; tone: "warn" | "danger" };
 
-function renewalTerms({ plan, key_visible }: Pick<License, "plan" | "key_visible">, end: string) {
+function renewalTerms(
+  { plan, key_visible, test_purchase }: Pick<License, "plan" | "key_visible" | "test_purchase">,
+  end: string,
+) {
   if (plan.interval === null) return "";
   const one = plan.interval_count === 1;
-  const added = one
-    ? `another ${plan.interval} is`
-    : `another ${plan.interval_count} ${plan.interval}s are`;
-  const key = key_visible === true ? ", and you keep the same key" : "";
   const every = one ? plan.interval : `${plan.interval_count} ${plan.interval}s`;
-  return `You pay now, ${added} added after ${end}${key}. Then it renews every ${every} until you cancel.`;
+  // Renew can open a sandbox checkout, so the text names the payment that adds updates.
+  const added = test_purchase
+    ? `A live payment adds ${one ? "a " : ""}${every} of updates from its date`
+    : `You pay now, another ${every} ${one ? "is" : "are"} added after ${end}`;
+  const key = key_visible === true ? ", and you keep the same key" : "";
+  return `${added}${key}. Then it renews every ${every} until you cancel.`;
 }
 
 export function licenseState(license: License, providerLabel: string | null = null) {
@@ -101,14 +105,20 @@ export function licenseState(license: License, providerLabel: string | null = nu
         : `Updates stop on ${end}.`;
       if (online) billingNotice = terms;
     } else if (online) {
-      billingNotice = `${stops} Renew before ${end} to keep updates. ${terms}`;
+      billingNotice = license.test_purchase
+        ? terms
+        : `${stops} Renew before ${end} to keep updates. ${terms}`;
     }
     billing =
       subscription?.status === "canceled" || subscription?.cancel_at_period_end
-        ? `Canceled. Updates continue until ${end}.`
+        ? `Canceled. ${license.test_purchase ? "Paid" : "Updates continue"} until ${end}.`
         : `Paid until ${end}.`;
   } else {
-    billing = "One-time purchase. Updates never stop.";
+    billing = `One-time purchase.${license.test_purchase ? "" : " Updates never stop."}`;
+  }
+  if (license.test_purchase) {
+    status = { label: "Test purchase", tone: "warn" };
+    notice = testPurchaseNotice;
   }
 
   return {
@@ -124,7 +134,9 @@ export function licenseState(license: License, providerLabel: string | null = nu
           : renews && renewal !== null
             ? `Renews ${renewal}`
             : end === null
-              ? "Lifetime updates"
+              ? license.test_purchase
+                ? "One-time purchase"
+                : "Lifetime updates"
               : `Paid until ${end}`,
     renewPrimary: canRenew && (license.status === "expired" || days <= 30),
     providerLeft,
@@ -135,15 +147,20 @@ export function licenseState(license: License, providerLabel: string | null = nu
   };
 }
 
+export const testPurchaseNotice =
+  "This is a test purchase. Downloads and updates open after a live payment.";
+
 export const renewalUnavailableCodes = new Set([
   "plan_not_mapped",
   "no_price",
   "no_checkout_connection",
 ]);
 
-export function renewalUnavailable(license: Pick<License, "status" | "paid_until">) {
+export function renewalUnavailable(
+  license: Pick<License, "status" | "paid_until" | "test_purchase">,
+) {
   const unavailable = "Online renewal is not available for this license.";
-  return license.status === "valid" && license.paid_until !== null
+  return license.status === "valid" && license.paid_until !== null && !license.test_purchase
     ? `${unavailable} Updates continue until ${formatDate(license.paid_until)}.`
     : unavailable;
 }

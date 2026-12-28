@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { checkEddDownload } from "../downloads/access";
 import { sealEddDownloadGrant } from "../downloads/edd-grant";
-import { licenseForProduct, mayDownload, normalizeKey, publicProduct } from "../licenses/access";
+import { fileDenial, licenseForProduct, normalizeKey, publicProduct } from "../licenses/access";
 import { activate, deactivate, findActivation } from "../licenses/activations";
 import { eddLegacyAction, eddLegacyCheck } from "../providers/edd/legacy-contract";
 import type { OpContext } from "./context";
@@ -82,7 +82,7 @@ async function respond(
     throw new Refusal("not_found", "Not found", 404);
   }
   const now = ctx.now();
-  const license = key === "" ? null : await licenseForProduct(ctx.db, product, key, now);
+  const license = key === "" ? null : await licenseForProduct(ctx.db, product, key, now, ctx);
   const url = URL.parse(input.site_url);
   const validSite =
     url !== null &&
@@ -131,13 +131,13 @@ async function respond(
     return { success: true, license: "deactivated" };
   }
 
-  const eligible = license && validSite && mayDownload(license) ? license : null;
+  const eligible = license && validSite && fileDenial(license) === null ? license : null;
   const active = eligible && (await findActivation(ctx.d1, eligible, product.id, target));
   const latest = await latestFor(ctx, product.id, active && eligible ? eligible.planId : null);
   let link = "";
   if (active && eligible && latest.asset) {
     const grant = { assetId: latest.asset.id, licenseId: eligible.id, activationId: active.id };
-    if ((await checkEddDownload(ctx.db, grant, now)).ok) {
+    if ((await checkEddDownload(ctx.db, grant, now, ctx)).ok) {
       const token = await sealEddDownloadGrant(ctx.secrets.credentialsKey, grant);
       link = new URL(`/download/edd/${token}`, ctx.apiOrigin).href;
     }

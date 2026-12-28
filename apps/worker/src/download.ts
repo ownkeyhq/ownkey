@@ -3,10 +3,12 @@ import {
   checkEddDownload,
   contentTypeOf,
   type Downloadable,
+  keyModeFor,
   log,
   openEddDownloadGrant,
   Refusal,
   readArchivedReceipt,
+  testPurchaseRefusal,
   verifyDownload,
   wasReplaced,
 } from "@ownkey/core";
@@ -33,7 +35,9 @@ export function download(c: Context<AppEnv>) {
     if (!verdict.ok) throw forbidden();
     const { assetId, licenseId } = verdict.claim;
     return {
-      access: await checkDownload(drizzle(c.env.DB), assetId, licenseId, now),
+      access: await checkDownload(drizzle(c.env.DB), assetId, licenseId, now, {
+        keyMode: keyModeFor(c.env.ENVIRONMENT),
+      }),
       buyer: licenseId,
     };
   });
@@ -44,7 +48,9 @@ export function eddDownload(c: Context<AppEnv>) {
     const grant = await openEddDownloadGrant(secretsOf(c.env).credentialsKey, token);
     if (!grant) throw forbidden();
     return {
-      access: await checkEddDownload(drizzle(c.env.DB), grant, now),
+      access: await checkEddDownload(drizzle(c.env.DB), grant, now, {
+        keyMode: keyModeFor(c.env.ENVIRONMENT),
+      }),
       buyer: grant.activationId,
     };
   });
@@ -89,7 +95,7 @@ export async function deliver(
   try {
     const { access, buyer } = await authorize(c.req.param("token") ?? "", new Date());
     attribution = access.attribution;
-    if (!access.ok) throw forbidden();
+    if (!access.ok) throw access.denial === "test_purchase" ? testPurchaseRefusal() : forbidden();
 
     phase = "rate-limit";
     const ip = connectionIp(c);

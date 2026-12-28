@@ -10,14 +10,14 @@ import {
 } from "../db/schema";
 import { checkDownload, checkDownloadBatch } from "../downloads/access";
 import { signDownload } from "../downloads/token";
-import { type LicenseState, mayDownload } from "../licenses/access";
+import { type FileState, fileDenial, type LicenseState } from "../licenses/access";
 import type { OpContext } from "../ops/context";
 import { latestFor, latestIn, stableCatalog } from "../ops/releases";
 import { lemonSqueezyFileRef } from "../providers/lemonsqueezy/import";
 
 type License = typeof licenses.$inferSelect;
 type Plan = Pick<typeof plans.$inferSelect, "kind" | "downloads">;
-type Purchase = { license: License; plan: Plan; state: LicenseState };
+type Purchase = { license: License; plan: Plan; state: LicenseState; fileState: FileState };
 
 export const bundleDownloadOut = z.object({
   product_id: z.string(),
@@ -33,7 +33,7 @@ export async function latestZip(ctx: OpContext, license: License, productId: str
   const scoped = { ...ctx, auth: { ...ctx.auth, sellerId: license.sellerId }, cache: null };
   const { asset } = await latestFor(scoped, productId, license.planId);
   if (!asset?.filename.toLowerCase().endsWith(".zip")) return null;
-  const access = await checkDownload(ctx.db, asset.id, license.id, now, license.sellerId);
+  const access = await checkDownload(ctx.db, asset.id, license.id, now, ctx, license.sellerId);
   return access.ok && access.asset.productId === productId ? access.asset : null;
 }
 
@@ -61,9 +61,9 @@ export async function bundleDownloadsFor(
   productId?: string,
 ) {
   const eligible = purchases.filter(
-    ({ license, plan, state }) =>
+    ({ license, plan, state, fileState }) =>
       plan.kind === "bundle" &&
-      mayDownload({ state, source: license.source, downloads: plan.downloads }),
+      fileDenial({ state, fileState, source: license.source, downloads: plan.downloads }) === null,
   );
   const result = new Map<string, BundleDownload[]>();
   if (eligible.length === 0) return result;
@@ -147,6 +147,7 @@ export async function bundleDownloadsFor(
       ]),
     ),
     now,
+    ctx,
     sellerId,
   );
   const keys = new Set<string>();

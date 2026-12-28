@@ -5,6 +5,7 @@ import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../a
 import { findPurchase, validatePurchaseScope } from "../account/purchase";
 import { checkouts } from "../db/schema";
 import { checkDownload } from "../downloads/access";
+import { fileDenial } from "../licenses/access";
 import { buyerKeyVisible } from "../licenses/key-visibility";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
@@ -38,7 +39,16 @@ const recoveredPurchaseOut = z.object({
   downloadable: z.boolean(),
   version: z.string().nullable(),
   bundle_downloads: z.array(bundleDownloadOut).nullable(),
+  test_purchase: z.literal(true).optional(),
 });
+
+function testPurchase(row: NonNullable<Awaited<ReturnType<typeof findPurchase>>>) {
+  const { license, plan, state, fileState } = row;
+  return fileDenial({ state, fileState, source: license.source, downloads: plan.downloads }) ===
+    "test_purchase"
+    ? { test_purchase: true as const }
+    : {};
+}
 
 async function recoverPurchase(ctx: OpContext, input: z.output<typeof purchaseInput>) {
   const now = ctx.now();
@@ -64,6 +74,7 @@ async function recoverPurchase(ctx: OpContext, input: z.output<typeof purchaseIn
       downloadable,
       version: downloadable ? (asset?.version ?? null) : null,
       bundle_downloads: bundle?.map(({ file }) => file) ?? null,
+      ...testPurchase(row),
     },
   };
 }
@@ -138,6 +149,7 @@ export const purchaseRegistry = createRegistry([
           download_url: z.string().nullable(),
           version: z.string().nullable(),
           bundle_downloads: z.array(bundleDownloadOut.extend({ url: z.string() })).nullable(),
+          test_purchase: z.literal(true).optional(),
         })
         .nullable(),
     }),
@@ -166,7 +178,7 @@ export const purchaseRegistry = createRegistry([
           : null;
       const zip = download?.kind === "zip" ? download : null;
       const access = zip?.valid
-        ? await checkDownload(ctx.db, zip.assetId, scope.licenseId, now, scope.brand.sellerId)
+        ? await checkDownload(ctx.db, zip.assetId, scope.licenseId, now, ctx, scope.brand.sellerId)
         : null;
       const available =
         access?.ok === true &&
@@ -192,6 +204,7 @@ export const purchaseRegistry = createRegistry([
           download_url: available && zip ? `${ctx.apiOrigin}/download/${zip.token}` : null,
           version: available && access?.ok ? access.asset.version : null,
           bundle_downloads: bundle,
+          ...testPurchase(row),
         },
       };
     },

@@ -68,6 +68,7 @@ export {
   type Registry,
   refused,
   runOp,
+  testPurchaseRefusal,
   type Upload,
 } from "./ops/registry";
 export { signupRegistry } from "./ops/signup";

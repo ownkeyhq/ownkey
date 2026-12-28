@@ -134,7 +134,9 @@ export function fakeProviders() {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, path: `${url.host}${url.pathname}`, body });
     if (url.host === "api.lemonsqueezy.com") return new Response("{}", { status: 200 });
-    if (url.host !== "sandbox-api.polar.sh") throw new Error(`unexpected fetch ${url.host}`);
+    if (url.host !== "sandbox-api.polar.sh" && url.host !== "api.polar.sh") {
+      throw new Error(`unexpected fetch ${url.host}`);
+    }
     if (new Headers(init?.headers).get("authorization") !== `Bearer ${polarToken}`) {
       return new Response("{}", { status: 401 });
     }
@@ -348,7 +350,7 @@ export async function postPolar(
 
 export async function consumeEvents(eventIds: string[], bindings: Env = env) {
   const batch = createMessageBatch(
-    "ownkey-events-staging",
+    `ownkey-events-${bindings.ENVIRONMENT}`,
     eventIds.map((eventId, i) => ({
       id: `msg-${i}`,
       timestamp: new Date(),
@@ -362,7 +364,11 @@ export async function consumeEvents(eventIds: string[], bindings: Env = env) {
 }
 
 // Posts the event and runs the events consumer on it, as the queue would.
-export async function deliverPolar(connection: string, e: { id: string; raw: string }) {
+export async function deliverPolar(
+  connection: string,
+  e: { id: string; raw: string },
+  bindings: Env = env,
+) {
   const res = await postPolar(connection, e);
   if (res.status !== 200) throw new Error(`polar webhook answered ${res.status}`);
   const row = await env.DB.prepare(
@@ -370,7 +376,7 @@ export async function deliverPolar(connection: string, e: { id: string; raw: str
   )
     .bind(connection, e.id)
     .first<{ id: string; status: string }>();
-  if (row && row.status !== "processed") return consumeEvents([row.id]);
+  if (row && row.status !== "processed") return consumeEvents([row.id], bindings);
   return null;
 }
 

@@ -29,8 +29,13 @@ export function importedPaymentCutoff(licenseId: SQL, requireUnlinkedPeriod = fa
 const ledgerPayment = (alias: string) => {
   const payment = sql.raw(alias);
   const cutoff = importedPaymentCutoff(sql`${payment}.license_id`);
+  // An import from a sandbox store covers no live payment.
+  const testImport = isTestPayment(
+    sql`(SELECT payment_id FROM license_periods WHERE id = 'per_' || substr(${payment}.license_id, 5))`,
+  );
   return sql`${payment}.kind IN ('new', 'renewal') AND (
-    (${payment}.imported_at IS NULL AND NOT coalesce(${cutoff} >= ${payment}.paid_at, 0))
+    (${payment}.imported_at IS NULL AND NOT (coalesce(${cutoff} >= ${payment}.paid_at, 0)
+      AND ${testImport} <= ${isTestPayment(sql`${payment}.id`)}))
     OR (${payment}.imported_at IS NOT NULL AND EXISTS (
       SELECT 1 FROM subscriptions s JOIN external_refs r ON r.connection_id = s.connection_id
       WHERE s.license_id = ${payment}.license_id AND s.seller_id = ${payment}.seller_id
@@ -60,8 +65,8 @@ function reversedAt(paymentId: SQL): SQL {
 
 // The latest end of the periods the chain does not own (imported, manual) that existed when
 // Ownkey recorded the payment, whatever their start.
-function fixedEnd(licenseId: SQL, recordedAt: SQL): SQL {
-  return sql`(SELECT max(f.ends_at) FROM license_periods f LEFT JOIN payments fp ON fp.id = f.payment_id WHERE f.license_id = ${licenseId} AND f.voided_at IS NULL AND f.ends_at IS NOT NULL AND f.created_at <= ${recordedAt} AND (fp.id IS NULL OR NOT (${ledgerPayment("fp")})))`;
+function fixedEnd(licenseId: SQL, recordedAt: SQL, test: SQL): SQL {
+  return sql`(SELECT max(f.ends_at) FROM license_periods f LEFT JOIN payments fp ON fp.id = f.payment_id WHERE f.license_id = ${licenseId} AND f.voided_at IS NULL AND f.ends_at IS NOT NULL AND f.created_at <= ${recordedAt} AND ${isTestPayment(sql`fp.id`)} <= ${test} AND (fp.id IS NULL OR NOT (${ledgerPayment("fp")})))`;
 }
 
 // A payment the import took over is no longer chained: its period, derived from its id, goes.
@@ -76,14 +81,27 @@ function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
   );
 }
 
-export function paidUntilFromPeriods() {
+export function isTestPayment(paymentId: SQL): SQL {
+  return sql`EXISTS (SELECT 1 FROM payments tp JOIN connections tc ON tc.id = tp.connection_id
+    WHERE tp.id = ${paymentId} AND tc.mode = 'sandbox')`;
+}
+
+/** Periods paid live, added by hand or imported, as `p`. */
+export const livePeriods = sql`license_periods p WHERE p.license_id = licenses.id
+  AND NOT ${isTestPayment(sql`p.payment_id`)}`;
+
+export function paidUntilOf(periods: SQL): SQL {
   return sql`CASE
-    WHEN EXISTS (SELECT 1 FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL AND p.ends_at IS NULL) THEN NULL
+    WHEN EXISTS (SELECT 1 FROM ${periods} AND p.voided_at IS NULL AND p.ends_at IS NULL) THEN NULL
     ELSE coalesce(
-      (SELECT max(p.ends_at) FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL),
-      (SELECT min(p.starts_at) FROM license_periods p WHERE p.license_id = licenses.id),
+      (SELECT max(p.ends_at) FROM ${periods} AND p.voided_at IS NULL),
+      (SELECT min(p.starts_at) FROM ${periods}),
       licenses.paid_until)
     END`;
+}
+
+export function paidUntilFromPeriods() {
+  return paidUntilOf(sql`license_periods p WHERE p.license_id = licenses.id`);
 }
 
 export function blockingReversals() {
@@ -116,11 +134,12 @@ export function settle(
   // Each payment starts at the later of its paid_at, the end of every earlier payment that was
   // still paid at that moment (refunded later, or never), and the fixed periods that existed.
   // Positions depend only on dates, never on the order events arrived in; a refund voids its
-  // own period and moves no other.
+  // own period and moves no other. Time bought through a sandbox connection moves no live payment.
   const lid = sql.raw("(SELECT id FROM lic)");
-  const earlier = sql`(SELECT max(json_extract(h.value, '$.e')) FROM json_each(chain.hist) h WHERE json_extract(h.value, '$.g') IS NULL OR json_extract(h.value, '$.g') > pay.paid_at)`;
-  const firstBase = sql`max(pay.paid_at, coalesce(${fixedEnd(lid, sql.raw("pay.recorded_at"))}, pay.paid_at))`;
-  const nextBase = sql`max(pay.paid_at, coalesce(${earlier}, pay.paid_at), coalesce(${fixedEnd(lid, sql.raw("pay.recorded_at"))}, pay.paid_at))`;
+  const earlier = sql`(SELECT max(json_extract(h.value, '$.e')) FROM json_each(chain.hist) h WHERE (json_extract(h.value, '$.g') IS NULL OR json_extract(h.value, '$.g') > pay.paid_at) AND json_extract(h.value, '$.t') <= pay.test)`;
+  const fixed = fixedEnd(lid, sql.raw("pay.recorded_at"), sql.raw("pay.test"));
+  const firstBase = sql`max(pay.paid_at, coalesce(${fixed}, pay.paid_at))`;
+  const nextBase = sql`max(pay.paid_at, coalesce(${earlier}, pay.paid_at), coalesce(${fixed}, pay.paid_at))`;
   const endOf = (base: SQL) => addIntervalSql(base, sql.raw("pay.iv"), sql.raw("pay.ic"));
   const chain = statement(
     d1,
@@ -139,7 +158,8 @@ export function settle(
         CASE WHEN per.id IS NOT NULL THEN per.interval_count
           ${charged ? sql`WHEN p.id = ${charged.paymentId} THEN ${charged.count}` : sql``}
           ELSE lic.ic END AS ic,
-        coalesce(${reversedAt(sql.raw("p.id"))}, per.voided_at) AS gone
+        coalesce(${reversedAt(sql.raw("p.id"))}, per.voided_at) AS gone,
+        ${isTestPayment(sql.raw("p.id"))} AS test
       FROM payments p
       JOIN lic ON lic.id = p.license_id
       LEFT JOIN license_periods per ON per.payment_id = p.id
@@ -147,11 +167,11 @@ export function settle(
     ),
     chain(n, id, starts, hist) AS (
       SELECT n, id, ${firstBase},
-        json_array(json_object('e', ${endOf(firstBase)}, 'g', gone))
+        json_array(json_object('e', ${endOf(firstBase)}, 'g', gone, 't', test))
       FROM pay WHERE n = 1
       UNION ALL
       SELECT pay.n, pay.id, ${nextBase},
-        json_insert(chain.hist, '$[#]', json_object('e', ${endOf(nextBase)}, 'g', pay.gone))
+        json_insert(chain.hist, '$[#]', json_object('e', ${endOf(nextBase)}, 'g', pay.gone, 't', pay.test))
       FROM chain JOIN pay ON pay.n = chain.n + 1
     )
     INSERT INTO license_periods
