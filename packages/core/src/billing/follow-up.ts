@@ -58,12 +58,18 @@ export async function afterOrder(
     .limit(1);
   // A subscription that left the key for a sales-only product has billing dates of its own.
   if (sub && sub.licenseId !== null && sub.status !== "ended") {
-    // In production, a sandbox payment neither replaces nor cancels a live subscription.
-    const production = ctx.keyMode === "live";
-    const rivals = production && connection.mode === "live" ? "live" : ctx.providerMode;
-    const replaced = production && connection.mode === "sandbox" ? "sandbox" : ctx.providerMode;
-    if (!(await replacedLater(ctx, row.licenseId, sub.id, rivals))) {
-      await cancelOtherSubscriptions(ctx, row.licenseId, sub.id, replaced);
+    // In production, live and sandbox subscriptions replace each other apart, and a sandbox
+    // payment cancels no live one.
+    const modes =
+      ctx.keyMode !== "live"
+        ? [ctx.providerMode]
+        : connection.mode === "live"
+          ? (["live", "sandbox"] as const)
+          : (["sandbox"] as const);
+    for (const mode of modes) {
+      if (!(await replacedLater(ctx, row.licenseId, sub.id, mode))) {
+        await cancelOtherSubscriptions(ctx, row.licenseId, sub.id, mode);
+      }
     }
     const due = row.paidUntil;
     const move = adapterFor(connection).moveNextCharge;
@@ -105,11 +111,10 @@ async function replacedLater(
          SELECT p.connection_id, p.external_subscription_id AS sub, min(p.paid_at) AS first_paid
          FROM payments p
          WHERE p.license_id = ? AND p.external_subscription_id IS NOT NULL AND p.kind IN ('new', 'renewal')
-           AND (? IS NULL OR EXISTS (
-             SELECT 1 FROM connections c WHERE c.id = p.connection_id AND c.mode = ?
-           ))
          GROUP BY p.connection_id, p.external_subscription_id)
-       SELECT 1 AS later FROM starts other JOIN subscriptions mine ON mine.id = ?
+       SELECT 1 AS later FROM starts other
+       JOIN connections c ON c.id = other.connection_id AND (? IS NULL OR c.mode = ?)
+       JOIN subscriptions mine ON mine.id = ?
        JOIN starts me ON me.connection_id = mine.connection_id AND me.sub = mine.external_subscription_id
        WHERE NOT (other.connection_id = me.connection_id AND other.sub = me.sub)
          AND other.first_paid > me.first_paid
@@ -124,7 +129,7 @@ async function cancelOtherSubscriptions(
   ctx: OpContext,
   licenseId: string,
   keep: string,
-  mode: OpContext["providerMode"],
+  mode: ConnectionRow["mode"] | undefined,
 ): Promise<void> {
   const others = await ctx.db
     .select({ sub: subscriptions, connection: connectionColumns })

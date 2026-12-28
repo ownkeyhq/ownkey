@@ -462,16 +462,26 @@ describe("rule-07: live and sandbox payments on one license", () => {
     ]);
   });
 
-  it("cancels the replaced live subscription when a later sandbox payment arrives first", async () => {
+  it("replaces live and sandbox subscriptions apart, whatever arrives first", async () => {
     const { license, sub: replaced } = await buy("live", at(-40));
     const current = renewal("live", await subscribe("live", license.id), at(-20));
-    await renewal("sandbox", await subscribe("sandbox", license.id), at(-10)).deliver();
+    const older = await subscribe("sandbox", license.id);
+    await renewal("sandbox", older, at(-30)).deliver();
+    const newer = await subscribe("sandbox", license.id);
+    await renewal("sandbox", newer, at(-10)).deliver();
     await current.deliver();
     await expectEventsProcessed();
-    expect(await subscriptionOf(replaced.id)).toEqual({
-      status: "canceled",
-      cancel_at_period_end: 1,
-    });
+    const canceled = { status: "canceled", cancel_at_period_end: 1 };
+    expect(await subscriptionOf(replaced.id)).toEqual(canceled);
+    expect(await subscriptionOf(older.id)).toEqual(canceled);
+    expect(await subscriptionOf(newer.id)).toEqual({ status: "active", cancel_at_period_end: 0 });
+  });
+
+  it("cancels an older sandbox subscription after a live payment", async () => {
+    const { license, sub: test } = await buy("sandbox", at(-40));
+    await renewal("live", await subscribe("live", license.id), at(-10)).deliver();
+    await expectEventsProcessed();
+    expect(await subscriptionOf(test.id)).toEqual({ status: "canceled", cancel_at_period_end: 1 });
   });
 
   it("keeps the period of a live payment when a sandbox store is imported later", async () => {
