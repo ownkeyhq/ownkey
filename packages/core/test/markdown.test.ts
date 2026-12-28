@@ -122,3 +122,14 @@ it.each([
       .replaceAll("&gt;", ">"),
   ).toBe(input);
 });
+
+it("does not parse inline Markdown inside quotes, which print as source text", () => {
+  const line = '"_a*'.repeat(65);
+  const input = Array.from({ length: 7 }, (_, level) => `${">".repeat(6 - level)}${line}`).join(
+    "\n",
+  );
+  const started = performance.now();
+  for (let i = 0; i < 20; i++) renderInstructions(input);
+  expect(performance.now() - started).toBeLessThan(500);
+  expect(renderInstructions("> **a**\n\n**b**")).toBe("<p>&gt; **a**</p><p><strong>b</strong></p>");
+});

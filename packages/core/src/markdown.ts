@@ -33,7 +33,12 @@ class InstructionTokenizer extends Tokenizer {
   private nesting = 0;
 
   override blockquote(src: string) {
-    return this.nested(() => super.blockquote(src));
+    // A quote prints as source text, so the inline Markdown inside it is never needed.
+    const { inlineQueue } = this.lexer;
+    const queued = inlineQueue.length;
+    const quote = this.nested(() => super.blockquote(src));
+    inlineQueue.length = queued;
+    return quote;
   }
 
   override list(src: string) {
