@@ -106,3 +106,19 @@ it("preserves a legacy Windows network path and its Markdown-escaped equivalent"
     `<p>Copy the file to ${path}</p>`,
   );
 });
+
+it.each([
+  ["quotes", Array.from({ length: 21 }, (_, level) => `${">".repeat(20 - level)}a`).join("\n")],
+  ["lists", `${"- ".repeat(998)}a\nb`],
+])("renders deeply nested %s promptly and keeps their text", (_, input) => {
+  const started = performance.now();
+  const html = renderInstructions(input);
+  expect(performance.now() - started).toBeLessThan(500);
+  expect(
+    html
+      ?.replace(/<li>/g, "- ")
+      .replace(/<br>|<\/p><p>/g, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replaceAll("&gt;", ">"),
+  ).toBe(input);
+});

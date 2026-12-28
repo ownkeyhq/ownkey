@@ -1,4 +1,4 @@
-import { marked, type Token } from "marked";
+import { marked, type Token, Tokenizer } from "marked";
 import { followsLegacyNetworkPathPrefix } from "./instruction-text";
 
 export function escapeHtml(value: string): string {
@@ -23,6 +23,32 @@ const emailStyles = {
 
 function textWithBreaks(text: string) {
   return escapeHtml(text).replaceAll("\n", "<br>");
+}
+
+// Output keeps two list levels and prints the rest as source text, so deeper quotes and lists
+// are read as plain text instead of being parsed again at every level.
+const maxNesting = 4;
+
+class InstructionTokenizer extends Tokenizer {
+  private nesting = 0;
+
+  override blockquote(src: string) {
+    return this.nested(() => super.blockquote(src));
+  }
+
+  override list(src: string) {
+    return this.nested(() => super.list(src));
+  }
+
+  private nested<T>(parse: () => T) {
+    if (this.nesting === maxNesting) return;
+    this.nesting += 1;
+    try {
+      return parse();
+    } finally {
+      this.nesting -= 1;
+    }
+  }
 }
 
 export function renderInstructions(markdown: string | null, format: "web" | "email" = "web") {
@@ -103,7 +129,11 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
       .join("");
   }
 
-  const tokens = marked.lexer(markdown.trim(), { gfm: true, breaks: true });
+  const tokens = marked.lexer(markdown.trim(), {
+    gfm: true,
+    breaks: true,
+    tokenizer: new InstructionTokenizer(),
+  });
   if (markdown.includes("&#")) {
     // Keep encoded newlines as text instead of turning them into Markdown line breaks.
     marked.walkTokens(tokens, (token) => {
