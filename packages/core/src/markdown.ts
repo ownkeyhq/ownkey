@@ -1,4 +1,4 @@
-import { marked, type Token } from "marked";
+import { marked, type Token, Tokenizer } from "marked";
 import { followsLegacyNetworkPathPrefix } from "./instruction-text";
 
 export function escapeHtml(value: string): string {
@@ -23,6 +23,42 @@ const emailStyles = {
 
 function textWithBreaks(text: string) {
   return escapeHtml(text).replaceAll("\n", "<br>");
+}
+
+// Output keeps two list levels and prints the rest as source text, so deeper quotes and lists
+// are read as plain text instead of being parsed again at every level.
+const maxNesting = 4;
+
+class InstructionTokenizer extends Tokenizer {
+  private nesting = 0;
+  private inQuote = false;
+
+  override blockquote(src: string) {
+    // A quote prints as source text, so the inline Markdown of quotes inside it is never needed.
+    // The outer quote keeps its own: an HTML link left open there changes the text after it.
+    const { inQuote } = this;
+    const { inlineQueue } = this.lexer;
+    const queued = inlineQueue.length;
+    this.inQuote = true;
+    const quote = this.nested(() => super.blockquote(src));
+    this.inQuote = inQuote;
+    if (inQuote) inlineQueue.length = queued;
+    return quote;
+  }
+
+  override list(src: string) {
+    return this.nested(() => super.list(src));
+  }
+
+  private nested<T>(parse: () => T) {
+    if (this.nesting === maxNesting) return;
+    this.nesting += 1;
+    try {
+      return parse();
+    } finally {
+      this.nesting -= 1;
+    }
+  }
 }
 
 export function renderInstructions(markdown: string | null, format: "web" | "email" = "web") {
@@ -103,7 +139,11 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
       .join("");
   }
 
-  const tokens = marked.lexer(markdown.trim(), { gfm: true, breaks: true });
+  const tokens = marked.lexer(markdown.trim(), {
+    gfm: true,
+    breaks: true,
+    tokenizer: new InstructionTokenizer(),
+  });
   if (markdown.includes("&#")) {
     // Keep encoded newlines as text instead of turning them into Markdown line breaks.
     marked.walkTokens(tokens, (token) => {
