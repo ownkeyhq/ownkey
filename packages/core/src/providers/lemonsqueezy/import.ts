@@ -52,10 +52,18 @@ export interface Counts {
   [name: string]: number;
 }
 
+/** A published version whose files leave some plans of the product without one. */
+interface VersionGap {
+  product: string;
+  version: string;
+  plans: string[];
+}
+
 export interface Report {
   unmapped: { ls_product_id: string; name: string; candidates: string[] }[];
   unplaced: { ls_file_id: string; name: string; reason: string }[];
   failed: { ls_file_id: string; name: string; error: string }[];
+  versions_without_file?: VersionGap[];
   selected_parts?: Part[];
   pending?: true;
   stalled?: true;
@@ -267,19 +275,55 @@ interface PendingFile extends LsFile {
   planId: string;
 }
 
-async function listFiles(s: Session) {
+interface ProductFiles {
+  name: string;
+  /** Plan names by id. */
+  plans: Map<string, string>;
+  /** The plans with a published file, by version. */
+  versions: Map<string, Set<string>>;
+}
+
+/** `planned` also counts the plans the catalog part would create, by their variant id. */
+async function listFiles(s: Session, { planned }: { planned: boolean }) {
   const lsProducts = await fetchProducts(s.client, s.connection.externalStoreId ?? "");
   const mapped = await mappedVariants(s);
+  const own = await brandProducts(s);
+  const planRows = await s.ctx.db
+    .select({ id: plans.id, name: plans.name })
+    .from(plans)
+    .where(eq(plans.sellerId, s.ctx.auth.sellerId));
+  const planNames = new Map(planRows.map((p) => [p.id, p.name]));
+  const byProduct = new Map<string, ProductFiles>();
+  function productFiles(id: string) {
+    const name = own.find((p) => p.id === id)?.name ?? id;
+    const product = byProduct.get(id) ?? { name, plans: new Map(), versions: new Map() };
+    byProduct.set(id, product);
+    return product;
+  }
+  for (const { productId, planId, bundle } of mapped.values()) {
+    if (!bundle) productFiles(productId).plans.set(planId, planNames.get(planId) ?? planId);
+  }
   const files: PendingFile[] = [];
   const skipped: LsFile[] = [];
   const bundled: LsFile[] = [];
   for (const product of lsProducts) {
+    const { productId } = matchProduct(product, own, s.map);
+    const sellable = sellableVariants(product);
     for (const variant of product.variants) {
       const target = mapped.get(variant.id);
+      let plan = target?.bundle ? undefined : target;
+      if (planned && !target && productId !== null && sellable.includes(variant)) {
+        plan = { productId, planId: variant.id, bundle: false };
+        productFiles(productId).plans.set(variant.id, planNameOf(product, variant));
+      }
       for (const file of await fetchFiles(s.client, variant.id)) {
         if (!target) skipped.push(file);
         else if (target.bundle) bundled.push(file);
         else files.push({ ...file, lsProductId: product.id, ...target });
+        if (plan && file.version !== null && isVersion(file.version) && file.status !== "draft") {
+          const { versions } = productFiles(plan.productId);
+          versions.set(file.version, (versions.get(file.version) ?? new Set()).add(plan.planId));
+        }
       }
     }
   }
@@ -293,11 +337,39 @@ async function listFiles(s: Session) {
       ),
     );
   const done = new Set(seen.map((r) => r.externalId));
-  return { files, skipped, bundled, done };
+  return { files, skipped, bundled, done, planNames, byProduct };
+}
+
+function versionGaps(byProduct: Map<string, ProductFiles>): VersionGap[] {
+  return [...byProduct.values()].flatMap(({ name, plans, versions }) =>
+    [...versions]
+      .sort(([a], [b]) => compareVersions(b, a))
+      .map(([version, withFile]) => ({
+        product: name,
+        version,
+        plans: [...plans].filter(([id]) => !withFile.has(id)).map(([, plan]) => plan),
+      }))
+      .filter((gap) => gap.plans.length > 0),
+  );
+}
+
+/** Bundle plans that grant each product: their buyers get the files its own plans share. */
+function bundleGrants(s: Session) {
+  return s.ctx.db
+    .select({ planId: planGrants.planId, productId: planGrants.productId })
+    .from(planGrants)
+    .innerJoin(plans, eq(plans.id, planGrants.planId))
+    .where(and(eq(planGrants.sellerId, s.ctx.auth.sellerId), eq(plans.kind, "bundle")));
 }
 
 export async function planFiles(s: Session) {
-  const { files, skipped, bundled, done } = await listFiles(s);
+  const {
+    files,
+    skipped,
+    bundled,
+    done,
+    byProduct: listed,
+  } = await listFiles(s, { planned: true });
   const all = [...files, ...skipped, ...bundled];
   const byProduct = new Map<
     string,
@@ -323,6 +395,7 @@ export async function planFiles(s: Session) {
     pending: [...files, ...skipped].filter((f) => !done.has(f.id)).length,
     variant_without_plan: skipped.length,
     bundle_variant: bundled.length,
+    versions_without_file: versionGaps(listed),
     products: [...byProduct.entries()].map(([productId, p]) => ({
       product_id: productId,
       files: p.files,
@@ -461,6 +534,7 @@ interface Cluster {
 function clusterGroup(
   group: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[],
   planNames: Map<string, string>,
+  productPlans: { store: ReadonlySet<string>; bundles: string[] },
   stored: { sha256: string; filename: string; planIds: string[] | null }[],
 ): Cluster[] {
   const plansWithFiles = new Set(group.map((g) => g.file.planId));
@@ -479,9 +553,12 @@ function clusterGroup(
     bySha.set(g.sha256, c);
   }
   const clusters = [...bySha.values()].map((c) => {
-    const everyPlan = c.planIds?.length === plansWithFiles.size;
+    const own = c.planIds ?? [];
     const newToRelease = stored.length > 0 && !stored.some((k) => k.sha256 === c.sha256);
-    return { ...c, planIds: everyPlan && !newToRelease ? null : (c.planIds?.sort() ?? null) };
+    if (newToRelease || own.length < plansWithFiles.size) return { ...c, planIds: own.sort() };
+    // Every plan with a file has this one. It is shared only when no plan of the store lacks it.
+    const shared = [...productPlans.store].every((plan) => own.includes(plan));
+    return { ...c, planIds: shared ? null : [...own, ...productPlans.bundles].sort() };
   });
   clusters.sort(
     (a, b) =>
@@ -580,6 +657,7 @@ async function importGroup(
   group: PendingFile[],
   counts: Counts,
   planNames: Map<string, string>,
+  productPlans: { store: ReadonlySet<string>; bundles: string[] },
 ): Promise<LemonSqueezyRateLimited | null> {
   const first = group[0] as PendingFile;
   const version = first.version as string;
@@ -622,7 +700,7 @@ async function importGroup(
     drafts.map((d) => ({ fileId: d.file.id, assetId: null, note: "draft in a published version" })),
   );
   if (drafts.length > 0) bump(counts, "files_skipped_draft", drafts.length);
-  const clusters = clusterGroup(kept, planNames, known);
+  const clusters = clusterGroup(kept, planNames, productPlans, known);
   const newFiles = clusters
     .filter((cluster) => !known.some((asset) => asset.sha256 === cluster.sha256))
     .map((cluster) => ({ filename: cluster.filename, size: cluster.bytes.length }));
@@ -682,14 +760,11 @@ async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, r
 }
 
 export async function runFiles(s: Session, counts: Counts, report: Report): Promise<boolean> {
-  const { files, bundled, done } = await listFiles(s);
+  const { files, bundled, done, planNames, byProduct } = await listFiles(s, { planned: false });
+  const bundles = await bundleGrants(s);
+  report.versions_without_file = versionGaps(byProduct);
   if (bundled.length > 0) counts.files_skipped_bundle = bundled.length;
   const pending = files.filter((f) => !done.has(f.id));
-  const planRows = await s.ctx.db
-    .select({ id: plans.id, name: plans.name })
-    .from(plans)
-    .where(eq(plans.sellerId, s.ctx.auth.sellerId));
-  const planNames = new Map(planRows.map((p) => [p.id, p.name]));
 
   const groups = new Map<string, PendingFile[]>();
   for (const file of pending) {
@@ -716,7 +791,11 @@ export async function runFiles(s: Session, counts: Counts, report: Report): Prom
     if (Date.now() > s.deadline)
       return limited === null ? false : waitForLemonSqueezy(s, report, limited);
     try {
-      const groupLimited = await importGroup(s, group, counts, planNames);
+      const productId = group[0]?.productId ?? "";
+      const groupLimited = await importGroup(s, group, counts, planNames, {
+        store: new Set(byProduct.get(productId)?.plans.keys()),
+        bundles: bundles.filter((b) => b.productId === productId).map((b) => b.planId),
+      });
       if (groupLimited) limited = limitedBy(limited, groupLimited);
     } catch (error) {
       if (

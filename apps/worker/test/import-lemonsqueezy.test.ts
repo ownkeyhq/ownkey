@@ -579,7 +579,7 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     ]);
     const v380 = releases.find((r) => r.version === "3.8.0");
     expect(v380.assets.map((a: Json) => [a.filename, a.plan_ids])).toEqual([
-      ["ghostkit-pro.zip", null],
+      ["ghostkit-pro.zip", [agency, freelancer].sort()],
     ]);
     const forAgency = await api(
       seller.read,
@@ -587,6 +587,50 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
       `/v1/products/ghost-kit-pro/releases/latest?plan=${agency}`,
     );
     expect(forAgency.body.asset.filename).toBe("agency-addon.zip");
+  });
+
+  it("names the versions some plans have no file for, before and after the import", async () => {
+    fake.removeFile("200002", "300002");
+    const gaps = [{ product: "Ghost Kit Pro", version: "3.8.0", plans: ["Personal"] }];
+    const planned = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/plan", {
+      connection: ghostKit,
+      parts: ["catalog", "files"],
+    });
+    expect(planned.body.files.versions_without_file).toEqual(gaps);
+    const imported = await runUntilDone(ghostKit);
+    expect(imported.runs[1].report.versions_without_file).toEqual(gaps);
+  });
+
+  it("keeps a file every selling plan of a version shares open to bundles that grant the product", async () => {
+    await runUntilDone(ghostKit, ["catalog"]);
+    const bundle = await api(seller.admin, "POST", "/v1/plans", {
+      product: "ghost-themes-bundle",
+      name: "Everything",
+      kind: "bundle",
+      activation_limit: null,
+      interval: null,
+    });
+    const product = (await api(seller.read, "GET", "/v1/products/ghost-kit-pro")).body;
+    const granted = await api(seller.admin, "PUT", `/v1/plans/${bundle.body.id}/grants`, {
+      products: [product.id],
+    });
+    expect(granted.status, granted.text).toBe(200);
+    fake.removeFile("200002", "300002");
+    fake.setBody("300005", "agency build of 3.8.1");
+    await runUntilDone(ghostKit);
+    const plans = (await api(seller.read, "GET", "/v1/plans?product=ghost-kit-pro")).body
+      .plans as Json[];
+    const id = (name: string) => plans.find((p) => p.name === name).id;
+    const releases = await releasesOf("ghost-kit-pro");
+    const filesOf = (version: string) =>
+      releases.find((r) => r.version === version).assets.map((a: Json) => [a.filename, a.plan_ids]);
+    expect(filesOf("3.8.0")).toEqual([
+      ["ghostkit-pro.zip", [id("Agency"), id("Freelancer"), bundle.body.id].sort()],
+    ]);
+    expect(filesOf("3.8.1")).toEqual([
+      ["ghostkit-pro-agency.zip", [id("Agency")]],
+      ["ghostkit-pro.zip", [id("Freelancer"), id("Personal")].sort()],
+    ]);
   });
 
   it("resumes after a failed download and adopts an R2 object a crashed run left without a row", async () => {

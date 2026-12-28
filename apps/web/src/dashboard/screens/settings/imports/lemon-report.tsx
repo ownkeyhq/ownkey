@@ -20,16 +20,19 @@ type CatalogReport = {
     plans: { plan_id: string | null }[];
   }[];
 };
+type VersionGap = { product: string; version: string; plans: string[] };
 type FilePlan = {
   files: number;
   pending: number;
   variant_without_plan: number;
   bundle_variant: number;
+  versions_without_file: VersionGap[];
 };
 type FileIssue = { ls_file_id: string; name: string } & ({ error: string } | { reason: string });
 type FileReport = {
   failed?: FileIssue[];
   unplaced?: FileIssue[];
+  versions_without_file?: VersionGap[];
 };
 
 function muted(text: string) {
@@ -71,6 +74,29 @@ function FileIssues({ items }: { items: FileIssue[] | undefined }) {
         </ul>
       )}
     </ShowMore>
+  );
+}
+
+function VersionGaps({ items }: { items: VersionGap[] | undefined }) {
+  if (!items?.length) return null;
+  return (
+    <div className="mt-1 text-[13px] text-muted wrap-anywhere">
+      <p>
+        These plans have no file for a version in Lemon Squeezy. Their buyers cannot download that
+        version.
+      </p>
+      <ShowMore items={items} limit={5}>
+        {(visible) => (
+          <ul>
+            {visible.map(({ product, version, plans }) => (
+              <li key={`${product} ${version}`}>
+                {product} {version}: {plans.join(", ")}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ShowMore>
+    </div>
   );
 }
 
@@ -120,6 +146,7 @@ export function ProgressRows({
                 )}
                 <FileIssues items={files?.failed} />
                 <FileIssues items={files?.unplaced} />
+                <VersionGaps items={files?.versions_without_file} />
               </>
             ),
             action: <PhaseStatus status={status} importing={looping && next?.part === part} />,
@@ -219,6 +246,7 @@ export function DryRun({ report }: { report: Output<"imports.lemonsqueezy.plan">
         {files && files.bundle_variant > 0 && (
           <p>{number(files.bundle_variant)} files belong to bundle variants and are skipped.</p>
         )}
+        <VersionGaps items={files?.versions_without_file} />
       </div>
     </Section>
   );

@@ -44,7 +44,11 @@ active license and device regardless of the plan's ordinary download policy.
 * **Access and support are separate.** `downloads = while_paid`: downloads and updates stop when the license expires, after any applicable grace period. `downloads = lifetime`: downloads and updates never stop. `support_interval` sets `support_until` from the purchase date, shown in the account page and the dashboard.
 * **Imports dedupe files.** The Lemon Squeezy importer groups the files of all variants of a product by
   version and sha256 into one release. A file that exists in only some variants with a different
-  checksum becomes a plan-specific asset. Files on a variant mapped to a bundle plan are skipped and
+  checksum becomes a plan-specific asset. When some plans of the product have no file for a version,
+  the version's files go only to the plans that have them, and the dry run and the run report name the
+  plans without one. If all plans with a file for that version share it, bundle plans that grant the
+  product at import time get it too. A bundle plan created later gets no plan-specific file: upload one
+  for it to the release. Files on a variant mapped to a bundle plan are skipped and
   counted on every run.
 * An imported license gets the larger of its source limit and the plan's limit.
 
