@@ -88,8 +88,8 @@ function VersionGaps({
   return (
     <div className={`text-[13px] text-muted wrap-anywhere ${className}`}>
       <p>
-        These plans have no published file for a version in Lemon Squeezy. Their buyers still get
-        any file that all the other plans have, but no file that only some of them have.
+        These plans have no published file for a version in Lemon Squeezy. Their buyers may get
+        another plan's file for it.
       </p>
       <ShowMore items={items} limit={5}>
         {(visible) => (
