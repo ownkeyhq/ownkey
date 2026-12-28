@@ -20,6 +20,7 @@ export type PurchaseLink = {
   download_url: string | null;
   version: string | null;
   bundle_downloads: (BundleDownload & { url: string })[] | null;
+  test_purchase?: true;
 };
 export type PurchaseLicense = {
   product: PurchaseProduct;
@@ -29,6 +30,7 @@ export type PurchaseLicense = {
   downloadable: boolean;
   version: string | null;
   bundle_downloads: BundleDownload[] | null;
+  test_purchase?: true;
 };
 
 async function request(method: "GET" | "POST", path: string, token: string | null, body?: object) {

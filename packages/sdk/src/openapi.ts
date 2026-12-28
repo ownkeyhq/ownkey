@@ -8765,6 +8765,11 @@ export interface operations {
                         notes: string | null;
                         /** @description null when no download is available */
                         download_link: string | null;
+                        /**
+                         * @description set when the license was paid only through a sandbox connection
+                         * @constant
+                         */
+                        download_denied?: "test_purchase";
                     };
                 };
             };
@@ -11232,6 +11237,11 @@ export interface operations {
                             status: "valid" | "expired" | "disabled";
                             /** @constant */
                             trial?: true;
+                            /**
+                             * @description release files are closed because a sandbox connection paid for this time
+                             * @constant
+                             */
+                            test_purchase?: true;
                             /** @description null = lifetime */
                             paid_until: string | null;
                             /** Format: date-time */
@@ -11369,6 +11379,11 @@ export interface operations {
                             status: "valid" | "expired" | "disabled";
                             /** @constant */
                             trial?: true;
+                            /**
+                             * @description release files are closed because a sandbox connection paid for this time
+                             * @constant
+                             */
+                            test_purchase?: true;
                             /** @description null = lifetime */
                             paid_until: string | null;
                             /** Format: date-time */

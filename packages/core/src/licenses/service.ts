@@ -4,9 +4,9 @@ import { Refusal } from "../ops/registry";
 import { latestFor, latestPublicRelease } from "../ops/releases";
 import type { AssetTarget } from "../releases/choose";
 import {
+  fileDenial,
   type LicenseForProduct,
   licenseForProduct,
-  mayDownload,
   normalizeKey,
   type ProductRef,
   publicProduct,
@@ -43,7 +43,7 @@ export async function resolve(
   if (product === null) return { product: null, license: null };
   return {
     product,
-    license: key === "" ? null : await licenseForProduct(ctx.db, product, key, now),
+    license: key === "" ? null : await licenseForProduct(ctx.db, product, key, now, ctx),
   };
 }
 
@@ -80,7 +80,7 @@ export async function updateInfo(
   now: Date,
 ): Promise<UpdateInfo> {
   const scoped = sellerContext(ctx, product.sellerId);
-  const allowed = license !== null && mayDownload(license);
+  const allowed = license !== null && fileDenial(license) === null;
   const latest = await latestFor(scoped, product.id, allowed ? license.planId : null);
   if (latest.release === null) return { version: null, downloadLink: null };
   if (!allowed || latest.asset === null) {
@@ -99,7 +99,8 @@ export async function publicUpdateInfo(
   target: AssetTarget,
 ) {
   const now = ctx.now();
-  const eligible = license !== null && mayDownload(license) ? license : null;
+  const denial = license && fileDenial(license);
+  const eligible = denial === null ? license : null;
   const { release, asset } = await latestPublicRelease(
     sellerContext(ctx, product.sellerId),
     product.id,
@@ -113,6 +114,7 @@ export async function publicUpdateInfo(
       eligible === null || asset === null
         ? null
         : await downloadLink(ctx, asset.id, eligible.id, now),
+    ...(denial === "test_purchase" ? { download_denied: denial } : {}),
   };
 }
 

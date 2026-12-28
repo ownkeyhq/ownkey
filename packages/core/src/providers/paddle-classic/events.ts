@@ -558,6 +558,7 @@ export async function applyPaddleClassicAlert(
         AND json_extract(${body}, '$.old_subscription_plan_id') <> json_extract(${body}, '$.subscription_plan_id')
     )`;
     const planChange = await planChangeRecords(
+      ctx,
       { d1, sellerId, connectionId, now },
       { subscriptionId: event.subscription_id, at: time, acceptAtSameTime },
       `Paddle Classic plan ${planId}`,

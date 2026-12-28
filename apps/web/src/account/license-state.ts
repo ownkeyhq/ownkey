@@ -110,6 +110,10 @@ export function licenseState(license: License, providerLabel: string | null = nu
   } else {
     billing = "One-time purchase. Updates never stop.";
   }
+  if (license.test_purchase) {
+    status = { label: "Test purchase", tone: "warn" };
+    notice = testPurchaseNotice;
+  }
 
   return {
     status,
@@ -134,6 +138,9 @@ export function licenseState(license: License, providerLabel: string | null = nu
     updatePayment: subscription?.status === "past_due",
   };
 }
+
+export const testPurchaseNotice =
+  "This is a test purchase. Downloads and updates open after a live payment.";
 
 export const renewalUnavailableCodes = new Set([
   "plan_not_mapped",

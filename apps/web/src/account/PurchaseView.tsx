@@ -6,6 +6,7 @@ import { ApiError } from "../shared/errors.ts";
 import { type AccountAccess, api, type PurchaseLicense, type PurchaseLink } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
 import { InstructionText } from "./InstructionText.tsx";
+import { testPurchaseNotice } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
 
 type Load =
@@ -215,9 +216,11 @@ export function PurchaseView({
               )
             ) : (
               <p role="status" className="notice">
-                {bundle
-                  ? "The bundle downloads are currently unavailable."
-                  : "The ZIP is currently unavailable."}
+                {load.purchase.test_purchase
+                  ? testPurchaseNotice
+                  : bundle
+                    ? "The bundle downloads are currently unavailable."
+                    : "The ZIP is currently unavailable."}
               </p>
             )}
             {downloadFailed && (

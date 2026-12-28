@@ -100,6 +100,7 @@ describe("Lemon instance IDs", () => {
       },
       key,
       new Date(),
+      { keyMode: "test" },
     );
     if (!license) throw new Error("Missing test license");
 

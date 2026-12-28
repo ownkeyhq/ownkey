@@ -136,7 +136,7 @@ async function exchange(
     identity = source.key;
     device_token = newToken("okd_");
   }
-  const license = await licenseForProduct(ctx.db, product, identity, now);
+  const license = await licenseForProduct(ctx.db, product, identity, now, ctx);
   if (!license) throw missing;
   if (license.state !== "valid") throw activationRefusal(license.state);
   const result = await activateMachine(ctx.d1, license, product.id, input.fingerprint, now, {

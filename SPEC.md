@@ -79,7 +79,7 @@ A replayed or out-of-order event never lowers `paid_until`, never revives a disa
 
 ### rule-07
 
-A new live payment adds one plan interval to the later of its `paid_at` and `paid_until`. A payment already recorded under `(connection_id, external_payment_id)` adds nothing. Lemon Squeezy's `subscription_payment_success` and `subscription_payment_recovered` for the same invoice are one payment. [rule-07 test](apps/worker/test/webhooks.test.ts#L607)
+A new live payment adds one plan interval to the later of its `paid_at` and `paid_until`. Time bought through a sandbox connection does not count as `paid_until` for a payment through a live one. A payment already recorded under `(connection_id, external_payment_id)` adds nothing. Lemon Squeezy's `subscription_payment_success` and `subscription_payment_recovered` for the same invoice are one payment. [rule-07 test](apps/worker/test/webhooks.test.ts#L607)
 
 ### rule-08
 
@@ -102,7 +102,7 @@ Update checks and license checks do not write to the database on every request. 
 
 ### rule-12
 
-The public update operation returns `download_link` only for a release that is not yanked and a license that grants the product, is not disabled, and either is valid under the [entitlement and grace rules](docs/licensing.md#entitlement-and-grace), or has a plan with `downloads = lifetime`. `/download` checks the same conditions again for a license-bound link before it streams. A regular download link lives 1 hour. A legacy EDD package URL is a sealed grant for one asset, one license, and one site activation. It can be reused while that site is active and the license grants access to the asset. Ownkey checks both conditions before serving the file. [rule-12 test](apps/worker/test/rule-12.test.ts#L91)
+The public update operation returns `download_link` only for a release that is not yanked and a license that grants the product, is not disabled, and either is valid under the [entitlement and grace rules](docs/licensing.md#entitlement-and-grace), or has a plan with `downloads = lifetime`. `/download` checks the same conditions again for a license-bound link before it streams. A regular download link lives 1 hour. A legacy EDD package URL is a sealed grant for one asset, one license, and one site activation. It can be reused while that site is active and the license grants access to the asset. Ownkey checks both conditions before serving the file. In production, time bought through a sandbox connection keeps the key valid but opens no release files. Downloads are refused with `test_purchase`, the public update operation answers `download_denied: "test_purchase"`, and the account shows a test purchase. Time paid through a live connection, added by hand, or imported keeps its files. Other environments serve files for sandbox purchases. [rule-12 test](apps/worker/test/rule-12.test.ts#L91)
 
 ### rule-13
 

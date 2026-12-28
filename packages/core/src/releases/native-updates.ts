@@ -5,7 +5,7 @@ import { fromBase64Url, toBase64Url } from "../encoding";
 import type { ProductRef } from "../licenses/access";
 import { requireDevice } from "../licenses/devices";
 import type { OpContext } from "../ops/context";
-import { Refusal } from "../ops/registry";
+import { Refusal, testPurchaseRefusal } from "../ops/registry";
 import { chooseTargetAsset } from "./choose";
 import { compareVersions, isVersion } from "./semver";
 
@@ -149,6 +149,8 @@ export async function nativeUpdate(ctx: OpContext, request: NativeRequest) {
       throw new Refusal("invalid_input", "Invalid current_version");
     if (compareVersions(file.version, version) <= 0) return null;
   }
+  const access = await checkDownload(ctx.db, file.id, license.id, ctx.now(), ctx, product.sellerId);
+  if (!access.ok && access.denial === "test_purchase") throw testPurchaseRefusal();
 
   // The URL is not a bearer grant. Bind the short-lived proof to the authenticated device,
   // current plan and exact bytes, without disclosing any device or license identifiers.
@@ -186,7 +188,6 @@ export async function nativeUpdate(ctx: OpContext, request: NativeRequest) {
       !(await crypto.subtle.verify("HMAC", key, proof, payload))
     )
       throw denied;
-    const access = await checkDownload(ctx.db, file.id, license.id, ctx.now(), product.sellerId);
     if (!access.ok || access.asset.sha256 !== file.sha256) throw denied;
     return { kind: "download" as const, access, buyer: license.id };
   }

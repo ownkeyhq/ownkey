@@ -12,7 +12,7 @@ import {
   releaseAssets,
   releases,
 } from "../db/schema";
-import { accessStateAt, accessUntilAt, mayDownload } from "../licenses/access";
+import { accessStateAt, accessUntilAt, fileDenial, fileStateAt } from "../licenses/access";
 import { siteActivation } from "../licenses/activations";
 import { statement } from "../licenses/ledger";
 import { containsText } from "../ops/customer-summary";
@@ -321,6 +321,7 @@ export const automationSearches = [
             paid_until: licenses.paidUntil,
             source: licenses.source,
             state: accessStateAt(now),
+            fileState: fileStateAt(now, ctx),
             access_until: accessUntilAt(now),
             downloads: plans.downloads,
           })
@@ -348,7 +349,7 @@ export const automationSearches = [
         products: grants.map((grant) => ({
           ...grant,
           access: license.state === "valid",
-          downloads: mayDownload(license),
+          downloads: fileDenial(license) === null,
           access_until: license.access_until,
         })),
       });
