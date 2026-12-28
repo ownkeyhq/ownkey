@@ -77,13 +77,19 @@ function FileIssues({ items }: { items: FileIssue[] | undefined }) {
   );
 }
 
-function VersionGaps({ items }: { items: VersionGap[] | undefined }) {
+function VersionGaps({
+  items,
+  className = "",
+}: {
+  items: VersionGap[] | undefined;
+  className?: string;
+}) {
   if (!items?.length) return null;
   return (
-    <div className="mt-1 text-[13px] text-muted wrap-anywhere">
+    <div className={`text-[13px] text-muted wrap-anywhere ${className}`}>
       <p>
-        These plans have no file for a version in Lemon Squeezy. Their buyers cannot download that
-        version.
+        These plans have no published file for a version in Lemon Squeezy. When the other plans
+        share one file, buyers of these plans get it too. When the files differ, they get none.
       </p>
       <ShowMore items={items} limit={5}>
         {(visible) => (
@@ -146,7 +152,7 @@ export function ProgressRows({
                 )}
                 <FileIssues items={files?.failed} />
                 <FileIssues items={files?.unplaced} />
-                <VersionGaps items={files?.versions_without_file} />
+                <VersionGaps items={files?.versions_without_file} className="mt-1" />
               </>
             ),
             action: <PhaseStatus status={status} importing={looping && next?.part === part} />,

@@ -52,7 +52,7 @@ export interface Counts {
   [name: string]: number;
 }
 
-/** A published version whose files leave some plans of the product without one. */
+/** A version that some plans of the product have no published file for. */
 interface VersionGap {
   product: string;
   version: string;
@@ -277,14 +277,13 @@ interface PendingFile extends LsFile {
 
 interface ProductFiles {
   name: string;
-  /** Plan names by id. */
+  /** Plan names by id, or by variant id for a plan the catalog part has yet to create. */
   plans: Map<string, string>;
   /** The plans with a published file, by version. */
   versions: Map<string, Set<string>>;
 }
 
-/** `planned` also counts the plans the catalog part would create, by their variant id. */
-async function listFiles(s: Session, { planned }: { planned: boolean }) {
+async function listFiles(s: Session) {
   const lsProducts = await fetchProducts(s.client, s.connection.externalStoreId ?? "");
   const mapped = await mappedVariants(s);
   const own = await brandProducts(s);
@@ -312,7 +311,7 @@ async function listFiles(s: Session, { planned }: { planned: boolean }) {
     for (const variant of product.variants) {
       const target = mapped.get(variant.id);
       let plan = target?.bundle ? undefined : target;
-      if (planned && !target && productId !== null && sellable.includes(variant)) {
+      if (!target && productId !== null && sellable.includes(variant)) {
         plan = { productId, planId: variant.id, bundle: false };
         productFiles(productId).plans.set(variant.id, planNameOf(product, variant));
       }
@@ -353,23 +352,8 @@ function versionGaps(byProduct: Map<string, ProductFiles>): VersionGap[] {
   );
 }
 
-/** Bundle plans that grant each product: their buyers get the files its own plans share. */
-function bundleGrants(s: Session) {
-  return s.ctx.db
-    .select({ planId: planGrants.planId, productId: planGrants.productId })
-    .from(planGrants)
-    .innerJoin(plans, eq(plans.id, planGrants.planId))
-    .where(and(eq(planGrants.sellerId, s.ctx.auth.sellerId), eq(plans.kind, "bundle")));
-}
-
 export async function planFiles(s: Session) {
-  const {
-    files,
-    skipped,
-    bundled,
-    done,
-    byProduct: listed,
-  } = await listFiles(s, { planned: true });
+  const { files, skipped, bundled, done, byProduct: listed } = await listFiles(s);
   const all = [...files, ...skipped, ...bundled];
   const byProduct = new Map<
     string,
@@ -534,7 +518,6 @@ interface Cluster {
 function clusterGroup(
   group: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[],
   planNames: Map<string, string>,
-  productPlans: { store: ReadonlySet<string>; bundles: string[] },
   stored: { sha256: string; filename: string; planIds: string[] | null }[],
 ): Cluster[] {
   const plansWithFiles = new Set(group.map((g) => g.file.planId));
@@ -553,12 +536,9 @@ function clusterGroup(
     bySha.set(g.sha256, c);
   }
   const clusters = [...bySha.values()].map((c) => {
-    const own = c.planIds ?? [];
+    const everyPlan = c.planIds?.length === plansWithFiles.size;
     const newToRelease = stored.length > 0 && !stored.some((k) => k.sha256 === c.sha256);
-    if (newToRelease || own.length < plansWithFiles.size) return { ...c, planIds: own.sort() };
-    // Every plan with a file has this one. It is shared only when no plan of the store lacks it.
-    const shared = [...productPlans.store].every((plan) => own.includes(plan));
-    return { ...c, planIds: shared ? null : [...own, ...productPlans.bundles].sort() };
+    return { ...c, planIds: everyPlan && !newToRelease ? null : (c.planIds?.sort() ?? null) };
   });
   clusters.sort(
     (a, b) =>
@@ -657,7 +637,6 @@ async function importGroup(
   group: PendingFile[],
   counts: Counts,
   planNames: Map<string, string>,
-  productPlans: { store: ReadonlySet<string>; bundles: string[] },
 ): Promise<LemonSqueezyRateLimited | null> {
   const first = group[0] as PendingFile;
   const version = first.version as string;
@@ -700,7 +679,7 @@ async function importGroup(
     drafts.map((d) => ({ fileId: d.file.id, assetId: null, note: "draft in a published version" })),
   );
   if (drafts.length > 0) bump(counts, "files_skipped_draft", drafts.length);
-  const clusters = clusterGroup(kept, planNames, productPlans, known);
+  const clusters = clusterGroup(kept, planNames, known);
   const newFiles = clusters
     .filter((cluster) => !known.some((asset) => asset.sha256 === cluster.sha256))
     .map((cluster) => ({ filename: cluster.filename, size: cluster.bytes.length }));
@@ -760,8 +739,7 @@ async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, r
 }
 
 export async function runFiles(s: Session, counts: Counts, report: Report): Promise<boolean> {
-  const { files, bundled, done, planNames, byProduct } = await listFiles(s, { planned: false });
-  const bundles = await bundleGrants(s);
+  const { files, bundled, done, planNames, byProduct } = await listFiles(s);
   report.versions_without_file = versionGaps(byProduct);
   if (bundled.length > 0) counts.files_skipped_bundle = bundled.length;
   const pending = files.filter((f) => !done.has(f.id));
@@ -791,11 +769,7 @@ export async function runFiles(s: Session, counts: Counts, report: Report): Prom
     if (Date.now() > s.deadline)
       return limited === null ? false : waitForLemonSqueezy(s, report, limited);
     try {
-      const productId = group[0]?.productId ?? "";
-      const groupLimited = await importGroup(s, group, counts, planNames, {
-        store: new Set(byProduct.get(productId)?.plans.keys()),
-        bundles: bundles.filter((b) => b.productId === productId).map((b) => b.planId),
-      });
+      const groupLimited = await importGroup(s, group, counts, planNames);
       if (groupLimited) limited = limitedBy(limited, groupLimited);
     } catch (error) {
       if (
