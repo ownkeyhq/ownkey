@@ -24,6 +24,11 @@ it.each([
   "0wnk3y",
   "Оwnkеу",
   "Ówn​key",
+  "ᴏᴡɴᴋᴇʏ",
+  "🅞🅦🅝🅚🅔🅨",
+  "Øwnĸey Support",
+  "Own Key2",
+  "Your OwnKey",
 ])("refuses %s as a brand name, a sender name and the start of a new brand", async (name) => {
   const { seller, change } = await brand();
   const refused = { status: 400, body: { error: { code: "invalid_input" } } };
@@ -34,16 +39,23 @@ it.each([
   );
 });
 
-it.each(["Brown Keys", "Own Keyboard", "Unknown Key Studio", "Known Key", "Keyown", "Ключи", "鍵"])(
-  "accepts %s",
-  async (name) => {
-    const { change } = await brand();
-    expect(await change({ name, from_name: name })).toMatchObject({
-      status: 200,
-      body: { name, from_name: name },
-    });
-  },
-);
+it.each([
+  "Brown Keys",
+  "Own Keyboard",
+  "OwnKeyboard",
+  "Bring Your Own Key",
+  "Unknown Key Studio",
+  "Known Key",
+  "Keyown",
+  "Ключи",
+  "鍵",
+])("accepts %s", async (name) => {
+  const { change } = await brand();
+  expect(await change({ name, from_name: name })).toMatchObject({
+    status: 200,
+    body: { name, from_name: name },
+  });
+});
 
 it("keeps the name of an existing brand when its other fields change", async () => {
   const { id, change } = await brand();
@@ -60,4 +72,10 @@ it("keeps the name of an existing brand when its other fields change", async () 
     body: { name: "Ownkey", from_name: "Ownkey Shop", from_email: "shop@example.test" },
   });
   expect((await change({ name: "Ownkey Shop" })).status).toBe(400);
+});
+
+it("accepts a slug that only starts with the same letters", async () => {
+  const { seller } = await brand();
+  const created = { slug: "ownkeyboard", name: "OwnKeyboard" };
+  expect(await api(seller.admin, "POST", "/v1/brands", created)).toMatchObject({ status: 200 });
 });
