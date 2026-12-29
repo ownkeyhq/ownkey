@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { log } from "@ownkey/core";
 import { expect, it, vi } from "vitest";
 import { checkOperationalAlerts } from "../src/alerts";
@@ -23,8 +23,13 @@ it("groups concurrent and repeated alert jobs and permits retries after a failed
   try {
     const verdict = await explore(async () => {
       await env.FILES.delete(key);
+      await runInDurableObject(env.EMAIL_QUOTA.getByName("operators"), (_, state) =>
+        state.storage.deleteAll(),
+      );
       let tick = start;
       let fail = false;
+      let failures = 0;
+      let retryAfter = 0;
       let deliveredWhenDue = true;
       let snapshot: unknown = null;
       const sent: number[] = [];
@@ -43,13 +48,18 @@ it("groups concurrent and repeated alert jobs and permits retries after a failed
         },
       };
       async function check(concurrency: number, reject: boolean) {
-        const due = tick - (sent.at(-1) ?? 0) >= hour;
+        const due = tick >= retryAfter && tick - (sent.at(-1) ?? 0) >= hour;
         const before = sent.length;
         fail = reject;
         await Promise.all(
           Array.from({ length: concurrency }, () => checkOperationalAlerts(testEnv, tick, tick)),
         );
         deliveredWhenDue &&= sent.length - before === (due && !reject ? 1 : 0);
+        if (due) {
+          failures = reject ? failures + 1 : 0;
+          if (failures >= 3)
+            retryAfter = tick + (failures === 3 ? 1 : failures === 4 ? 2 : 4) * hour;
+        }
         const stored = await env.FILES.get(key);
         const state = await stored?.json<{ sentThrough: number; leaseUntil: number }>();
         snapshot = state ? [state.sentThrough, state.leaseUntil] : null;
@@ -72,7 +82,7 @@ it("groups concurrent and repeated alert jobs and permits retries after a failed
             sent.every((at, i) => i === 0 || at - sent[i - 1]! >= hour),
           "the first eligible check delivers once when mail is available": () => deliveredWhenDue,
         },
-        fingerprint: () => JSON.stringify([tick, sent, snapshot]),
+        fingerprint: () => JSON.stringify([tick, sent, snapshot, failures, retryAfter]),
       };
     }, 4);
     expect(verdict.ok, JSON.stringify(verdict)).toBe(true);

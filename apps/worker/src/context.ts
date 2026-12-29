@@ -18,6 +18,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Context, MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
 import { z } from "zod";
+import { emailQuota } from "./email-budget";
 
 export type WorkerBindings = Env & {
   EMAIL?: SendEmail;
@@ -83,12 +84,13 @@ function configuredBrandSender(raw: string | undefined, sellerId: string, brandI
 export function mailOf(env: WorkerBindings) {
   return {
     mailer: env.EMAIL ?? null,
+    reserveEmail: async (source) => emailQuota(env).reserve(source),
     mailQueue: env.EMAIL_QUEUE as Queue<MailMessage>,
     emailFrom: env.EMAIL_FROM === "" ? null : env.EMAIL_FROM,
     brandEmailFrom: (sellerId: string, brandId: string) =>
       configuredBrandSender(env.BRAND_EMAIL_SENDERS, sellerId, brandId),
     appOrigin: env.APP_ORIGIN,
-  };
+  } satisfies Partial<OpContext>;
 }
 
 const uploadSigner = z.object({

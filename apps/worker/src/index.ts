@@ -7,6 +7,7 @@ import { withReadRetry } from "./d1-read-retry";
 import { queue, scheduled } from "./queues";
 
 export { D1BackupWorkflow } from "./backup";
+export { EmailBudget, EmailQuota } from "./email-budget";
 
 type ReportedInvocation<Result> = Pick<Env, "SENTRY_DSN" | "ENVIRONMENT" | "COMMIT_SHA"> & {
   run: () => Result | Promise<Result>;
