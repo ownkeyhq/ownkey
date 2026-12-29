@@ -880,7 +880,7 @@ it("rule-07: Stripe payments add the period they paid for after the license move
   await env.DB.prepare("UPDATE licenses SET plan_id = ? WHERE id = ?")
     .bind(monthly.body.id, license)
     .run();
-  world.stripe.subs.set("sub_yearly", {
+  const yearly = {
     ...world.stripe.billingSnapshot,
     id: "sub_yearly",
     items: {
@@ -896,8 +896,9 @@ it("rule-07: Stripe payments add the period they paid for after the license move
         },
       ],
     },
-  });
-  const paidUntil = async (id: string, kind: string, at: string) => {
+  };
+  const paidUntil = async (id: string, kind: string, at: string, latest = id) => {
+    world.stripe.subs.set("sub_yearly", { ...yearly, latest_invoice: latest });
     const paid = invoice(id, renewal.body.id, { kind, at: epoch(at) });
     paid.parent.subscription_details.subscription = "sub_yearly";
     await deliver(world.connection, stripeEvent("invoice.paid", paid, epoch(at)));
@@ -911,6 +912,14 @@ it("rule-07: Stripe payments add the period they paid for after the license move
   expect(await paidUntil("in_next", "subscription_cycle", "2028-01-15T12:00:00Z")).toBe(
     "2029-01-15T12:00:00.000Z",
   );
+  // This invoice was paid before the subscription moved to its yearly price.
+  const late = await paidUntil(
+    "in_late",
+    "subscription_cycle",
+    "2029-01-15T12:00:00Z",
+    "in_yearly",
+  );
+  expect(late).toBe("2029-02-15T12:00:00.000Z");
 });
 
 it("uses the PaymentIntent for delayed lifetime purchases and applies the same dispute only once", async () => {

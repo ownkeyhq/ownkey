@@ -421,7 +421,11 @@ async function applyPaid(
     if (paid.customerId && sub.customer !== paid.customerId)
       throw new PermanentError("Stripe invoice customer differs from its subscription");
     out.push(...subscriptionWrites(s, sub, at, license, sql`${onlyIf} AND ${license} IS NOT NULL`));
-    const recurring = sub.items.data.length === 1 ? sub.items.data[0]?.price.recurring : null;
+    // A new price with another period is invoiced at once, so an earlier invoice was for the old one.
+    const recurring =
+      sub.latest_invoice === paid.id && sub.items.data.length === 1
+        ? sub.items.data[0]?.price.recurring
+        : null;
     if (recurring?.interval === "month" || recurring?.interval === "year") {
       period = { interval: recurring.interval, count: recurring.interval_count };
     }
