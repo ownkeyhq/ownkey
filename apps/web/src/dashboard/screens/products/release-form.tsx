@@ -800,7 +800,7 @@ function FileRow({
           </fieldset>
           <Field
             label="Replaces"
-            help="The plans get this file as their update instead of the one it replaces."
+            help="An extra file is only a download. With the other choices, these plans get this file as their update."
             error={errors?.replacement}
           >
             {(attrs) => (
@@ -812,7 +812,7 @@ function FileRow({
                 onChange={(event) => change({ replacement: event.target.value })}
               >
                 <option value="">Nothing, an extra file</option>
-                <option value={file.id}>Nothing, their own update</option>
+                <option value={file.id}>Nothing, the update for these plans</option>
                 {file.replacement && replacedName(file, targets) === undefined ? (
                   <option value={file.replacement} disabled>
                     Choose a file
