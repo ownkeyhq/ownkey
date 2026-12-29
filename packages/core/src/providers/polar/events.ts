@@ -74,6 +74,7 @@ export const polarSubscription = z.object({
   amount: z.number().int(),
   currency: z.string().min(3).max(3),
   current_period_end: time.nullable(),
+  trial_end: time.nullable().optional(),
   cancel_at_period_end: z.boolean(),
   ended_at: time.nullable().optional(),
   created_at: time,
@@ -978,12 +979,12 @@ async function orderPaid(
 
   if (
     !sale &&
+    order.subscription &&
     order.billing_reason === "subscription_create" &&
     order.net_amount === 0 &&
-    order.subscription?.status === "trialing" &&
-    order.subscription.current_period_end
+    trialEndOf(order.subscription) !== null
   ) {
-    paidThrough = { endsAt: isoOf(order.subscription.current_period_end) };
+    paidThrough = { endsAt: trialEndOf(await newestSnapshot(s, order.subscription)) };
   }
 
   const moneyColumns = await hasPaymentMoneyColumns(s.d1);
@@ -1030,6 +1031,7 @@ async function orderPaid(
       )),
     );
   }
+  if (order.subscription) out.push(moveTrialEnd(s, order.subscription));
   out.push(
     orderPayment(
       s,
@@ -1114,23 +1116,45 @@ async function orderPaid(
   };
 }
 
-/** A seller can move the end of a running trial in Polar. */
-function trialEnd(s: Scope, sub: PolarSubscription): Statement[] {
-  if (sub.status !== "trialing" || sub.current_period_end === null) return [];
-  const endsAt = isoOf(sub.current_period_end);
-  return [
-    statement(
-      s.d1,
-      sql`UPDATE license_periods SET ends_at = ${endsAt}, updated_at = ${s.now}
-        WHERE ends_at <> ${endsAt} AND payment_id IN (
-          SELECT p.id FROM payments p
-          JOIN subscriptions sub ON sub.connection_id = p.connection_id
-            AND sub.external_subscription_id = p.external_subscription_id
-          WHERE p.connection_id = ${s.connectionId} AND p.external_subscription_id = ${sub.id}
-            AND ${isTrialPayment(sql.raw("p"))}
-            AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${snapshotTime(sub)}))`,
-    ),
-  ];
+/** Polar keeps the end of a trial after it: the first charge moves only the period. */
+function trialEndOf(sub: PolarSubscription): string | null {
+  const end = sub.trial_end ?? (sub.status === "trialing" ? sub.current_period_end : null);
+  return end === null ? null : isoOf(end);
+}
+
+/** The seller may have moved the trial's end in an event that came before the trial's order. */
+async function newestSnapshot(s: Scope, sub: PolarSubscription): Promise<PolarSubscription> {
+  const body = sql`CASE WHEN json_valid(e.body) THEN e.body END`;
+  const at = sql`julianday(coalesce(json_extract(${body}, '$.data.modified_at'), json_extract(${body}, '$.data.created_at')))`;
+  const event = await statement(
+    s.d1,
+    sql`SELECT json_extract(${body}, '$.data') AS data FROM provider_events e
+      WHERE e.connection_id = ${s.connectionId} AND e.type LIKE 'subscription.%'
+        AND json_extract(${body}, '$.data.id') = ${sub.id}
+        AND ${at} > julianday(${sub.modified_at ?? sub.created_at})
+      ORDER BY ${at} DESC LIMIT 1`,
+  ).first<{ data: string }>();
+  const newest = event ? polarSubscription.safeParse(JSON.parse(event.data)) : null;
+  return newest?.success && trialEndOf(newest.data) !== null ? newest.data : sub;
+}
+
+/** A seller can move the end of a trial in Polar until the first charge. */
+function moveTrialEnd(s: Scope, sub: PolarSubscription): Statement {
+  const endsAt = trialEndOf(sub);
+  return statement(
+    s.d1,
+    sql`UPDATE license_periods SET ends_at = ${endsAt}, updated_at = ${s.now}
+      WHERE ends_at <> ${endsAt} AND payment_id IN (
+        SELECT p.id FROM payments p
+        JOIN subscriptions sub ON sub.connection_id = p.connection_id
+          AND sub.external_subscription_id = p.external_subscription_id
+        WHERE p.connection_id = ${s.connectionId} AND p.external_subscription_id = ${sub.id}
+          AND ${isTrialPayment(sql.raw("p"))}
+          AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at <= ${snapshotTime(sub)})
+          AND NOT EXISTS (SELECT 1 FROM payments charged WHERE charged.connection_id = p.connection_id
+            AND charged.external_subscription_id = p.external_subscription_id
+            AND charged.kind = 'renewal'))`,
+  );
 }
 
 /** A prorated order pays for the rest of the period the subscription is in. */
@@ -1421,7 +1445,11 @@ export async function applyPolarEvent(
     ];
     if (event.type !== "subscription.updated") {
       return {
-        statements: [...(await notices()), ...subscriptionRecords(s, sub, license)],
+        statements: [
+          ...(await notices()),
+          moveTrialEnd(s, sub),
+          ...subscriptionRecords(s, sub, license),
+        ],
         followUp: null,
       };
     }
@@ -1481,7 +1509,7 @@ export async function applyPolarEvent(
       return {
         statements: [
           ...planChange,
-          ...trialEnd(s, sub),
+          moveTrialEnd(s, sub),
           ...(await notices(processedWhen)),
           ...subscriptionRecords(s, sub, license, processedWhen),
         ],
