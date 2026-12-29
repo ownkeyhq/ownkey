@@ -629,6 +629,39 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     ]);
   });
 
+  it("leaves the update to the seller when a plan has two files the other plans have too", async () => {
+    fake.setBody("300005", "agency build of 3.8.1");
+    for (const variant of ["200002", "200003", "200004"]) {
+      const id = `9${variant}`;
+      fake.addFile(variant, { id, name: "help.pdf", version: "3.8.1", body: `manual ${variant}` });
+    }
+    await runUntilDone(ghostKit);
+    const v381 = (await releasesOf("ghost-kit-pro")).find((r) => r.version === "3.8.1");
+    expect(v381.assets).toHaveLength(5);
+    expect(v381.assets.map((a: Json) => a.replaces)).toEqual([null, null, null, null, null]);
+  });
+
+  it("marks the build of every plan when an interrupted import runs again", async () => {
+    fake.setBody("300005", "agency build of 3.8.1");
+    await runUntilDone(ghostKit);
+    const builds = async () => {
+      const v381 = (await releasesOf("ghost-kit-pro")).find((r) => r.version === "3.8.1");
+      return v381.assets.map((a: Json) => [a.id, a.filename, a.replaces]) as string[][];
+    };
+    const [first, second] = await builds();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM external_refs WHERE target_id IN (?, ?)").bind(
+        first?.[0],
+        second?.[0],
+      ),
+      env.DB.prepare("DELETE FROM release_assets WHERE id = ?").bind(second?.[0]),
+    ]);
+    await runUntilDone(ghostKit, ["files"]);
+    const again = await builds();
+    expect(again).toHaveLength(2);
+    for (const [, filename, replaces] of again) expect(replaces).toBe(filename);
+  });
+
   it("names the versions some plans have no file for, before and after the import", async () => {
     fake.removeFile("200002", "300002");
     const gaps = [{ product: "Ghost Kit Pro", version: "3.8.0", plans: ["Personal"] }];
