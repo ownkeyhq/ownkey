@@ -129,7 +129,7 @@ Zapier uses REST Hooks. Arbitrary seller endpoints and Standard Webhooks signing
 from this protocol. A subscription binds one connection, event and optional brand and product
 filters. Ownkey seals the HTTPS callback for `hooks.zapier.com` with the seller, key and
 endpoint IDs as context. It never follows redirects. Unsubscribe, key revocation and HTTP 410
-clear the affected callback and its digest.
+clear the affected callback and its digest. A seller can have 200 active subscriptions.
 
 While a seller has a Zapier key, D1 triggers write `automation_events` and matching
 `webhook_deliveries` in the business transaction. The Worker wakes the `EVENTS` queue after a

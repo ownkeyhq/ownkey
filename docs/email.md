@@ -48,7 +48,7 @@ it can send.
 
 Every seller user gets a notification for a new sale (a new or upgrade payment), a renewal, a refund or chargeback, and a subscription that becomes canceled or past due. The notification is written in the same batch as the provider event's payment, refund or subscription write, keyed per user, so a replayed event adds nothing; an imported payment adds none. The dashboard lists them newest first with an unread count (`notifications.list`, `notifications.markRead`).
 
-Push is web push to the user's devices: a desktop browser, or an iPhone or iPad with the dashboard added
+Push is web push to the 20 devices the user registered last: a desktop browser, or an iPhone or iPad with the dashboard added
 to the Home Screen (iOS 16.4 and later). `/settings/notifications` turns push on for this device and
 turns each event on or off; a turned-off event stays in the list. Pushes leave from the email queue
 after the provider event is applied, so a push service failure never holds the event back. A push

@@ -412,6 +412,26 @@ describe("seller notifications", () => {
     expect(kinds.at(-1)).toBe("subscription_canceled");
   });
 
+  it("pushes to the twenty devices a person used last", async () => {
+    await registerDevice(owner.cookie, "kept-owner");
+    for (let i = 0; i < 21; i++) await registerDevice(support.cookie, `many-${i}`);
+    await registerDevice(support.cookie, "many-1");
+    await registerDevice(support.cookie, "many-new");
+    const { results } = await env.DB.prepare(
+      "SELECT endpoint FROM push_subscriptions WHERE user_id = ?",
+    )
+      .bind(support.userId)
+      .all<{ endpoint: string }>();
+    const kept = results.map(({ endpoint }) => endpoint);
+    expect(kept).toHaveLength(20);
+    expect(kept).toContain(device("many-1"));
+    expect(kept).toContain(device("many-new"));
+    expect(kept).not.toContain(device("many-0"));
+    expect(kept).not.toContain(device("many-2"));
+    const others = await op(owner.cookie, "notifications.getSettings");
+    expect(others.body.devices.length).toBeGreaterThan(0);
+  });
+
   it("accepts only browser push services as device endpoints", async () => {
     const refused = await op(support.cookie, "notifications.registerDevice", {
       endpoint: "https://attacker.example/collect",
@@ -419,6 +439,14 @@ describe("seller notifications", () => {
       auth,
     });
     expect(refused.status).toBe(400);
+    const otherPort = new URL(device("phone"));
+    otherPort.port = "8443";
+    const ported = await op(support.cookie, "notifications.registerDevice", {
+      endpoint: otherPort.href,
+      p256dh,
+      auth,
+    });
+    expect(ported.status).toBe(400);
     const badKey = await op(support.cookie, "notifications.registerDevice", {
       endpoint: device("phone"),
       p256dh: "short",

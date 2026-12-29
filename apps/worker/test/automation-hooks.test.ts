@@ -115,6 +115,20 @@ it("rule-14: rejects unsupported callbacks without reflecting them and binds a s
   );
   const [id, retry] = await Promise.all([subscribe(key), subscribe(key)]);
   expect(retry).toBe(id);
+  await env.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 199)
+      INSERT INTO webhook_endpoints (id, seller_id, url, secret, events)
+      SELECT 'whe_full' || i, ?, '', '', '[]' FROM n`,
+  )
+    .bind(seller.sellerId)
+    .run();
+  const full = await hook(key, "subscribe", { event, target_url: `${callback}-more` });
+  expect(full).toMatchObject({
+    status: 409,
+    body: { error: { message: expect.stringContaining("at most 200 active Zaps") } },
+  });
+  expect(await subscribe(key)).toBe(id);
+  await env.DB.prepare("DELETE FROM webhook_endpoints WHERE id LIKE 'whe_full%'").run();
   expect(await stored(id)).toEqual({
     url: expect.stringMatching(/^v1\./),
     secret: await hashApiKey(callback),
