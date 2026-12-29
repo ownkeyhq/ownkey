@@ -18,6 +18,12 @@ import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { withProductFields } from "../ops/shared";
 import { withTimeLimit } from "../time-limit";
+import {
+  dailyLimitWaitMs,
+  overDailyLimit,
+  overDailySignInLinks,
+  secondsToNextDay,
+} from "./daily-limit";
 import { linkSentMessage } from "./delivery";
 import { reminderOptOutUrl } from "./opt-out";
 import {
@@ -124,27 +130,19 @@ export async function sendLoginLink(
   };
   const now = ctx.now();
   const since = new Date(now.getTime() - loginLinkWindowMs).toISOString();
-  const inserted = await ctx.d1
-    .prepare(
-      `INSERT INTO emails (id, seller_id, customer_id, brand_id, template, "to", status, created_at, updated_at)
-       SELECT ?, ?, ?, ?, 'login_link', ?, 'queued', ?, ?
-       WHERE ? = 0 OR (SELECT count(*) FROM emails WHERE "to" = ? AND created_at > ? AND template = 'login_link' AND seller_id = ? AND NOT (status = 'failed' AND attempts = 0)) < ?`,
-    )
-    .bind(
-      id,
-      input.sellerId,
-      input.customerId,
-      input.brandId,
-      input.to,
-      now.toISOString(),
-      now.toISOString(),
-      capped ? 1 : 0,
-      input.to,
-      since,
-      input.sellerId,
-      loginLinksPerWindow,
-    )
-    .run();
+  // A buyer's own request is limited by address, one from the seller's side by the seller's day.
+  const refused = capped
+    ? sql`(SELECT count(*) FROM emails WHERE "to" = ${input.to} AND created_at > ${since}
+        AND template = 'login_link' AND seller_id = ${input.sellerId}
+        AND NOT (status = 'failed' AND attempts = 0)) >= ${loginLinksPerWindow}`
+    : overDailySignInLinks(input.sellerId, now);
+  const inserted = await statement(
+    ctx.d1,
+    sql`INSERT INTO emails (id, seller_id, customer_id, brand_id, template, "to", status, created_at, updated_at)
+      SELECT ${id}, ${input.sellerId}, ${input.customerId}, ${input.brandId}, 'login_link', ${input.to},
+        'queued', ${now.toISOString()}, ${now.toISOString()}
+      WHERE NOT ${refused}`,
+  ).run();
   if (inserted.meta.changes !== 1) return false;
   try {
     if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
@@ -353,6 +351,22 @@ async function render(
 
 export class PermanentMailError extends Error {}
 
+async function waitForNextDay(ctx: OpContext, message: SellerMailMessage, createdAt: string) {
+  const now = ctx.now();
+  const expired = Date.parse(createdAt) < now.getTime() - dailyLimitWaitMs;
+  if (!expired) {
+    if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
+    await ctx.mailQueue.send(message, { delaySeconds: secondsToNextDay(now) });
+  }
+  // The attempt keeps the stale-email sweep from publishing a waiting email again.
+  await statement(
+    ctx.d1,
+    sql`UPDATE emails SET status = ${expired ? "failed" : "queued"}, attempts = attempts + 1,
+        error = 'daily email limit reached', updated_at = ${now.toISOString()}
+      WHERE id = ${message.emailId} AND status IN ('queued', 'failed')`,
+  ).run();
+}
+
 export async function deliverEmail(
   ctx: OpContext,
   message: SellerMailMessage,
@@ -371,6 +385,7 @@ export async function deliverEmail(
       AND (template NOT IN (${noticeSql}) OR NOT EXISTS (
         SELECT 1 FROM emails other WHERE ${otherNoticeDelivery(now, claimStaleMs)}
       ))
+      AND NOT ${overDailyLimit(now)}
   `,
   ).run();
   if (claim.meta.changes !== 1) {
@@ -384,10 +399,15 @@ export async function deliverEmail(
     `,
     ).run();
     if (skipped.meta.changes === 1) return;
-    const held = await ctx.d1
-      .prepare("SELECT status FROM emails WHERE id = ?")
-      .bind(message.emailId)
-      .first<{ status: string }>();
+    const held = await statement(
+      ctx.d1,
+      sql`SELECT status, created_at, ${overDailyLimit(now)} AS waits FROM emails
+        WHERE id = ${message.emailId}`,
+    ).first<{ status: string; created_at: string; waits: number }>();
+    if (held?.waits === 1 && (held.status === "queued" || held.status === "failed")) {
+      await waitForNextDay(ctx, message, held.created_at);
+      return;
+    }
     // Another delivery holds a fresh claim (or died holding it): retry until it sends or the
     // claim goes stale and this one takes it over.
     if (held?.status === "sending" || held?.status === "queued" || held?.status === "failed") {

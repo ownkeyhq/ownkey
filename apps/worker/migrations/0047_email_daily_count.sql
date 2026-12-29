@@ -1,0 +1,1 @@
+CREATE INDEX `emails_seller_sent_idx` ON `emails` (`seller_id`,`sent_at`);

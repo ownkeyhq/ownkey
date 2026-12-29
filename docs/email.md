@@ -22,6 +22,18 @@ the brand's [purchase delivery](customer-account.md#purchase-delivery) and
   email can rarely arrive more than once.
 * `sent` means Cloudflare accepted the email. Cloudflare's delivery events then say what the recipient's server did, through a queue separate from the email queue. For each Cloudflare message Ownkey keeps the latest delivery state, the time the recipient's server first accepted it, and why it was last deferred or not delivered. A deferred event never replaces a final state, whatever the order the events arrive in. Among final states the latest wins, because a server can accept an email and bounce it a moment later. An email sent more than once shows its last message. Failing to record a delivery never delays or repeats a send. The event's recipient, sender and subject are not stored, and addresses are removed from the stored reason. `emails.list` returns `delivery_status`, `delivered_at` and `delivery_error`, and the customer card shows them.
 
+## Daily limit
+
+* License and renewal emails count toward a limit per seller and UTC day: 50 in a trial, and on a hosted
+  plan the plan's license count, at least 1,000. A seller whose hosted subscription ended keeps 1,000, an
+  ended trial keeps 50. Operator-managed sellers have no limit.
+* An email over the limit waits in the queue for the next UTC day with the error `daily email limit
+  reached`. After three days without a free slot it becomes `failed`, and the seller can resend it. The
+  buyer still finds the key in the account and on the purchase page.
+* Sign-in links and Ownkey's emails to the seller do not count and never wait. The sign-in links a seller
+  sends with `emails.sendSignInLink` have the same limit of their own and are refused with
+  `rate_limited` above it.
+
 ## Renewal reminders
 
 * The 03:00 UTC cron queues renewal notices for renewable licenses at UTC calendar offsets from `paid_until`: `renew_reminder_30`, `renew_reminder_7`, and `renew_reminder_1` before the end, then `license_expired` the day after and `license_expired_30` thirty days after. A missed step remains eligible for three days after its scheduled date, while the license is on the applicable side of expiry. Each step is sent once per license period. An existing `renew_reminder` counts as the 30-day step.
