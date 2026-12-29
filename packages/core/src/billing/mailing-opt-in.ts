@@ -119,9 +119,16 @@ export async function sendMailingOptIns(ctx: OpContext) {
     .from(providerEvents)
     .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
     .where(and(eq(providerEvents.status, "pending"), eq(providerEvents.type, mailingOptInEvent)))
-    .orderBy(asc(providerEvents.attempts), asc(providerEvents.updatedAt))
+    .orderBy(
+      sql`row_number() OVER (PARTITION BY ${providerEvents.connectionId}
+        ORDER BY ${providerEvents.attempts}, ${providerEvents.updatedAt})`,
+      asc(providerEvents.attempts),
+      asc(providerEvents.updatedAt),
+    )
     .limit(100);
+  const unanswered = new Set<string>();
   for (const event of waiting) {
+    if (unanswered.has(event.connection.id)) continue;
     let status: "processed" | "failed" | "pending" = "processed";
     let error: string | null = null;
     try {
@@ -142,7 +149,8 @@ export async function sendMailingOptIns(ctx: OpContext) {
         updatedAt: now,
       })
       .where(and(eq(providerEvents.id, event.id), ne(providerEvents.status, "processed")));
-    // Poise is down or limiting requests. The next run starts with the events not tried yet.
-    if (status === "pending") return;
+    // One connection waits for the next run, which starts with its events not tried yet. When
+    // several get no answer, Poise is down or limiting requests.
+    if (status === "pending" && unanswered.add(event.connection.id).size === 3) return;
   }
 }

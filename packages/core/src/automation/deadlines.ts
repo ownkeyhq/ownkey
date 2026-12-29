@@ -41,35 +41,39 @@ export async function scheduleAutomation(ctx: OpContext, time: number) {
   const now = new Date(time).toISOString();
   const warning = new Date(time + 7 * day).toISOString();
   const cutoff = new Date(time - 30 * day).toISOString();
-  await ctx.d1.batch([
-    statement(ctx.d1, sql`DELETE FROM automation_events WHERE created_at < ${cutoff}`),
-    statement(
-      ctx.d1,
-      sql`DELETE FROM webhook_endpoints WHERE disabled_at < ${cutoff}
-      AND NOT EXISTS (SELECT 1 FROM webhook_deliveries WHERE endpoint_id = webhook_endpoints.id)`,
-    ),
-    statement(
-      ctx.d1,
-      sql`
-      WITH deadlines AS MATERIALIZED (
-        SELECT id, seller_id, automation_grace_seen_at, ${accessUntilAt(now)} AS deadline
-        FROM licenses WHERE ${recentTerms(now)} AND paid_until <= ${warning}
-      ), due AS (
-        SELECT id, seller_id, deadline, automation_grace_seen_at,
-          CASE WHEN deadline > ${now} THEN 'license.expiring' ELSE 'license.expired' END AS event
-        FROM deadlines WHERE deadline <= ${warning}
-          AND (deadline > ${new Date(time - day).toISOString()} OR automation_grace_seen_at IS NOT NULL)
-      )
-      INSERT INTO automation_events(id,seller_id,event,brand_id,product_id,payload,deadline_key,created_at,updated_at)
-      SELECT 'evt_' || lower(hex(randomblob(16))), d.seller_id, d.event, l.brand_id, l.product_id,
-        json_set(l.payload,'$.access_until',d.deadline), d.id || ':' || d.event || ':' || d.deadline, ${now}, ${now}
-      FROM due d JOIN automation_license_details l ON l.id = d.id
-      WHERE EXISTS (SELECT 1 FROM api_keys k WHERE k.seller_id = d.seller_id AND k.revoked_at IS NULL
-        AND k.scope IN ('automation_read','automation_write')
-        AND (k.created_at <= d.deadline OR k.created_at <= d.automation_grace_seen_at))
-      ON CONFLICT (deadline_key) DO NOTHING`,
-    ),
-    observeGrace(ctx, now),
-  ]);
-  await queueAutomation(ctx, null);
+  try {
+    await ctx.d1.batch([
+      statement(ctx.d1, sql`DELETE FROM automation_events WHERE created_at < ${cutoff}`),
+      statement(
+        ctx.d1,
+        sql`DELETE FROM webhook_endpoints WHERE disabled_at < ${cutoff}
+        AND NOT EXISTS (SELECT 1 FROM webhook_deliveries WHERE endpoint_id = webhook_endpoints.id)`,
+      ),
+      statement(
+        ctx.d1,
+        sql`
+        WITH deadlines AS MATERIALIZED (
+          SELECT id, seller_id, automation_grace_seen_at, ${accessUntilAt(now)} AS deadline
+          FROM licenses WHERE ${recentTerms(now)} AND paid_until <= ${warning}
+        ), due AS (
+          SELECT id, seller_id, deadline, automation_grace_seen_at,
+            CASE WHEN deadline > ${now} THEN 'license.expiring' ELSE 'license.expired' END AS event
+          FROM deadlines WHERE deadline <= ${warning}
+            AND (deadline > ${new Date(time - day).toISOString()} OR automation_grace_seen_at IS NOT NULL)
+        )
+        INSERT INTO automation_events(id,seller_id,event,brand_id,product_id,payload,deadline_key,created_at,updated_at)
+        SELECT 'evt_' || lower(hex(randomblob(16))), d.seller_id, d.event, l.brand_id, l.product_id,
+          json_set(l.payload,'$.access_until',d.deadline), d.id || ':' || d.event || ':' || d.deadline, ${now}, ${now}
+        FROM due d JOIN automation_license_details l ON l.id = d.id
+        WHERE EXISTS (SELECT 1 FROM api_keys k WHERE k.seller_id = d.seller_id AND k.revoked_at IS NULL
+          AND k.scope IN ('automation_read','automation_write')
+          AND (k.created_at <= d.deadline OR k.created_at <= d.automation_grace_seen_at))
+        ON CONFLICT (deadline_key) DO NOTHING`,
+      ),
+      observeGrace(ctx, now),
+    ]);
+  } finally {
+    // Deliveries recorded earlier go out even when this run records none.
+    await queueAutomation(ctx, null);
+  }
 }

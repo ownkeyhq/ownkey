@@ -146,7 +146,8 @@ clear the affected callback and its digest.
 
 While a seller has a Zapier key, D1 triggers write `automation_events` and matching
 `webhook_deliveries` in the business transaction. The Worker wakes the `EVENTS` queue after a
-write. A ten-minute sweep picks up pending deliveries and expired leases. Consumers recheck
+write. A ten-minute sweep picks up pending deliveries and expired leases, the oldest of each seller
+first. Consumers recheck
 the subscription before sending only a delivery ID. The Zapier app authenticates separately to
 resolve that ID against its subscription. It ignores data in the notification itself.
 

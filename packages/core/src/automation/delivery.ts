@@ -63,6 +63,11 @@ export async function queueAutomation(ctx: OpContext, sellerId: string | null): 
   const at = now.toISOString();
   const lease = new Date(now.getTime() + leaseMs).toISOString();
   const exhausted = sql`status = 'sending' AND attempts >= ${maxAttempts}`;
+  // A run for everyone takes the oldest delivery of each seller first.
+  const turn =
+    sellerId === null
+      ? sql`row_number() OVER (PARTITION BY seller_id ORDER BY created_at, id), `
+      : sql``;
   const { results } = await statement(
     ctx.d1,
     sql`
@@ -74,7 +79,7 @@ export async function queueAutomation(ctx: OpContext, sellerId: string | null): 
         AND status IN ('pending', 'queued', 'sending')
         AND (next_attempt_at IS NULL OR next_attempt_at <= ${at})
         ${sellerId === null ? sql`` : sql`AND seller_id = ${sellerId}`}
-      ORDER BY created_at, id LIMIT 40
+      ORDER BY ${turn}created_at, id LIMIT 40
     ) RETURNING id, status
   `,
   ).all<{ id: string; status: string }>();
