@@ -434,6 +434,7 @@ function SignInForm({
   const [state, setState] = useState<"idle" | "sending" | "sent" | "resending" | "resent">("idle");
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
+  const verification = useRef<HTMLDivElement>(null);
 
   const send = (resend: boolean) => {
     if (sending.current) return;
@@ -451,17 +452,19 @@ function SignInForm({
       const target = location.href;
       if (target.length <= 1000) input.return_url = target;
     }
-    api.requestSignIn(input, page.browserSession ? page.parentOrigin : null).then(
-      () => {
-        sending.current = false;
-        setState(resend ? "resent" : "sent");
-      },
-      (failure: unknown) => {
-        sending.current = false;
-        setState(state);
-        setError(errorText(failure));
-      },
-    );
+    api
+      .requestSignIn(input, page.browserSession ? page.parentOrigin : null, verification.current)
+      .then(
+        () => {
+          sending.current = false;
+          setState(resend ? "resent" : "sent");
+        },
+        (failure: unknown) => {
+          sending.current = false;
+          setState(state);
+          setError(errorText(failure));
+        },
+      );
   };
 
   if (state === "sent" || state === "resending" || state === "resent") {
@@ -472,17 +475,18 @@ function SignInForm({
           If {email.trim()} has a license, {state === "resent" ? "another" : "a"} sign-in link is on
           its way. It works once, for one hour.
         </p>
+        <div hidden ref={verification} />
+        {error !== null && (
+          <p className="error small" role="alert">
+            {error}
+          </p>
+        )}
         <details className="sign-in-help">
           <summary>
             Can’t find the email?
             <ChevronDown size={15} aria-hidden="true" className="disclosure-chevron" />
           </summary>
           <p className="muted small">Give it a moment to arrive and check your spam folder.</p>
-          {error !== null && (
-            <p className="error small" role="alert">
-              {error}
-            </p>
-          )}
           <div className="row buyer-links">
             <button
               type="button"
@@ -584,6 +588,7 @@ function SignInForm({
           </p>
         </>
       )}
+      <div hidden ref={verification} />
       {error !== null && (
         <p className="error small" role="alert">
           {error}

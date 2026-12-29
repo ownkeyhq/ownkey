@@ -18,6 +18,7 @@ export type SignupContext = Pick<
 > & {
   linkKey: string;
   rateLimit: (bucket: "ip" | "signup-ip" | "signup-email", key: string) => Promise<boolean>;
+  verifySignup: (email: string) => Promise<void>;
 };
 
 export async function sendSignupLink(
@@ -112,7 +113,7 @@ export async function exchangeSignupCode(
 
 export async function deliverSignupLink(
   ctx: Pick<SignupContext, "d1" | "now" | "appOrigin" | "linkKey"> &
-    Pick<OpContext, "mailer" | "emailFrom">,
+    Pick<OpContext, "mailer" | "emailFrom" | "reserveEmail">,
   message: Extract<MailMessage, { signupId: string }>,
 ): Promise<void> {
   const now = ctx.now();
@@ -150,11 +151,12 @@ export async function deliverSignupLink(
       link,
       kind: "signup",
     });
-    await sendMail(ctx.mailer, {
+    const sent = await sendMail(ctx.mailer, ctx.reserveEmail("signup"), {
       from: { email: ctx.emailFrom, name: "Ownkey" },
       to: row.email,
       ...rendered,
     });
+    if (!sent) throw new Error("email capacity unavailable");
   } catch (error) {
     await ctx.d1
       .prepare("UPDATE seller_signup_links SET sending_at = NULL WHERE id = ? AND sending_at = ?")

@@ -5,6 +5,7 @@ import type { OpName, Output } from "@ownkeyhq/sdk";
 // fields of body-less operations; this mirrors it without that until packages/sdk fixes it.
 import type { operations } from "../../../../packages/sdk/src/openapi.ts";
 import { ApiError, parseResponse } from "../shared/errors.ts";
+import { requestLink } from "../shared/link-request.ts";
 
 export type { Output };
 
@@ -429,9 +430,10 @@ export interface LinkAccount {
 }
 
 export const session = {
-  requestLink: (email: string) => send("POST", "/app/sign-in", { email }),
-  requestSignupLink: (email: string, sellerName: string) =>
-    send("POST", "/app/sign-up", { email, seller_name: sellerName }),
+  requestLink: (email: string, slot: HTMLElement | null) =>
+    requestLink(slot, "seller_signin", "/app/sign-in", { email }),
+  requestSignupLink: (email: string, sellerName: string, slot: HTMLElement | null) =>
+    requestLink(slot, "seller_signup", "/app/sign-up", { email, seller_name: sellerName }),
   /** Without `confirmed`, a link asked for in another browser only names its account. */
   exchange: (code: string, signingUp: boolean, confirmed?: true) =>
     send("POST", signingUp ? "/app/sign-up/session" : "/app/session", {

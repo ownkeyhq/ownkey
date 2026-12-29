@@ -22,6 +22,7 @@ export { openEddDownloadGrant, sealEddDownloadGrant } from "./downloads/edd-gran
 export { signDownload, verifyDownload } from "./downloads/token";
 export { parseDeliveryEvent, recordDeliveryEvent } from "./emails/delivery";
 export { insertedNoticeIds, type NoticeInsertRow } from "./emails/reminders";
+export { sendMail } from "./emails/send";
 export {
   deliverEmail,
   enqueueEmails,

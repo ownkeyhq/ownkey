@@ -19,12 +19,9 @@ export const signupRegistry = createRegistry<SignupContext>([
     }),
     output: z.object({ sent: z.literal(true) }),
     handler: async (ctx: SignupContext, input) => {
-      if (
-        !(await ctx.rateLimit("signup-ip", ctx.clientIp ?? "unknown")) ||
-        !(await ctx.rateLimit("signup-email", input.email))
-      ) {
-        throw rateLimited();
-      }
+      if (!(await ctx.rateLimit("signup-ip", ctx.clientIp ?? "unknown"))) throw rateLimited();
+      await ctx.verifySignup(input.email);
+      if (!(await ctx.rateLimit("signup-email", input.email))) throw rateLimited();
       if (ctx.mailQueue === null || !isCredentialsKey(ctx.linkKey)) {
         throw new Refusal("misconfigured", "Sign-up email is unavailable", 500);
       }

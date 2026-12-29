@@ -156,11 +156,13 @@ export async function requestBrowserSignIn(ctx: OpContext, brandRef: string, dat
   if (target === null || target.username !== "" || target.password !== "") {
     throw new Refusal("invalid_input", "Invalid sign-in return URL", 400);
   }
-  const audience = await browserAudience(ctx, brandRef, target.origin);
-  return runOp(registry, { ...ctx, browserAudience: audience }, "account.requestSignIn", {
-    ...parsed.data,
-    brand: audience.brandId,
-  });
+  // Resolve the storefront only after the same admission checks as hosted sign-in.
+  return runOp(
+    registry,
+    { ...ctx, signInAudience: () => browserAudience(ctx, brandRef, target.origin) },
+    "account.requestSignIn",
+    { ...parsed.data, brand: brandRef },
+  );
 }
 
 export async function runBrowserSession(

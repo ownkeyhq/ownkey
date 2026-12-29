@@ -4,10 +4,12 @@ import {
   createScheduledController,
   env,
   getQueueResult,
+  runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { type MailMessage, newId } from "@ownkey/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emailQuota } from "../src/email-budget";
 import worker from "../src/index";
 import { clientIp } from "./helpers";
 
@@ -76,13 +78,14 @@ function exchange(code: string, bindings = enabled) {
   return request(exchangePath, JSON.stringify({ code, confirmed: true }), bindings);
 }
 
-async function deliver(message: MailMessage, bindings: Env = enabled) {
+async function deliver(message: MailMessage, bindings: Env = enabled, attempts = 1) {
   const ctx = createExecutionContext();
   const batch = createMessageBatch(`ownkey-email-${bindings.ENVIRONMENT}`, [
-    { id: "signup-mail", timestamp: new Date(), attempts: 1, body: message },
+    { id: "signup-mail", timestamp: new Date(), attempts, body: message },
   ]);
+  const retry = vi.spyOn(batch.messages[0]!, "retry");
   await worker.queue(batch, bindings, ctx);
-  return getQueueResult(batch, ctx);
+  return { ...(await getQueueResult(batch, ctx)), delay: retry.mock.calls[0]?.[0]?.delaySeconds };
 }
 
 it("discards a queued synthetic signup email when the Worker cannot send mail", async () => {
@@ -387,6 +390,75 @@ describe("seller signup failure paths", () => {
     expect(vi.mocked(env.EMAIL.send)).not.toHaveBeenCalled();
   });
 
+  it("requires a fresh signup proof for this dashboard before spending the email allowance", async () => {
+    const bindings = {
+      ...enabled,
+      TURNSTILE_SITE_KEY: "public-test",
+      TURNSTILE_SECRET: "synthetic",
+    };
+    const page = await request("/signup", undefined, bindings);
+    expect(page.headers.get("Content-Security-Policy")).not.toContain("challenges.cloudflare.com");
+    const frame = await request("/link-verification", undefined, bindings);
+    expect(frame.headers.get("Content-Security-Policy")).toContain(
+      "script-src https://challenges.cloudflare.com",
+    );
+    expect(frame.headers.get("Content-Security-Policy")).toContain(
+      "frame-src https://challenges.cloudflare.com",
+    );
+    const html = await page.text();
+    expect(html).toContain('"turnstile_site_key":"public-test"');
+    expect(html).not.toContain(bindings.TURNSTILE_SECRET);
+    const email = "new-seller@example.test";
+    const ip = clientIp();
+    const send = (token: string) =>
+      request(requestPath, JSON.stringify({ email, seller_name: "Studio" }), bindings, {
+        "CF-Connecting-IP": ip,
+        "X-Ownkey-Turnstile": token,
+      });
+    const valid = { success: true, action: "seller_signup", hostname: new URL(app).hostname };
+    const verify = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ ...valid, hostname: "other.example.test" }))
+      .mockResolvedValueOnce(Response.json({ ...valid, action: "seller_signin" }))
+      .mockResolvedValueOnce(Response.json(valid, { status: 503 }))
+      .mockRejectedValueOnce(new DOMException("Timeout", "TimeoutError"))
+      .mockResolvedValueOnce(new Response("invalid json"))
+      .mockResolvedValueOnce(Response.json(valid))
+      .mockResolvedValueOnce(
+        Response.json({ success: false, "error-codes": ["timeout-or-duplicate"] }),
+      );
+    const allowance = countRateLimitedRequests(env.SIGNUP_EMAIL_LIMIT, 1);
+    const db = vi.spyOn(env.DB, "prepare");
+    vi.spyOn(env.SIGNUP_IP_LIMIT, "limit")
+      .mockResolvedValueOnce({ success: false })
+      .mockResolvedValue({ success: true });
+    expect((await send("limited")).status).toBe(429);
+    expect(await (await send("")).json()).toMatchObject({
+      error: { code: "verification_required" },
+    });
+    expect((await send("x".repeat(2049))).status).toBe(403);
+    expect(verify).not.toHaveBeenCalled();
+    for (const token of ["foreign", "signin", "unavailable", "timeout", "malformed"]) {
+      expect(await (await send(token)).json()).toMatchObject({
+        error: { code: "verification_failed" },
+      });
+    }
+    expect(db).not.toHaveBeenCalled();
+    expect(allowance).not.toHaveBeenCalled();
+    expect(await (await send("proof")).json()).toEqual({ sent: true });
+    const [url, init] = verify.mock.calls.at(-1) ?? [];
+    expect(url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+    expect(init?.method).toBe("POST");
+    expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toEqual({
+      secret: bindings.TURNSTILE_SECRET,
+      response: "proof",
+      remoteip: ip,
+    });
+    expect((await send("proof")).status).toBe(403);
+    expect(queued).toHaveLength(1);
+    expect((await exchange("invalid", bindings)).status).toBe(401);
+  });
+
   it("limits link requests independently by connection IP and canonical email", async () => {
     const ipLimit = countRateLimitedRequests(env.SIGNUP_IP_LIMIT, 10);
     const emailLimit = countRateLimitedRequests(env.SIGNUP_EMAIL_LIMIT, 3);
@@ -441,6 +513,40 @@ describe("seller signup failure paths", () => {
     expect((await exchange("invalid")).status).toBe(401);
     expect(queued).toHaveLength(0);
   });
+
+  it.each([0, 185])(
+    "retries signup after the burst with a %s-second initial queue delay",
+    async (lag) => {
+      let now = Date.now();
+      const start = now;
+      vi.setSystemTime(now);
+      await submit(`busy-${lag}@example.test`);
+      const message = queued[0];
+      if (!message) throw new Error("Expected signup mail");
+      const quota = emailQuota(env);
+      await runInDurableObject(quota, (counter) => {
+        for (let i = 0; i < 30; i++) counter.reserve("signup");
+      });
+      try {
+        expect(await quota.reserve("critical")).toBe(true);
+        now += lag * 1000;
+        for (let attempt = 1; attempt <= 6; attempt++) {
+          // A queue stall starts just after the previous seven-minute retry would have run.
+          if (lag && now > start + 615_000) now = start + 905_000;
+          vi.setSystemTime(now);
+          const result = await deliver(message, enabled, attempt);
+          if (result.explicitAcks.length) break;
+          expect(env.EMAIL.send).not.toHaveBeenCalled();
+          if (!result.delay) throw new Error("Missing retry delay");
+          now += result.delay * 1000;
+        }
+        expect(env.EMAIL.send).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+        await runInDurableObject(quota, (_, state) => state.storage.deleteAll());
+      }
+    },
+  );
 
   it("recovers from a failed enqueue and retries a temporary email delivery failure", async () => {
     const email = "queue-retry@example.test";

@@ -412,6 +412,118 @@ it("consumes a one-hour storefront code once and binds it to storefront, brand a
   expect((await operation("browserSession.exchange", { code: expired })).status).toBe(401);
 });
 
+it("rule-17: only challenges repeats for the same address and role, before any storefront lookup", async () => {
+  const bindings = { ...env, TURNSTILE_SITE_KEY: "public-test", TURNSTILE_SECRET: "synthetic" };
+  const ip = clientIp();
+  const brand = world.first.brand.id;
+  const counts = new Map<string, number>();
+  vi.spyOn(env.SIGN_IN_REPEAT_LIMIT, "limit").mockImplementation(async ({ key }) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return { success: count <= 2 };
+  });
+  const verify = vi.spyOn(globalThis, "fetch");
+  const post = async (path: string, email: string, token?: string, browser = true) => {
+    const storefront = path.includes("browser-session");
+    const seller = path === "/app/sign-in";
+    const origin = seller ? env.APP_ORIGIN : env.API_ORIGIN;
+    const execution = createExecutionContext();
+    const response = await worker.fetch(
+      new Request(origin + path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": ip,
+          ...(browser ? { Origin: origin } : {}),
+          ...(token ? { "X-Ownkey-Turnstile": token } : {}),
+        },
+        body: JSON.stringify(
+          seller
+            ? { email }
+            : storefront
+              ? { email, return_url: `${site}/account/` }
+              : { brand, email },
+        ),
+      }),
+      bindings,
+      execution,
+    );
+    await waitOnExecutionContext(execution);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return { status: response.status, body: await response.json() };
+  };
+  const hosted = "/v1/account/sign-in-links";
+  const storefront = `/app/account/${brand}/browser-session/sign-in-links`;
+  const dashboard = "/app/sign-in";
+  const sent = { status: 200, body: { sent: true } };
+  const required = { status: 403, body: { error: { code: "verification_required" } } };
+  expect(await post(hosted, buyer.toUpperCase(), undefined, false)).toEqual(sent);
+  expect(await post(storefront, buyer)).toEqual(sent);
+  expect(await post(hosted, "unknown@example.test")).toEqual(sent);
+  expect(await post(hosted, "unknown@example.test")).toEqual(sent);
+  expect(await post(dashboard, buyer)).toEqual(sent);
+  expect(await post(dashboard, buyer.toUpperCase())).toEqual(sent);
+  const db = vi.spyOn(env.DB, "prepare");
+  expect(await post(hosted, buyer)).toMatchObject(required);
+  expect(await post(storefront, buyer)).toMatchObject(required);
+  expect(await post(hosted, "unknown@example.test")).toMatchObject(required);
+  expect(await post(dashboard, buyer)).toMatchObject(required);
+  expect((await post(hosted, buyer, undefined, false)).status).toBe(429);
+  vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValueOnce({ success: false });
+  expect((await post(storefront, buyer, "proof")).status).toBe(429);
+  expect(db).not.toHaveBeenCalled();
+  expect(verify).not.toHaveBeenCalled();
+  for (const path of [dashboard, hosted, storefront]) {
+    const seller = path === dashboard;
+    verify.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        hostname: new URL(seller ? env.APP_ORIGIN : env.API_ORIGIN).hostname,
+        action: seller ? "seller_signin" : "buyer_signin",
+      }),
+    );
+    expect(await post(path, buyer, "proof")).toEqual(sent);
+  }
+  expect(await post(hosted, "another-buyer@example.test")).toEqual(sent);
+});
+
+it("rule-17: MCP uses the buyer repeat limit without asking a server to solve a challenge", async () => {
+  const bindings = { ...env, TURNSTILE_SITE_KEY: "public-test" };
+  const request = async () => {
+    const execution = createExecutionContext();
+    const response = await worker.fetch(
+      new Request(`${env.API_ORIGIN}/mcp`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${world.seller.admin}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "account_requestSignIn",
+            arguments: { brand: world.first.brand.id, email: buyer },
+          },
+        }),
+      }),
+      bindings,
+      execution,
+    );
+    await waitOnExecutionContext(execution);
+    const { result } = await response.json<{ result: { content: [{ text: string }] } }>();
+    return JSON.parse(result.content[0].text);
+  };
+  vi.spyOn(env.SIGN_IN_REPEAT_LIMIT, "limit")
+    .mockResolvedValueOnce({ success: true })
+    .mockResolvedValue({ success: false });
+  expect(await request()).toEqual({ sent: true });
+  expect(await request()).toMatchObject({ error: { code: "rate_limited" } });
+  expect(mail).toHaveLength(1);
+});
+
 it("keeps direct sign-in request limits separate from the cookie exchange", async () => {
   const token = await code();
   vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValue({ success: false });
