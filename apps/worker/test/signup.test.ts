@@ -367,6 +367,70 @@ describe("seller signup failure paths", () => {
     expect(vi.mocked(env.EMAIL.send)).not.toHaveBeenCalled();
   });
 
+  it("requires a fresh signup proof for this dashboard before spending the email allowance", async () => {
+    const bindings = {
+      ...enabled,
+      TURNSTILE_SITE_KEY: "public-test",
+      TURNSTILE_SECRET: "synthetic",
+    };
+    const page = await request("/signup", undefined, bindings);
+    expect(page.headers.get("Content-Security-Policy")).toContain(
+      "frame-src 'self' https://challenges.cloudflare.com",
+    );
+    const html = await page.text();
+    expect(html).toContain('"turnstile_site_key":"public-test"');
+    expect(html).not.toContain(bindings.TURNSTILE_SECRET);
+    const email = "new-seller@example.test";
+    const ip = clientIp();
+    const send = (token: string) =>
+      request(requestPath, JSON.stringify({ email, seller_name: "Studio" }), bindings, {
+        "CF-Connecting-IP": ip,
+        "X-Ownkey-Turnstile": token,
+      });
+    const valid = { success: true, action: "seller_signup", hostname: new URL(app).hostname };
+    const verify = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ ...valid, hostname: "other.example.test" }))
+      .mockResolvedValueOnce(Response.json({ ...valid, action: "seller_signin" }))
+      .mockResolvedValueOnce(Response.json(valid, { status: 503 }))
+      .mockRejectedValueOnce(new DOMException("Timeout", "TimeoutError"))
+      .mockResolvedValueOnce(new Response("invalid json"))
+      .mockResolvedValueOnce(Response.json(valid))
+      .mockResolvedValueOnce(
+        Response.json({ success: false, "error-codes": ["timeout-or-duplicate"] }),
+      );
+    const allowance = countRateLimitedRequests(env.SIGNUP_EMAIL_LIMIT, 1);
+    const db = vi.spyOn(env.DB, "prepare");
+    vi.spyOn(env.SIGNUP_IP_LIMIT, "limit")
+      .mockResolvedValueOnce({ success: false })
+      .mockResolvedValue({ success: true });
+    expect((await send("limited")).status).toBe(429);
+    expect(await (await send("")).json()).toMatchObject({
+      error: { code: "verification_required" },
+    });
+    expect((await send("x".repeat(2049))).status).toBe(403);
+    expect(verify).not.toHaveBeenCalled();
+    for (const token of ["foreign", "signin", "unavailable", "timeout", "malformed"]) {
+      expect(await (await send(token)).json()).toMatchObject({
+        error: { code: "verification_failed" },
+      });
+    }
+    expect(db).not.toHaveBeenCalled();
+    expect(allowance).not.toHaveBeenCalled();
+    expect(await (await send("proof")).json()).toEqual({ sent: true });
+    const [url, init] = verify.mock.calls.at(-1) ?? [];
+    expect(url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+    expect(init?.method).toBe("POST");
+    expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toEqual({
+      secret: bindings.TURNSTILE_SECRET,
+      response: "proof",
+      remoteip: ip,
+    });
+    expect((await send("proof")).status).toBe(403);
+    expect(queued).toHaveLength(1);
+    expect((await exchange("invalid", bindings)).status).toBe(401);
+  });
+
   it("limits link requests independently by connection IP and canonical email", async () => {
     const ipLimit = countRateLimitedRequests(env.SIGNUP_IP_LIMIT, 10);
     const emailLimit = countRateLimitedRequests(env.SIGNUP_EMAIL_LIMIT, 3);

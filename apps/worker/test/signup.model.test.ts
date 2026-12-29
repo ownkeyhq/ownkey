@@ -62,6 +62,9 @@ it("model: signup creates exactly one usable owner session by a valid link befor
       waitUntil: () => undefined,
       clientIp: null,
       rateLimit: async () => true,
+      verifySignup: async () => {
+        throw new Error("Confirmation must not challenge");
+      },
       appOrigin: "https://app.example.test",
       mailQueue: null,
       linkKey: "",

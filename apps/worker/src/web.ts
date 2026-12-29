@@ -31,6 +31,7 @@ import {
   rateLimit,
   refusal,
   signupEnabled,
+  verifyLinkRequest,
 } from "./context";
 import { downloadEddExporter, eddExporterPath } from "./edd-exporter";
 import { downloadExport } from "./export-download";
@@ -78,15 +79,17 @@ function sentryIngestOrigin(dsn: string): string | null {
 async function page(
   c: Context<AppEnv>,
   file: "/account.html" | "/dashboard.html",
-  config: unknown,
+  config: object,
   frameAncestors: string,
-  extraScript = "",
 ): Promise<Response> {
   const asset = await c.env.ASSETS.fetch(new URL(file, c.req.url));
   if (!asset.ok) return c.json({ error: { code: "not_found", message: "Not found" } }, 404);
+  const siteKey = c.env.TURNSTILE_SITE_KEY;
+  const challenge = siteKey ? " https://challenges.cloudflare.com" : "";
+  const settings = siteKey ? { ...config, turnstile_site_key: siteKey } : config;
   const html = (await asset.text()).replace(
     "<!--ownkey-config-->",
-    `<script id="ownkey-config" type="application/json">${json(config)}</script>`,
+    `<script id="ownkey-config" type="application/json">${json(settings)}</script>`,
   );
   return new Response(html, {
     headers: {
@@ -94,7 +97,8 @@ async function page(
       "Cache-Control": "no-store",
       "Content-Security-Policy": [
         "default-src 'self'",
-        `script-src 'self'${extraScript}`,
+        `script-src 'self'${challenge}`,
+        `frame-src 'self'${challenge}`,
         "style-src 'self' 'unsafe-inline'",
         [
           "img-src 'self' https: data:",
@@ -330,6 +334,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
             waitUntil: (promise) => c.executionCtx.waitUntil(promise),
             clientIp: c.req.header("cf-connecting-ip") ?? null,
             rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
+            verifySignup: (email) => verifyLinkRequest(c, "seller_signup", email),
             reportLinkFailure: linkFailureReporter(c, "sign-up"),
             linkKey: c.env.CREDENTIALS_KEY ?? "",
           },
@@ -363,6 +368,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
 
   app.post("/app/sign-in", async (c) => {
+    c.header("Cache-Control", "no-store");
     if (!onApp(c) || !sameOrigin(c)) return notFound(c);
     try {
       const input = await body(c);
@@ -377,6 +383,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
       ) {
         throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
       }
+      await verifyLinkRequest(c, "seller_signin", email);
       ctx.waitUntil(
         sendUserSignIn(ctx, email).catch((error: unknown) => {
           ctx.reportLinkFailure?.(error, "prepare");

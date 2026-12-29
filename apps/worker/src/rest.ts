@@ -71,6 +71,7 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
       try {
         if (
           op.name.startsWith("devices.") ||
+          op.name === "account.requestSignIn" ||
           op.name === "licenses.issueTrial" ||
           op.name === "reminders.stop" ||
           op.name === "releases.prepareUpload" ||

@@ -30,6 +30,16 @@ Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_ur
   seconds, with dedicated namespaces in staging and production. Counts are approximate and local to each
   Cloudflare location. Confirmation uses a separate IP bucket and can create at most one trial per
   canonical email. `SELLER_SIGNUP_ENABLED` controls signup for each deployment.
+* **Link verification:** production uses a dedicated Managed Turnstile widget for the dashboard and
+  account hosts. Set `TURNSTILE_SECRET` on the Worker before configuring its public `TURNSTILE_SITE_KEY`.
+  An empty site key disables verification for local development and staging. Signup verifies every
+  request after the IP limit and before the email limit. For sign-in, each Cloudflare location allows
+  two requests per minute per canonical email and role before requiring verification. Hosted and
+  embedded accounts share the buyer bucket. The existing hard limits still apply. On
+  `verification_required`, the form loads Turnstile and retries once with `X-Ownkey-Turnstile`.
+  Server clients get `429` on excess requests instead of a challenge. The Worker checks the single-use
+  token with Siteverify, including the hostname and action, before looking up any brand or account.
+  Confirmations, session exchanges and other API operations do not require a token.
 * **API, CLI, MCP:** a secret key `ok_live_…` or `ok_test_…`, stored as a hash. `ownkey login` saves the key in the user's config.
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
 * **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. Ownkey uses the connection IP unless a registered compatibility proxy sends `X-Ownkey-Client-IP` with a valid `proxy` key registered by the Worker operator. Each environment registers the SHA-256 hash of its primary proxy key as `TRUSTED_PROXY_KEY_SHA256` and can register a second key as `TRUSTED_SECONDARY_PROXY_KEY_SHA256`. Keys outside these registrations cannot authorize a forwarded address. The foreground proxy limit runs before the key lookup. Proxied requests also keep the client IP and license key limits.

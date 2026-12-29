@@ -21,6 +21,7 @@ import { z } from "zod";
 
 export type WorkerBindings = Env & {
   EMAIL?: SendEmail;
+  TURNSTILE_SECRET?: string;
   TRUSTED_PROXY_KEY_SHA256?: string;
   TRUSTED_SECONDARY_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_PROXY_KEY_SHA256?: string;
@@ -150,6 +151,7 @@ export async function rateLimit(
   bucket:
     | Parameters<OpContext["rateLimit"]>[0]
     | Parameters<SignupContext["rateLimit"]>[0]
+    | "sign-in-repeat"
     | "download",
   key: string,
 ): Promise<boolean> {
@@ -160,6 +162,7 @@ export async function rateLimit(
     proxy: env.PUBLIC_PROXY_LIMIT,
     "signup-ip": env.SIGNUP_IP_LIMIT,
     "signup-email": env.SIGNUP_EMAIL_LIMIT,
+    "sign-in-repeat": env.SIGN_IN_REPEAT_LIMIT,
   }[bucket];
   if (!limiter) throw new Refusal("misconfigured", "Rate limiting is unavailable", 500);
   const digest = new Uint8Array(
@@ -167,6 +170,55 @@ export async function rateLimit(
   );
   const id = [...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return (await limiter.limit({ key: id })).success;
+}
+
+export async function verifyLinkRequest(
+  c: Context<AppEnv>,
+  action: "seller_signup" | "seller_signin" | "buyer_signin",
+  email: string,
+) {
+  if (!c.env.TURNSTILE_SITE_KEY) return;
+  if (action !== "seller_signup") {
+    if (await rateLimit(c.env, "sign-in-repeat", `${action}:${email}`)) return;
+    // Anonymous API clients cannot solve a browser challenge. Omitting Origin is not a bypass.
+    if (action === "buyer_signin" && c.req.header("Origin") !== c.env.API_ORIGIN) {
+      throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+    }
+  }
+  const token = c.req.header("X-Ownkey-Turnstile");
+  if (!token) {
+    throw new Refusal("verification_required", "Verify your request and try again.", 403);
+  }
+  const secret = c.env.TURNSTILE_SECRET;
+  if (!secret) throw new Refusal("misconfigured", "Verification is unavailable", 503);
+  const origin = action === "buyer_signin" ? c.env.API_ORIGIN : c.env.APP_ORIGIN;
+  if (token.length <= 2048) {
+    const ip = connectionIp(c);
+    try {
+      const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+        method: "POST",
+        body: new URLSearchParams({ secret, response: token, ...(ip ? { remoteip: ip } : {}) }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok) {
+        const result = await response.json<{
+          success: boolean;
+          action: string;
+          hostname: string;
+        }>();
+        if (
+          result.success === true &&
+          result.action === action &&
+          result.hostname === new URL(origin).hostname
+        )
+          return;
+      }
+    } catch {
+      // Do not log Siteverify requests or forward provider errors to the browser.
+    }
+  }
+  throw new Refusal("verification_failed", "Verification failed. Please try again.", 403);
 }
 
 const expectedRefusals = new Set([
@@ -270,6 +322,7 @@ export function publicOpContext(c: Context<AppEnv>, allowProxyIdentity = false):
   const admit = () => (admission ??= resolveAdmission());
   return {
     ...ctx,
+    verifyBuyerSignIn: (email) => verifyLinkRequest(c, "buyer_signin", email),
     publicClientIp: async () => (await admit()).ip,
     ...(allowProxyIdentity ? { proxySellerId: async () => (await admit()).proxySellerId } : {}),
   };
