@@ -20,6 +20,7 @@ import { normalizeKey } from "../../licenses/access";
 import { addInterval, isoOf } from "../../licenses/dates";
 import { newLicenseKey } from "../../licenses/keys";
 import {
+  type ChargedPeriod,
   hasPaymentMoneyColumns,
   insertPayment,
   insertRefund,
@@ -224,6 +225,23 @@ async function planOfPolarProduct(
   if (!price) return null;
   const plan = await planRef(ctx, eq(plans.id, price.planId));
   return plan && { ...plan, fromEarlierProduct: price.kind === "renewal" };
+}
+
+/** The billing period of a Polar product, or null when its plans do not agree on one. */
+async function productPeriod(ctx: OpContext, connectionId: string, productId: string | null) {
+  if (productId === null) return null;
+  const periods = await ctx.db
+    .selectDistinct({ interval: plans.interval, intervalCount: plans.intervalCount })
+    .from(providerPrices)
+    .innerJoin(plans, eq(plans.id, providerPrices.planId))
+    .where(
+      and(
+        eq(providerPrices.connectionId, connectionId),
+        eq(providerPrices.externalProductId, productId),
+      ),
+    )
+    .limit(2);
+  return periods.length === 1 ? (periods[0] ?? null) : null;
 }
 
 interface Sold {
@@ -551,10 +569,11 @@ export function subscriptionRecords(
   sub: PolarSubscription,
   license: SQL,
   onlyIf: SQL = sql`1`,
+  charged?: ChargedPeriod,
 ): Statement[] {
   return [
     ...subscriptionSnapshot(s, sub, license, onlyIf),
-    ...subscriptionLinkRecords(s, sub.id, license, onlyIf),
+    ...subscriptionLinkRecords(s, sub.id, license, onlyIf, charged),
   ];
 }
 
@@ -563,6 +582,7 @@ export function subscriptionLinkRecords(
   externalId: string,
   license: SQL,
   onlyIf: SQL = sql`1`,
+  charged?: ChargedPeriod,
 ): Statement[] {
   const attachedLicense = sql`(SELECT ${licenseOfSubscription(s.connectionId, externalId)} WHERE ${onlyIf})`;
   // The newest snapshot decides: an older one cannot tie a key to a subscription that left it.
@@ -584,7 +604,7 @@ export function subscriptionLinkRecords(
           AND ${salesOnlyPlanId()} IS NULL
           AND ${attachedLicense} IS NOT NULL`,
     ),
-    ...settle(s.d1, attachedLicense, s.now),
+    ...settle(s.d1, attachedLicense, s.now, charged),
   ];
 }
 
@@ -1072,6 +1092,23 @@ async function orderPaid(
       ),
     );
   }
+  // The license may have moved to a plan with another period since this order was paid.
+  const paidPeriod =
+    sale || upgrade
+      ? null
+      : cycle
+        ? await productPeriod(ctx, connection.id, order.product_id)
+        : renewalCheckout
+          ? await planRef(ctx, eq(plans.id, offer?.planId ?? checkout.planId))
+          : null;
+  const charged: ChargedPeriod | undefined = paidPeriod
+    ? {
+        paymentId: sql`(SELECT id FROM payments WHERE connection_id = ${connection.id}
+          AND external_payment_id = ${order.id})`,
+        interval: paidPeriod.interval,
+        count: paidPeriod.intervalCount,
+      }
+    : undefined;
   if (order.subscription) {
     // A recorded order linked its key then, and the subscription may have left it since.
     const renewed = sold?.recorded
@@ -1082,7 +1119,7 @@ async function orderPaid(
       ...polarSubscriptionNotices(s, order.subscription),
       ...(salePlanId
         ? salesOnlySubscriptionRecords(s, order.subscription, salePlanId)
-        : subscriptionRecords(s, order.subscription, renewed)),
+        : subscriptionRecords(s, order.subscription, renewed, sql`1`, charged)),
     );
   } else if (order.subscription_id !== null) {
     out.push(
@@ -1096,7 +1133,7 @@ async function orderPaid(
       ),
     );
   }
-  out.push(...settle(s.d1, license, s.now));
+  out.push(...settle(s.d1, license, s.now, charged));
   return {
     statements: out,
     followUp: { orderId: order.id, subscriptionId: order.subscription_id },

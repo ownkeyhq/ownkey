@@ -414,11 +414,17 @@ async function applyPaid(
     ),
     ...paymentNotice(s, paid.id),
   );
+  // The license may have moved to a plan with another period since the buyer chose this one.
+  let period = sale && { interval: sale.plan.interval, count: sale.plan.intervalCount };
   if (paid.subscriptionId) {
     const sub = await retrieveSubscription(await stripeFor(ctx, connection), paid.subscriptionId);
     if (paid.customerId && sub.customer !== paid.customerId)
       throw new PermanentError("Stripe invoice customer differs from its subscription");
     out.push(...subscriptionWrites(s, sub, at, license, sql`${onlyIf} AND ${license} IS NOT NULL`));
+    const recurring = sub.items.data.length === 1 ? sub.items.data[0]?.price.recurring : null;
+    if (recurring?.interval === "month" || recurring?.interval === "year") {
+      period = { interval: recurring.interval, count: recurring.interval_count };
+    }
   }
   if (checkout)
     out.push(
@@ -429,7 +435,12 @@ async function applyPaid(
     WHERE id = ${checkout.id} AND ${license} IS NOT NULL AND status <> 'paid' AND ${onlyIf}`,
       ),
     );
-  out.push(...settle(s.d1, license, s.now));
+  const charged = period && {
+    ...period,
+    paymentId: sql`(SELECT id FROM payments WHERE connection_id = ${s.connectionId}
+      AND external_payment_id = ${paid.id})`,
+  };
+  out.push(...settle(s.d1, license, s.now, charged));
   // Preserve the applied payment if the provider is temporarily unavailable during follow-up.
   await ctx.d1.batch(out);
   const payment = await s.d1

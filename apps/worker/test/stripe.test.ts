@@ -851,6 +851,68 @@ it("rule-08 and rule-09: Managed Payments renews the same key at its locked Stri
   );
 });
 
+it("rule-07: Stripe payments add the period they paid for after the license moves to another plan", async () => {
+  vi.setSystemTime(new Date("2026-07-02T00:00:00Z"));
+  const world = await setup("billing");
+  await deliver(
+    world.connection,
+    stripeEvent("invoice.paid", invoice("in_first", await open(world))),
+  );
+  const license = await env.DB.prepare("SELECT license_id FROM payments WHERE connection_id = ?")
+    .bind(world.connection)
+    .first<string>("license_id");
+  await env.DB.prepare(
+    "UPDATE subscriptions SET status = 'canceled', cancel_at_period_end = 1 WHERE connection_id = ?",
+  )
+    .bind(world.connection)
+    .run();
+  const renewal = await api(world.seller.admin, "POST", `/v1/licenses/${license}/renewal-checkout`);
+  expect(renewal.status, renewal.text).toBe(200);
+  const monthly = await api(world.seller.admin, "POST", "/v1/plans", {
+    product: world.product,
+    name: "Monthly",
+    activation_limit: 1,
+    interval: "month",
+    price_amount: 500,
+    renewal_amount: 500,
+    currency: "USD",
+  });
+  await env.DB.prepare("UPDATE licenses SET plan_id = ? WHERE id = ?")
+    .bind(monthly.body.id, license)
+    .run();
+  world.stripe.subs.set("sub_yearly", {
+    ...world.stripe.billingSnapshot,
+    id: "sub_yearly",
+    items: {
+      has_more: false,
+      data: [
+        {
+          current_period_end: epoch("2027-07-01T12:00:00Z"),
+          price: {
+            currency: "usd",
+            unit_amount: 4900,
+            recurring: { interval: "year", interval_count: 1 },
+          },
+        },
+      ],
+    },
+  });
+  const paidUntil = async (id: string, kind: string, at: string) => {
+    const paid = invoice(id, renewal.body.id, { kind, at: epoch(at) });
+    paid.parent.subscription_details.subscription = "sub_yearly";
+    await deliver(world.connection, stripeEvent("invoice.paid", paid, epoch(at)));
+    return env.DB.prepare("SELECT paid_until FROM licenses WHERE id = ?")
+      .bind(license)
+      .first("paid_until");
+  };
+  expect(await paidUntil("in_renewal", "subscription_create", "2026-07-01T12:00:00Z")).toBe(
+    "2028-01-15T12:00:00.000Z",
+  );
+  expect(await paidUntil("in_next", "subscription_cycle", "2028-01-15T12:00:00Z")).toBe(
+    "2029-01-15T12:00:00.000Z",
+  );
+});
+
 it("uses the PaymentIntent for delayed lifetime purchases and applies the same dispute only once", async () => {
   const world = await setup("billing", null);
   const checkout = await open(world);
