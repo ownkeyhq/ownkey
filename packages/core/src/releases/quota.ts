@@ -337,11 +337,21 @@ export async function sweepStorageReservations(d1: D1Database, files: R2Bucket) 
     sql`
     UPDATE storage_reservations SET reclaiming = 1
     WHERE id IN (
-      SELECT id FROM storage_reservations WHERE expires_at <= ${storageClock} ORDER BY expires_at LIMIT 100
+      SELECT id FROM storage_reservations WHERE expires_at <= ${storageClock}
+      ORDER BY row_number() OVER (PARTITION BY seller_id ORDER BY expires_at), expires_at LIMIT 100
     ) RETURNING id, r2_key
   `,
   ).all<Reclaimable>();
   const outcomes = await Promise.allSettled(results.map((row) => fenceStorage(d1, files, row)));
+  const failed = results.filter((_, i) => outcomes[i]?.status === "rejected").map(({ id }) => id);
+  if (failed.length > 0) {
+    // The next sweeps take other files before they try these again.
+    await statement(
+      d1,
+      sql`UPDATE storage_reservations SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 hour')
+        WHERE id IN (SELECT value FROM json_each(${JSON.stringify(failed)}))`,
+    ).run();
+  }
   for (const outcome of outcomes) {
     if (outcome.status === "rejected") throw outcome.reason;
   }

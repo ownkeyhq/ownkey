@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { enqueueRecordedEvents } from "../../billing/refund-cancellation";
 import {
@@ -41,6 +41,8 @@ export const polarChargeback = disputeFields.extend({
 const cutoffRef = "polar_dispute_cutoff";
 const warningRef = "polar_dispute_warning";
 const chargebackType = "chargeback.created";
+const cursorKey = "ops/polar-disputes-cursor";
+const batchSize = 40;
 
 async function readDisputes(polar: Polar, path: string, allowMissing = false): Promise<unknown> {
   const response = await polar.requestResponse("GET", path, undefined, AbortSignal.timeout(8000));
@@ -185,17 +187,30 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
 }
 
 export async function pollPolarDisputes(ctx: OpContext, mode?: "sandbox") {
-  const active = await ctx.db
-    .select(connectionColumns)
-    .from(connections)
-    .where(
-      and(
-        eq(connections.provider, "polar"),
-        ne(connections.state, "closed"),
-        isNotNull(connections.externalStoreId),
-        mode ? eq(connections.mode, mode) : undefined,
-      ),
-    );
+  const read = (cursor?: string) =>
+    ctx.db
+      .select(connectionColumns)
+      .from(connections)
+      .where(
+        and(
+          eq(connections.provider, "polar"),
+          ne(connections.state, "closed"),
+          isNotNull(connections.externalStoreId),
+          mode ? eq(connections.mode, mode) : undefined,
+          cursor === undefined ? undefined : gt(connections.id, cursor),
+        ),
+      )
+      .orderBy(asc(connections.id))
+      .limit(batchSize);
+  let active = await read();
+  if (active.length === batchSize) {
+    // More connections than one run can ask take turns.
+    const cursor = (await ctx.files.head(cursorKey))?.customMetadata?.connectionId;
+    const next = cursor === undefined ? [] : await read(cursor);
+    if (next.length > 0) active = next;
+    const connectionId = active.at(-1)?.id ?? "";
+    await ctx.files.put(cursorKey, "", { customMetadata: { connectionId } });
+  }
   const now = ctx.now().toISOString();
   for (const connection of active) {
     try {

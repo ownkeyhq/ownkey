@@ -94,11 +94,11 @@ function paid(answers: unknown, extra: Json = {}) {
   };
 }
 
-function stored(orderId: string) {
+function stored(orderId: string, target = connection) {
   return env.DB.prepare(
     "SELECT id, status, error FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
   )
-    .bind(connection, `mailing-opt-in:${orderId}`)
+    .bind(target, `mailing-opt-in:${orderId}`)
     .first<{ id: string; status: string; error: string | null }>();
 }
 
@@ -218,6 +218,42 @@ describe("mailing opt-in at Polar's checkout", () => {
     const latest = await buy({ "product-news": true });
     await runCron();
     expect(await stored(latest.id)).toMatchObject({ status: "processed" });
+  });
+
+  it("sends the opt-ins of other connections when one gets no answer", async () => {
+    const other = (
+      await createFixtureConnection(world.seller.admin, {
+        brand: world.brand.id,
+        provider: "polar",
+        mode: "live",
+        api_key: polarToken,
+        store_id: "00000000-0000-4000-9000-000000000002",
+        webhook_secret: polarSecret,
+      })
+    ).body.id;
+    await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/provider-prices`, {
+      connection_id: other,
+      kind: "new",
+      amount: 4900,
+      currency: "USD",
+      interval: "year",
+      interval_count: 1,
+      external_product_id: product,
+      external_price_id: "price-other",
+    });
+    const otherKey = "poise_fixture_other_connection_key_0123";
+    expect((await configure(other, { ...optIn, api_key: otherKey })).status).toBe(200);
+    answer = async () =>
+      requests.at(-1)?.authorization === `Bearer ${otherKey}`
+        ? Response.json({ outcome: "granted" })
+        : new Response("{}", { status: 503 });
+    const stuck = [await buy({ "product-news": true }), await buy({ "product-news": true })];
+    const purchase = paid({ "product-news": true });
+    await deliverPolar(other, event("order.paid", purchase));
+    await runCron();
+    expect(requests).toHaveLength(2);
+    for (const { id } of stuck) expect(await stored(id)).toMatchObject({ status: "pending" });
+    expect(await stored(purchase.id, other)).toMatchObject({ status: "processed" });
   });
 
   it("keeps waiting opt-ins out of the purchase queue", async () => {

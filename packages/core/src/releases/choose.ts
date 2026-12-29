@@ -9,16 +9,19 @@ export interface AssetTarget {
   arch?: string | undefined;
 }
 
+const maxFilename = 200;
+
 export function suffixed(filename: string, suffix: string): string {
   const dot = filename.lastIndexOf(".");
   const slug =
     suffix
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 80)
       .replace(/^-|-$/g, "") || "plan";
-  return dot <= 0
-    ? `${filename}-${slug}`
-    : `${filename.slice(0, dot)}-${slug}${filename.slice(dot)}`;
+  const stem = dot <= 0 ? filename : filename.slice(0, dot);
+  const tail = `-${slug}${dot <= 0 ? "" : filename.slice(dot)}`;
+  return stem.slice(0, Math.max(1, maxFilename - tail.length)) + tail;
 }
 
 function restricted<A extends ChoosableAsset>(asset: A): asset is A & { plan_ids: string[] } {
