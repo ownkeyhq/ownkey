@@ -25,7 +25,11 @@ import {
 
 const item = z.object({
   current_period_end: stripeDate,
-  price: z.object({ unit_amount: stripeAmount.nullable(), currency: stripeCurrency }),
+  price: z.object({
+    unit_amount: stripeAmount.nullable(),
+    currency: stripeCurrency,
+    recurring: z.object({ interval: z.string(), interval_count: z.int().positive() }).nullish(),
+  }),
   quantity: z.int().positive().optional(),
 });
 const snapshot = z.object({
@@ -45,6 +49,7 @@ const snapshot = z.object({
   cancel_at_period_end: z.boolean(),
   cancel_at: stripeDate.nullish(),
   pause_collection: z.object({}).nullish(),
+  latest_invoice: stripeReference.nullish(),
   items: z.object({ data: z.array(item), has_more: z.boolean() }),
 });
 

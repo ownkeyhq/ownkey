@@ -1246,6 +1246,103 @@ describe("renewals on Polar", () => {
     },
   );
 
+  it.each([
+    ["month", "year", "2028-02-29T10:00:00.000Z", "2028-03-29T10:00:00.000Z"],
+    ["year", "month", "2029-01-31T10:00:00.000Z", "2030-01-31T10:00:00.000Z"],
+  ] as const)(
+    "rule-07: a %sly charge applied after the move to a %sly plan adds the period it paid for",
+    async (from, to, oldEnd, due) => {
+      const id = ids();
+      const product = (interval: string) =>
+        interval === "year" ? "prod-personal-1" : `prod-late-month-${id.sub}`;
+      const monthly = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: world.product.id,
+        name: `Late monthly ${id.sub}`,
+        activation_limit: 1,
+        interval: "month",
+        price_amount: 900,
+        renewal_amount: 900,
+        currency: "USD",
+      });
+      await api(world.seller.admin, "POST", `/v1/plans/${monthly.body.id}/provider-prices`, {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 900,
+        currency: "USD",
+        external_product_id: product("month"),
+      });
+      const bought = subscription(id.sub, {
+        product: product(from),
+        modifiedAt: "2028-01-31T10:00:00Z",
+        periodEnd: oldEnd,
+      });
+      const buyer = { product: product(from), email: id.email, customerId: id.order };
+      await deliverPolar(
+        world.connection,
+        event(
+          "order.paid",
+          order(id.order, { ...buyer, subscription: bought, createdAt: "2028-01-31T10:00:00Z" }),
+        ),
+      );
+      const moved = {
+        ...bought,
+        product_id: product(to),
+        modified_at: new Date(Date.parse(oldEnd) + 3_600_000).toISOString(),
+      };
+      providers.subs.set(id.sub, moved);
+      await deliverPolar(world.connection, event("subscription.updated", moved));
+      const late = order(`${id.order}_late`, {
+        ...buyer,
+        subscription: moved,
+        reason: "subscription_cycle",
+        createdAt: oldEnd,
+      });
+      await deliverPolar(world.connection, event("order.paid", late));
+      await deliverPolar(world.connection, event("order.paid", late));
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        plan_id: to === "month" ? monthly.body.id : world.plan.id,
+        paid_until: due,
+      });
+    },
+  );
+
+  it("rule-07: a charge for a product mapped to a lifetime plan adds the license's own period", async () => {
+    const p = await purchase();
+    const lifetime = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name: "Lifetime",
+      activation_limit: 1,
+      interval: null,
+      price_amount: 19900,
+      currency: "USD",
+    });
+    const product = `prod-lifetime-${p.order}`;
+    const mapping = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/plans/${lifetime.body.id}/provider-prices`,
+      {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 19900,
+        currency: "USD",
+        external_product_id: product,
+      },
+    );
+    expect(mapping.status, mapping.text).toBe(200);
+    const cycle = order(`${p.order}_c1`, {
+      product,
+      subscription: { ...p.sub, product_id: product },
+      reason: "subscription_cycle",
+      createdAt: "2027-11-18T10:15:00Z",
+    });
+    await deliverPolar(world.connection, event("order.paid", cycle));
+    expect(await licenseOfOrder(world.seller.sellerId, p.order)).toMatchObject({
+      plan_id: world.plan.id,
+      paid_until: "2028-11-18T10:15:00.000Z",
+    });
+  });
+
   it("rule-07: a cycle payment adds one interval to the later of paid_at and paid_until, once", async () => {
     const p = await purchase();
     const cycle = order(`${p.order}_c1`, {
@@ -2997,6 +3094,38 @@ describe("renewal checkouts", () => {
       state: "active",
       closes_at: null,
     });
+  });
+
+  it("rule-07: a renewal checkout paid after a plan change adds the period it was opened for", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const checkout = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const monthly = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name: "Monthly after checkout",
+      activation_limit: 1,
+      interval: "month",
+      price_amount: 900,
+      renewal_amount: 900,
+      currency: "USD",
+    });
+    await env.DB.prepare("UPDATE licenses SET plan_id = ? WHERE id = ?")
+      .bind(monthly.body.id, licenseId)
+      .run();
+    const id = ids();
+    const metadata = { ownkey_checkout_id: checkout.id };
+    const sub = subscription(id.sub, { amount: 3900, metadata });
+    providers.subs.set(id.sub, sub);
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(id.order, { subscription: sub, metadata, externalId: checkout.customer_id }),
+      ),
+    );
+    const [license] = await rows("SELECT paid_until FROM licenses WHERE id = ?", licenseId);
+    expect(license.paid_until).toBe("2028-03-20T00:00:00.000Z");
   });
 
   it("refuses a renewal of a lifetime or disabled license", async () => {

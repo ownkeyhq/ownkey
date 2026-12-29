@@ -113,11 +113,18 @@ export function blockingReversals() {
   return { chargeback, purchaseRefunded };
 }
 
+/** What a payment bought, when it is not the period of the license's current plan. */
+export interface ChargedPeriod {
+  paymentId: string | SQL;
+  interval: Interval | null;
+  count: number | null;
+}
+
 export function settle(
   d1: D1Database,
   license: SQL,
   now: string,
-  charged?: { paymentId: string; interval: Interval | null; count: number | null },
+  charged?: ChargedPeriod,
 ): Statement[] {
   const lic = sql`(SELECT id FROM licenses WHERE id = ${license})`;
   const voidedAt = reversedAt(sql.raw("license_periods.payment_id"));
