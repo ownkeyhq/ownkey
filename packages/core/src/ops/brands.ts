@@ -6,6 +6,7 @@ import {
   discardBrandLogo,
   managedLogoVersion,
 } from "../brands/logo";
+import { readsAsOwnkey } from "../brands/reserved-name";
 import { brands, connections } from "../db/schema";
 import { newId } from "../ids";
 import type { OpContext } from "./context";
@@ -85,6 +86,12 @@ function columns(input: Partial<Record<keyof typeof editable, unknown>>) {
   });
 }
 
+function refuseOwnkeyNames(...names: (string | null | undefined)[]) {
+  if (names.some((name) => name && readsAsOwnkey(name))) {
+    throw new Refusal("invalid_input", "This name is reserved for Ownkey. Choose another.", 400);
+  }
+}
+
 async function reload(ctx: OpContext, id: string) {
   return toBrand(await findBrand(ctx, id));
 }
@@ -133,6 +140,7 @@ export const brandOps = [
     output: brandOut,
     http: { method: "POST", path: "/v1/brands" },
     handler: async (ctx, input) => {
+      refuseOwnkeyNames(input.slug, input.name, input.from_name);
       const id = newId("brd");
       await unique(
         ctx.db.insert(brands).values({
@@ -156,6 +164,11 @@ export const brandOps = [
     http: { method: "PATCH", path: "/v1/brands/{brand}" },
     handler: async (ctx, input) => {
       const row = await findBrand(ctx, input.brand);
+      // The dashboard sends every field, so a brand can still save the name it has.
+      refuseOwnkeyNames(
+        input.name === row.name ? null : input.name,
+        input.from_name === row.fromName ? null : input.from_name,
+      );
       const set = columns(input);
       if (set.logoUrl && managedLogoVersion(ctx.apiOrigin, row.id, set.logoUrl)) {
         if (set.logoUrl !== row.logoUrl) {
