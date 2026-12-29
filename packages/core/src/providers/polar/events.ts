@@ -74,6 +74,7 @@ export const polarSubscription = z.object({
   amount: z.number().int(),
   currency: z.string().min(3).max(3),
   current_period_end: time.nullable(),
+  trial_start: time.nullable().optional(),
   trial_end: time.nullable().optional(),
   cancel_at_period_end: z.boolean(),
   ended_at: time.nullable().optional(),
@@ -984,7 +985,7 @@ async function orderPaid(
     order.net_amount === 0 &&
     trialEndOf(order.subscription) !== null
   ) {
-    paidThrough = { endsAt: trialEndAtFirstCharge(s, order.subscription) };
+    paidThrough = { endsAt: firstTrialEnd(s, order.subscription) };
   }
 
   const moneyColumns = await hasPaymentMoneyColumns(s.d1);
@@ -1124,9 +1125,9 @@ function trialEndOf(sub: PolarSubscription): string | null {
 
 /**
  * The seller may have moved the trial's end in an event that came before the trial's order. The
- * insert reads it, so no event slips in between. A trial set after the first charge is another one.
+ * insert reads it, so no event slips in between. A trial set after a charge has its own start.
  */
-function trialEndAtFirstCharge(s: Scope, sub: PolarSubscription): SQL {
+function firstTrialEnd(s: Scope, sub: PolarSubscription): SQL {
   const field = (name: string) =>
     sql`json_extract(CASE WHEN json_valid(e.body) THEN e.body END, ${sql.raw(`'$.data.${name}'`)})`;
   const at = sql`julianday(coalesce(${field("modified_at")}, ${field("created_at")}))`;
@@ -1136,28 +1137,24 @@ function trialEndAtFirstCharge(s: Scope, sub: PolarSubscription): SQL {
       WHERE e.connection_id = ${s.connectionId} AND e.type LIKE 'subscription.%'
         AND ${field("id")} = ${sub.id}
         AND ${at} > julianday(${sub.modified_at ?? sub.created_at})
-        AND ${at} <= coalesce((SELECT min(julianday(charged.paid_at)) FROM payments charged
-          WHERE charged.connection_id = ${s.connectionId}
-            AND charged.external_subscription_id = ${sub.id} AND charged.kind = 'renewal'), ${at})
+        AND julianday(${field("trial_start")}) IS julianday(${sub.trial_start ?? null})
       ORDER BY ${at} DESC LIMIT 1), ${trialEndOf(sub)})`;
 }
 
-/** A seller can move the end of a trial in Polar until the first charge. */
+/** A seller can move the end of a trial in Polar. A trial set after a charge starts after that end. */
 function moveTrialEnd(s: Scope, sub: PolarSubscription): Statement {
   const endsAt = trialEndOf(sub);
   return statement(
     s.d1,
     sql`UPDATE license_periods SET ends_at = ${endsAt}, updated_at = ${s.now}
-      WHERE ends_at <> ${endsAt} AND payment_id IN (
+      WHERE ends_at <> ${endsAt}
+        AND ends_at > ${sub.trial_start ? isoOf(sub.trial_start) : ""} AND payment_id IN (
         SELECT p.id FROM payments p
         JOIN subscriptions sub ON sub.connection_id = p.connection_id
           AND sub.external_subscription_id = p.external_subscription_id
         WHERE p.connection_id = ${s.connectionId} AND p.external_subscription_id = ${sub.id}
           AND ${isTrialPayment(sql.raw("p"))}
-          AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at <= ${snapshotTime(sub)})
-          AND NOT EXISTS (SELECT 1 FROM payments charged WHERE charged.connection_id = p.connection_id
-            AND charged.external_subscription_id = p.external_subscription_id
-            AND charged.kind = 'renewal'))`,
+          AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at <= ${snapshotTime(sub)}))`,
   );
 }
 

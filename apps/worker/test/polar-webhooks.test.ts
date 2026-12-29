@@ -1251,19 +1251,26 @@ describe("a new purchase on Polar", () => {
       },
     );
 
-    it("leaves the paid time alone when a second trial starts after a charge", async () => {
-      const { at, free, charge, paidUntil } = trialOf(ids());
-      await deliver(free);
-      const active = at("2026-12-04T10:00:00Z", "2027-12-04T10:00:00Z", {
-        status: "active",
-        trial_end: "2026-12-04T10:00:00Z",
-      });
-      await deliver(charge(active, "2026-12-04T10:00:00Z"));
-      await deliver(
-        event("subscription.updated", at("2027-06-01T10:00:00Z", "2028-01-04T10:00:00Z")),
-      );
-      expect(await paidUntil()).toBe("2027-12-04T10:00:00.000Z");
-    });
+    // Polar gives a trial set on a paid subscription a start of its own.
+    const secondTrial = { trial_start: "2027-06-01T10:00:00Z" };
+
+    it.each(["charge", "second trial"])(
+      "leaves the paid time alone when a second trial starts and the %s comes first",
+      async (first) => {
+        const { at, free, charge, paidUntil } = trialOf(ids());
+        await deliver(free);
+        const active = at("2026-12-04T10:00:00Z", "2027-12-04T10:00:00Z", {
+          status: "active",
+          trial_end: "2026-12-04T10:00:00Z",
+        });
+        const paid = charge(active, "2026-12-04T10:00:00Z");
+        const second = at("2027-06-01T10:00:00Z", "2028-01-04T10:00:00Z", secondTrial);
+        const events = [paid, event("subscription.updated", second)];
+        if (first !== "charge") events.reverse();
+        for (const body of events) await deliver(body);
+        expect(await paidUntil()).toBe("2027-12-04T10:00:00.000Z");
+      },
+    );
 
     it("gives a late free order the trial before the first charge, not a later one", async () => {
       const id = ids();
@@ -1276,7 +1283,10 @@ describe("a new purchase on Polar", () => {
       for (const body of [
         event("subscription.updated", at("2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z")),
         paid,
-        event("subscription.updated", at("2027-06-01T10:00:00Z", "2028-01-04T10:00:00Z")),
+        event(
+          "subscription.updated",
+          at("2027-06-01T10:00:00Z", "2028-01-04T10:00:00Z", secondTrial),
+        ),
         free,
       ]) {
         await deliver(body);
