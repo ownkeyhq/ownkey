@@ -546,21 +546,19 @@ function clusterGroup(
   );
   const taken = new Set<string>(stored.map((k) => k.filename));
   const shared = new Set<string>(stored.filter((k) => k.planIds === null).map((k) => k.filename));
-  // In a version without a shared file, a plan updates to its own build: the file whose name other
-  // plans have too, or the only one the plan has. Two such files leave the choice to the seller.
-  // An interrupted import finds its own files stored.
-  const samePlan = (a: Cluster, b: Cluster) =>
-    a !== b && (a.planIds ?? []).some((id) => b.planIds?.includes(id));
-  const complete = stored.every((k) => clusters.some((c) => c.sha256 === k.sha256));
-  const builds =
-    !complete || shared.size > 0 || clusters.some((c) => c.planIds === null)
+  // In a version without a shared file, a plan's only file is its update. Several files leave the
+  // choice to the seller. An interrupted import finds its own files stored.
+  const others = stored.filter((k) => !clusters.some((c) => c.sha256 === k.sha256));
+  const ownUpdates = new Set(
+    shared.size > 0 || clusters.some((c) => c.planIds === null)
       ? []
       : clusters.filter(
           (c) =>
-            clusters.some((other) => other !== c && other.filename === c.filename) ||
-            !clusters.some((other) => samePlan(c, other)),
-        );
-  const ownUpdates = new Set(builds.filter((c) => !builds.some((other) => samePlan(c, other))));
+            ![...clusters, ...others].some(
+              (other) => other !== c && other.planIds?.some((id) => c.planIds?.includes(id)),
+            ),
+        ),
+  );
   for (const c of clusters) {
     let name = c.filename;
     if (c.planIds !== null && shared.has(name)) c.replaces = name;
