@@ -1,7 +1,8 @@
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { seal } from "../crypto/secretbox";
 import { hasTable } from "../db/migrated";
+import { webhookEndpoints } from "../db/schema";
 import { sha256Hex } from "../encoding";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
@@ -50,6 +51,8 @@ const filters = z.object({
   brand_id: id("brand").optional(),
   product_id: id("product").optional(),
 });
+/** Active Zaps of one seller. Each one gets a copy of every matching event. */
+const maxHooks = 200;
 const hookId = z.string().regex(/^whe_[a-z0-9]{1,40}$/);
 const deliveryId = z.string().regex(/^whd_[a-z0-9]{1,40}$/);
 const common = {
@@ -184,6 +187,10 @@ export const automationHooks = [
         SELECT ${endpointId}, k.seller_id, k.id, ${url}, ${hash}, json_array(${input.event}),
           ${input.brand_id ?? null}, ${input.product_id ?? null}
         FROM api_keys k WHERE k.id = ${apiKeyId} AND k.seller_id = ${sellerId} AND ${liveKey(ctx)}
+          AND ((SELECT count(*) FROM webhook_endpoints
+              WHERE seller_id = ${sellerId} AND disabled_at IS NULL) < ${maxHooks}
+            OR EXISTS (SELECT 1 FROM webhook_endpoints
+              WHERE api_key_id = ${apiKeyId} AND secret = ${hash} AND disabled_at IS NULL))
         ON CONFLICT (api_key_id, secret) WHERE disabled_at IS NULL DO UPDATE SET id = webhook_endpoints.id
           WHERE seller_id = excluded.seller_id AND events = excluded.events
             AND brand_id IS excluded.brand_id AND product_id IS excluded.product_id
@@ -195,7 +202,19 @@ export const automationHooks = [
         ...(input.event === "license.expired" ? [observeGrace(ctx, nowIso(ctx), endpointId)] : []),
       ]);
       const row = result?.results[0];
-      if (!row) throw new Refusal("conflict", "Check the connection and reconnect this Zap.", 409);
+      if (!row) {
+        const active = await ctx.db.$count(
+          webhookEndpoints,
+          and(eq(webhookEndpoints.sellerId, sellerId), isNull(webhookEndpoints.disabledAt)),
+        );
+        throw new Refusal(
+          "conflict",
+          active < maxHooks
+            ? "Check the connection and reconnect this Zap."
+            : `Ownkey sends events to at most ${maxHooks} active Zaps. Turn one off and try again.`,
+          409,
+        );
+      }
       return row;
     },
   }),

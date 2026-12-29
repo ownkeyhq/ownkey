@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { notificationKinds, notifications, pushSubscriptions, sellerUsers } from "../db/schema";
 import { fromBase64Url } from "../encoding";
@@ -33,9 +33,12 @@ const endpoint = z
   .url({ protocol: /^https$/ })
   .max(2000)
   .refine((value) => {
-    const host = new URL(value).hostname;
-    return pushHosts.some((known) => host === known || host.endsWith(`.${known}`));
+    const { hostname: host, port } = new URL(value);
+    return port === "" && pushHosts.some((known) => host === known || host.endsWith(`.${known}`));
   }, "a browser push service address");
+
+/** Devices of one person that get pushes. Older ones make room for a new one. */
+const maxDevices = 20;
 
 const notificationOut = z.object({
   id: z.string(),
@@ -268,6 +271,27 @@ export const notificationOps = [
         })
         .returning();
       if (!row) throw new Error("the device was not saved");
+      const mine = and(
+        eq(pushSubscriptions.sellerId, user.sellerId),
+        eq(pushSubscriptions.userId, user.userId),
+      );
+      // A browser that gets a new address leaves the old one behind.
+      await ctx.db
+        .delete(pushSubscriptions)
+        .where(
+          and(
+            mine,
+            notInArray(
+              pushSubscriptions.id,
+              ctx.db
+                .select({ id: pushSubscriptions.id })
+                .from(pushSubscriptions)
+                .where(mine)
+                .orderBy(desc(pushSubscriptions.updatedAt), desc(sql`rowid`))
+                .limit(maxDevices),
+            ),
+          ),
+        );
       return toDevice(row);
     },
   }),
