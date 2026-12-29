@@ -417,6 +417,30 @@ describe("rule-12: release files with time added by hand", () => {
     expect(await fileAccess(license.id, end)).toBe("test_purchase");
   });
 
+  it("keeps files open for a live renewal paid early when the one before it is refunded", async () => {
+    const { license } = await buy("sandbox", at(-40));
+    const sub = await subscribe("live", license.id);
+    const first = renewal("live", sub, at(-10));
+    await first.deliver();
+    await renewal("live", sub, at(-5)).deliver();
+    await deliverPolar(
+      connectionOf("live"),
+      event("order.refunded", {
+        ...order(first.id, {
+          subscription: sub,
+          product: productOf("live"),
+          createdAt: at(-10),
+          net: 4900,
+        }),
+        modified_at: at(-1),
+        status: "refunded",
+        refunded_amount: 4900,
+      }),
+      environments.production,
+    );
+    expect(await fileAccess(license.id, at(1))).toBe("open");
+  });
+
   it("opens files at once for time added with dates that cover today", async () => {
     const { license } = await buy("sandbox", at(-40));
     const added = await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/periods`, {

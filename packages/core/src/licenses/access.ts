@@ -170,7 +170,7 @@ export function fileStateAt(now: string, { keyMode }: Pick<OpContext, "keyMode">
     CROSS JOIN license_periods p ON p.payment_id = tp.id
     WHERE tc.seller_id = ${licenses.sellerId} AND tc.mode = 'sandbox')`;
   // Time added by hand can start after the test time: it opens files from its first day.
-  const started = sql`${livePeriods} AND p.starts_at <= ${now}`;
+  const started = sql`${livePeriods} AND (p.payment_id IS NOT NULL OR p.starts_at <= ${now})`;
   const paidUntil = sql`file.paid_until`;
   // D1 limits how deep one expression nests, so the date comes from a subquery.
   return sql<FileState>`(SELECT CASE
