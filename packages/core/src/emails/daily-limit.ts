@@ -5,7 +5,7 @@ import { hostedTierCase, sellerTier } from "../releases/quota";
 
 const trialEmailsPerDay = 50;
 const paidEmailsPerDay = 1_000;
-/** An email that waited this long for a free day is not sent anymore. */
+/** An email this old that is still over the limit does not wait for another day. */
 export const dailyLimitWaitMs = 3 * 24 * 60 * 60 * 1000;
 
 export const dayStart = (now: Date) => `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
@@ -20,16 +20,18 @@ function dailyLimit(sellerId: SQL) {
     WHEN 'operator_managed' THEN NULL
     ${hostedTierCase((id) => Math.max(paidEmailsPerDay, hostedTiers[id].licenses))}
     WHEN 'inactive' THEN CASE WHEN EXISTS (SELECT 1 FROM seller_hosted_billing billing
-      WHERE billing.seller_id = ${sellerId} AND billing.subscription_id IS NOT NULL)
+      WHERE billing.seller_id = ${sellerId}
+        AND billing.subscription_status NOT IN ('incomplete', 'incomplete_expired', 'trialing'))
       THEN ${paidEmailsPerDay} ELSE ${trialEmailsPerDay} END
     ELSE ${trialEmailsPerDay} END)`;
 }
 
 /**
  * Whether the row of `emails` in the enclosing statement has to wait for another day. Sign-in links
- * and Ownkey's own emails to the seller never wait and do not count.
+ * and Ownkey's own emails to the seller never wait and do not count. A send claimed before
+ * `claimedSince` died, so it holds no place.
  */
-export function overDailyLimit(now: Date): SQL {
+export function overDailyLimit(now: Date, claimedSince: string): SQL {
   const counted = (alias: string) =>
     sql.raw(`${alias}.template NOT IN ('login_link', '${usageLimitTemplate}')`);
   // The unary plus reads the few rows being sent by status instead of every email of the seller.
@@ -39,15 +41,19 @@ export function overDailyLimit(now: Date): SQL {
     ) + (
       SELECT count(*) FROM emails used
       WHERE used.status = 'sending' AND used.id <> emails.id AND +used.seller_id = emails.seller_id
-        AND ${counted("used")}
+        AND used.updated_at >= ${claimedSince} AND ${counted("used")}
     ) >= ${dailyLimit(sql`emails.seller_id`)}, 0))`;
 }
 
-/** Whether the seller already asked for a day's worth of sign-in links for its buyers. */
+/** Tells the sign-in links a seller sends from the ones its buyers request. */
+export const sellerLinkKey = (now: Date, emailId = "") =>
+  `seller_link:${now.toISOString().slice(0, 10)}:${emailId}`;
+
+/** Whether the seller already sent a day's worth of sign-in links to its buyers. */
 export function overDailySignInLinks(sellerId: string, now: Date): SQL {
   return sql`coalesce((
       SELECT count(*) FROM emails used
-      WHERE used.seller_id = ${sellerId} AND used.template = 'login_link'
-        AND used.brand_id IS NOT NULL AND used.created_at >= ${dayStart(now)}
+      WHERE used.seller_id = ${sellerId} AND used.dedupe_key > ${sellerLinkKey(now)}
+        AND used.dedupe_key < ${sellerLinkKey(now, "~")}
     ) >= ${dailyLimit(sql`${sellerId}`)}, 0)`;
 }

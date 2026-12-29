@@ -36,22 +36,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Plan = { trial?: string; plan?: string; subscribed?: boolean };
+type Plan = { trial?: string; plan?: string; subscription?: string };
 const trial: Plan = { trial: "2099-01-01T00:00:00.000Z" };
+const endedTrial: Plan = { trial: "2020-01-01T00:00:00.000Z" };
 
-async function shop({ trial: endsAt, plan, subscribed }: Plan) {
+async function shop({ trial: endsAt, plan, subscription }: Plan) {
   seq += 1;
   const seller = await seedSeller(`Daily limit ${seq}`);
   const catalog = await seedCatalog(seller, `-limit-${seq}`);
   await env.DB.prepare("UPDATE sellers SET trial_ends_at = ?, plan = ? WHERE id = ?")
     .bind(endsAt ?? null, plan ?? null, seller.sellerId)
     .run();
-  if (subscribed) {
+  if (subscription) {
     await env.DB.prepare(
       `INSERT INTO seller_hosted_billing (id, seller_id, subscription_id, subscription_status)
-        VALUES (?, ?, ?, 'canceled')`,
+        VALUES (?, ?, ?, ?)`,
     )
-      .bind(`shb_limit${seq}`, seller.sellerId, `sub_limit${seq}`)
+      .bind(`shb_limit${seq}`, seller.sellerId, `sub_limit${seq}`, subscription)
       .run();
   }
   const to = `reader${seq}@example.test`;
@@ -165,6 +166,35 @@ it("lets only one of two deliveries take the last email of the day", async () =>
   expect(delayed).toHaveLength(1);
 });
 
+it("records a waiting email before it goes back to the queue", async () => {
+  const world = await shop(trial);
+  await sentEarlier(world, 50);
+  const id = await resend(world.seller, world.license);
+  let queued: unknown;
+  vi.mocked(env.EMAIL_QUEUE.send).mockImplementation(async () => {
+    queued = await emailRow(id);
+    return undefined as never;
+  });
+  await deliver(id);
+  expect(queued).toMatchObject({ status: "queued", attempts: 1 });
+});
+
+it("gives the place of a send that died to another email, and holds the dead one", async () => {
+  const world = await shop(trial);
+  await sentEarlier(world, 49);
+  const dead = await resend(world.seller, world.license);
+  await env.DB.prepare("UPDATE emails SET status = 'sending', updated_at = ? WHERE id = ?")
+    .bind(new Date(noon.getTime() - 6 * 60_000).toISOString(), dead)
+    .run();
+  await deliver(await resend(world.seller, world.license));
+  expect(sent).toEqual([world.to]);
+
+  const result = await deliver(dead);
+  expect(result.explicitAcks).toHaveLength(1);
+  expect(delayed).toMatchObject([{ message: { emailId: dead } }]);
+  expect(await emailRow(dead)).toMatchObject({ status: "queued" });
+});
+
 it("stops an email that found no free day in three days", async () => {
   const world = await shop(trial);
   const id = await resend(world.seller, world.license);
@@ -180,11 +210,12 @@ it("stops an email that found no free day in three days", async () => {
 });
 
 it.each<[string, Plan, number, boolean]>([
-  ["an ended trial", { trial: "2020-01-01T00:00:00.000Z" }, 50, false],
+  ["an ended trial", endedTrial, 50, false],
   ["Start", { plan: "start" }, 999, true],
   ["Start", { plan: "start" }, 1_000, false],
   ["Business", { plan: "business" }, 1_000, true],
-  ["an ended subscription", { trial: "2020-01-01T00:00:00.000Z", subscribed: true }, 999, true],
+  ["an ended subscription", { ...endedTrial, subscription: "canceled" }, 999, true],
+  ["an unfinished subscription", { ...endedTrial, subscription: "incomplete" }, 50, false],
   ["an operator-managed seller", {}, 1_200, true],
 ])("applies the daily limit of %s (%#)", async (_, plan, count, sends) => {
   const world = await shop(plan);
@@ -198,18 +229,26 @@ it("keeps sign-in links outside the limit, and limits the ones a seller sends", 
   await sentEarlier(world, 60);
   const path = `/v1/customers/${world.customer}/sign-in-link`;
   const link = () => api(world.seller.admin, "POST", path, { brand: world.brand });
-  expect((await link()).status).toBe(200);
-  await env.DB.prepare(
-    `INSERT INTO emails (id, seller_id, brand_id, template, "to", status, created_at)
-      SELECT 'eml_link${seq}_' || value, ?, ?, 'login_link', 'x@example.test', 'sent', ? FROM json_each(?)`,
-  )
-    .bind(
-      world.seller.sellerId,
-      world.brand,
-      noon.toISOString(),
-      JSON.stringify(Array.from({ length: 49 }, (_, i) => i)),
+  const earlier = (kind: string, count: number) =>
+    env.DB.prepare(
+      `INSERT INTO emails (id, seller_id, brand_id, template, "to", status, dedupe_key, created_at)
+        SELECT ?1 || value, ?2, ?3, 'login_link', 'x@example.test', 'sent', ?4 || value, ?5
+        FROM json_each(?6)`,
     )
-    .run();
+      .bind(
+        `eml_${kind}${seq}_`,
+        world.seller.sellerId,
+        world.brand,
+        kind === "seller" ? `seller_link:${noon.toISOString().slice(0, 10)}:` : null,
+        noon.toISOString(),
+        JSON.stringify(Array.from({ length: count }, (_, i) => i)),
+      )
+      .run();
+  // Links that buyers request leave the seller's own ones alone.
+  await earlier("buyer", 60);
+  await earlier("seller", 48);
+  expect((await link()).status).toBe(200);
+  expect((await link()).status).toBe(200);
   const refused = await link();
   expect(refused.status).toBe(429);
   expect(refused.body.error.code).toBe("rate_limited");
