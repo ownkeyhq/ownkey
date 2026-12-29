@@ -42,7 +42,7 @@ jobs:
             echo 'The tag must be npm-v<version> or npm-v<version>-ownkeyhq.' >&2
             exit 1
           fi
-      - uses: useblacksmith/checkout@v1 # v7
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           fetch-depth: 0
           persist-credentials: false
