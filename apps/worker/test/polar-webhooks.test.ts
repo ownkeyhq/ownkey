@@ -1112,6 +1112,56 @@ describe("a new purchase on Polar", () => {
     );
   });
 
+  it("gives a trial until its end, follows a moved end, and adds the first paid year after it", async () => {
+    const id = ids();
+    const start = "2026-11-20T10:00:00Z";
+    const trial = {
+      ...subscription(id.sub, { modifiedAt: start, periodEnd: "2026-12-04T10:00:00Z" }),
+      status: "trialing",
+    };
+    providers.subs.set(id.sub, trial);
+    const buyer = { email: id.email, customerId: `pcus_${id.order}` };
+    const free = event(
+      "order.paid",
+      order(id.order, { ...buyer, subscription: trial, createdAt: start, net: 0 }),
+    );
+    const license = () => licenseOfOrder(world.seller.sellerId, id.order);
+    await deliverPolar(world.connection, free);
+    expect((await license()).paid_until).toBe("2026-12-04T10:00:00.000Z");
+    expect(providers.calls.filter(({ method }) => method === "PATCH")).toEqual([]);
+
+    const extended = {
+      ...trial,
+      current_period_end: "2026-12-11T10:00:00Z",
+      modified_at: "2026-12-01T10:00:00Z",
+    };
+    await deliverPolar(world.connection, event("subscription.updated", extended));
+    expect((await license()).paid_until).toBe("2026-12-11T10:00:00.000Z");
+    await deliverPolar(
+      world.connection,
+      event("subscription.updated", { ...trial, modified_at: "2026-11-25T10:00:00Z" }),
+    );
+    await deliverPolar(world.connection, free);
+    expect((await license()).paid_until).toBe("2026-12-11T10:00:00.000Z");
+
+    const active = {
+      ...trial,
+      status: "active",
+      current_period_end: "2027-12-11T10:00:00Z",
+      modified_at: "2026-12-11T10:00:00Z",
+    };
+    providers.subs.set(id.sub, active);
+    const first = order(`${id.order}_paid`, {
+      ...buyer,
+      subscription: active,
+      reason: "subscription_cycle",
+      createdAt: "2026-12-11T10:00:00Z",
+    });
+    await deliverPolar(world.connection, event("order.paid", first));
+    await deliverPolar(world.connection, event("subscription.updated", active));
+    expect((await license()).paid_until).toBe("2027-12-11T10:00:00.000Z");
+  });
+
   it("links a subscription that arrived before its order", async () => {
     const id = ids();
     const sub = subscription(id.sub, { modifiedAt: "2026-11-18T10:00:00Z" });

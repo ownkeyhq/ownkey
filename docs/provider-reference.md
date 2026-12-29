@@ -119,6 +119,7 @@ before closing a connection.
   endpoint in Polar and sets its version there; use 2026-10 so payloads match the requests. Polar
   removes 2026-10 when it releases the version after 2027-01, in early April 2027.
 * Events: `order.paid` → customer, payment keyed by the order id, license (new, or a period on an existing one by `ownkey_checkout_id` or `subscription_id`), key email. `subscription.active`, `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`, `subscription.past_due`, `subscription.revoked` → subscription row, applied only if newer than `provider_updated_at`. `subscription.migrated` → link to the old subscription ([migration rules](#lemon-squeezy-to-polar)). `order.refunded` → refund of that payment.
+* A free trial starts with a paid order for zero. The license is then valid until the trial ends, follows a trial end the seller moves in Polar, and gets its full term from the first charge. Checkouts opened by Ownkey allow no trial.
 * New purchases: the brand's Buy button opens Polar's hosted checkout, where the buyer enters email and
   payment details. The seller's authenticated `checkouts.createForPlan` operation can create the session
   for the selected plan without a buyer email. Ownkey sends `metadata.ownkey_checkout_id` and leaves the

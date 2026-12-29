@@ -23,6 +23,7 @@ import {
   hasPaymentMoneyColumns,
   insertPayment,
   insertRefund,
+  isTrialPayment,
   licenseOfSubscription,
   type NewPayment,
   type NewRefund,
@@ -975,6 +976,16 @@ async function orderPaid(
     }
   }
 
+  if (
+    !sale &&
+    order.billing_reason === "subscription_create" &&
+    order.net_amount === 0 &&
+    order.subscription?.status === "trialing" &&
+    order.subscription.current_period_end
+  ) {
+    paidThrough = { endsAt: isoOf(order.subscription.current_period_end) };
+  }
+
   const moneyColumns = await hasPaymentMoneyColumns(s.d1);
   const money = polarPaymentMoney(
     order,
@@ -1036,7 +1047,7 @@ async function orderPaid(
     ...paymentNotice(s, order.id),
   );
   if (paidThrough) {
-    // The ledger gives an upgrade payment no period of its own.
+    // The ledger gives an upgrade or a trial's free order no period of its own.
     out.push(
       statement(
         s.d1,
@@ -1101,6 +1112,25 @@ async function orderPaid(
     statements: out,
     followUp: { orderId: order.id, subscriptionId: order.subscription_id },
   };
+}
+
+/** A seller can move the end of a running trial in Polar. */
+function trialEnd(s: Scope, sub: PolarSubscription): Statement[] {
+  if (sub.status !== "trialing" || sub.current_period_end === null) return [];
+  const endsAt = isoOf(sub.current_period_end);
+  return [
+    statement(
+      s.d1,
+      sql`UPDATE license_periods SET ends_at = ${endsAt}, updated_at = ${s.now}
+        WHERE ends_at <> ${endsAt} AND payment_id IN (
+          SELECT p.id FROM payments p
+          JOIN subscriptions sub ON sub.connection_id = p.connection_id
+            AND sub.external_subscription_id = p.external_subscription_id
+          WHERE p.connection_id = ${s.connectionId} AND p.external_subscription_id = ${sub.id}
+            AND ${isTrialPayment(sql.raw("p"))}
+            AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${snapshotTime(sub)}))`,
+    ),
+  ];
 }
 
 /** A prorated order pays for the rest of the period the subscription is in. */
@@ -1451,6 +1481,7 @@ export async function applyPolarEvent(
       return {
         statements: [
           ...planChange,
+          ...trialEnd(s, sub),
           ...(await notices(processedWhen)),
           ...subscriptionRecords(s, sub, license, processedWhen),
         ],

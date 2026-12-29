@@ -33,7 +33,7 @@ const ledgerPayment = (alias: string) => {
   const testImport = isTestPayment(
     sql`(SELECT payment_id FROM license_periods WHERE id = 'per_' || substr(${payment}.license_id, 5))`,
   );
-  return sql`${payment}.kind IN ('new', 'renewal') AND (
+  return sql`${payment}.kind IN ('new', 'renewal') AND NOT ${isTrialPayment(payment)} AND (
     (${payment}.imported_at IS NULL AND NOT (coalesce(${cutoff} >= ${payment}.paid_at, 0)
       AND ${testImport} <= ${isTestPayment(sql`${payment}.id`)}))
     OR (${payment}.imported_at IS NOT NULL AND EXISTS (
@@ -45,6 +45,13 @@ const ledgerPayment = (alias: string) => {
     ))
   )`;
 };
+
+/** A free trial's order: its period ends with the trial, not after one plan interval. */
+export function isTrialPayment(payment: SQL): SQL {
+  return sql`(${payment}.amount = 0 AND ${payment}.imported_at IS NULL AND EXISTS (
+    SELECT 1 FROM license_periods trial WHERE trial.payment_id = ${payment}.id
+      AND trial.interval IS NULL AND trial.ends_at IS NOT NULL))`;
+}
 
 export function fullyRefunded(paymentId: SQL): SQL {
   return sql`(EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${paymentId}) AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${paymentId}) >= (SELECT refund_base.amount FROM payments refund_base WHERE refund_base.id = ${paymentId}))`;
