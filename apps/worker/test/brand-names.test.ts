@@ -27,6 +27,7 @@ it.each([
   "ᴏᴡɴᴋᴇʏ",
   "🅞🅦🅝🅚🅔🅨",
   "Øwnĸey Support",
+  "ΟWΝΚΕΥ",
   "Own Key2",
   "Your OwnKey",
 ])("refuses %s as a brand name, a sender name and the start of a new brand", async (name) => {

@@ -17,6 +17,9 @@ const lookalikes: Record<string, string> = {
   у: "y",
   ү: "y",
   γ: "y",
+  // Capital Upsilon and Nu look like Y and N.
+  υ: "y",
+  ν: "n",
   ø: "o",
   ᴏ: "o",
   ᴡ: "w",
