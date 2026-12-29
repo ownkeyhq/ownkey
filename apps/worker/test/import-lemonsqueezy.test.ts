@@ -665,6 +665,20 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     for (const asset of v381.assets) expect(asset.replaces).toBe(asset.filename);
   });
 
+  it("leaves a plan's second file unmarked when another plan gets the plan's first one", async () => {
+    fake.setBody("300003", "freelancer build of 3.8.1");
+    fake.removeFile("200004", "300005");
+    await runUntilDone(ghostKit);
+    const add = (variant: string, id: string, name: string, body: string) =>
+      fake.addFile(variant, { id, name, version: "3.8.1", body });
+    add("200004", "900006", "ghostkit-pro.zip", "freelancer build of 3.8.1");
+    add("200003", "900007", "a-manual.zip", "manual");
+    await runUntilDone(ghostKit, ["files"]);
+    const v381 = (await releasesOf("ghost-kit-pro")).find((r) => r.version === "3.8.1");
+    const manual = v381.assets.find((a: Json) => a.filename === "a-manual.zip");
+    expect(manual.replaces).toBeNull();
+  });
+
   it("marks the build of every plan when an interrupted import runs again", async () => {
     fake.setBody("300005", "agency build of 3.8.1");
     await runUntilDone(ghostKit);
