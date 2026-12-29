@@ -169,13 +169,15 @@ export function fileStateAt(now: string, { keyMode }: Pick<OpContext, "keyMode">
     CROSS JOIN payments tp ON tp.connection_id = tc.id AND tp.license_id = ${licenses.id}
     CROSS JOIN license_periods p ON p.payment_id = tp.id
     WHERE tc.seller_id = ${licenses.sellerId} AND tc.mode = 'sandbox')`;
+  // Time added by hand can start after the test time: it opens files from its first day.
+  const started = sql`${livePeriods} AND p.starts_at <= ${now}`;
   const paidUntil = sql`file.paid_until`;
   // D1 limits how deep one expression nests, so the date comes from a subquery.
   return sql<FileState>`(SELECT CASE
     WHEN ${licenses.disabledAt} IS NULL AND file.test
-      AND NOT EXISTS (SELECT 1 FROM ${livePeriods} AND p.voided_at IS NULL) THEN 'test'
+      AND NOT EXISTS (SELECT 1 FROM ${started} AND p.voided_at IS NULL) THEN 'test'
     ELSE ${stateAt(now, paidUntil, graceEligibleAt(now, paidUntil, sql`${connections.mode} <> 'sandbox'`))}
-  END FROM (SELECT test, CASE WHEN test THEN ${paidUntilOf(livePeriods)}
+  END FROM (SELECT test, CASE WHEN test THEN ${paidUntilOf(started)}
     ELSE ${licenses.paidUntil} END AS paid_until
     FROM (SELECT ${testPeriods} AS test)) file)`.as("file_state");
 }

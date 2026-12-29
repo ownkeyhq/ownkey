@@ -396,6 +396,39 @@ describe("rule-12: release files of a test purchase", () => {
   );
 });
 
+describe("rule-12: release files with time added by hand", () => {
+  it("opens files of a test purchase when the added month starts, and closes them after it", async () => {
+    const bought = at(-40);
+    const { license } = await buy("sandbox", bought);
+    const testEnd = plusYears(bought, 1);
+    const added = await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/periods`, {
+      interval: "month",
+    });
+    expect(added.status).toBe(200);
+    const end = addInterval(testEnd, "month", 1);
+    expect(await paidUntil(license.id)).toBe(end);
+    const shift = (from: string, days: number) =>
+      new Date(Date.parse(from) + days * day).toISOString();
+    expect(await fileAccess(license.id, at(1))).toBe("test_purchase");
+    expect(await fileAccess(license.id, shift(testEnd, -1))).toBe("test_purchase");
+    expect(await fileAccess(license.id, testEnd)).toBe("open");
+    expect(await fileAccess(license.id, shift(end, -1))).toBe("open");
+    // The sandbox subscription still has its grace, which opens no files.
+    expect(await fileAccess(license.id, end)).toBe("test_purchase");
+  });
+
+  it("opens files at once for time added with dates that cover today", async () => {
+    const { license } = await buy("sandbox", at(-40));
+    const added = await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/periods`, {
+      starts_at: at(-1),
+      ends_at: at(30),
+    });
+    expect(added.status).toBe(200);
+    expect(await fileAccess(license.id, at(1))).toBe("open");
+    expect(await fileAccess(license.id, at(31))).toBe("test_purchase");
+  });
+});
+
 describe("rule-07: live and sandbox payments on one license", () => {
   it("does not extend file access of a paid license with a sandbox renewal", async () => {
     const paidAt = at(-100);
