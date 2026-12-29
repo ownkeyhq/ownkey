@@ -52,6 +52,7 @@ it.each([
   "Own Keyboard",
   "OwnKeyboard",
   "Bring Your Own Key",
+  "🇺🇸your own key",
   "Unknown Key Studio",
   "Known Key",
   "Keyown",

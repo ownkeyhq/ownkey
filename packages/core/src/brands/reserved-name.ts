@@ -57,7 +57,9 @@ export function readsAsOwnkey(name: string): boolean {
     .normalize("NFKD")
     .replace(filled, (letter) => {
       const code = letter.codePointAt(0) ?? 0;
-      return String.fromCharCode(97 + (code < 0x1f1e6 ? (code - 0x1f150) % 32 : code - 0x1f1e6));
+      // The letters of a flag stay apart from the word after it.
+      if (code >= 0x1f1e6) return ` ${String.fromCharCode(97 + code - 0x1f1e6)} `;
+      return String.fromCharCode(97 + ((code - 0x1f150) % 32));
     })
     .replace(/[\p{M}\p{Cf}]/gu, "");
   const wordsOf = (text: string) =>
