@@ -563,3 +563,54 @@ describe("provider plan changes", () => {
     },
   );
 });
+
+describe("rule-05: reversals on a license with live and sandbox payments", () => {
+  const stateOf = (license: string) =>
+    env.DB.prepare("SELECT disabled_reason, paid_until FROM licenses WHERE id = ?")
+      .bind(license)
+      .first();
+  const refund = (mode: Mode, id: string, sub: Json, paidAt: string) =>
+    deliverPolar(
+      connectionOf(mode),
+      event("order.refunded", {
+        ...order(id, { subscription: sub, product: productOf(mode), createdAt: paidAt, net: 4900 }),
+        status: "refunded",
+        refunded_amount: 4900,
+      }),
+      environments.production,
+    );
+
+  it("keeps the live time when the sandbox purchase is refunded, until that is refunded too", async () => {
+    const bought = at(-40);
+    const paidAt = at(-10);
+    const { license, sub } = await buy("sandbox", bought);
+    const liveSub = await subscribe("live", license.id);
+    const paid = renewal("live", liveSub, paidAt);
+    await paid.deliver();
+    await refund("sandbox", license.external_order_id, sub, bought);
+    expect(await stateOf(license.id)).toEqual({
+      disabled_reason: null,
+      paid_until: plusYears(paidAt, 1),
+    });
+    expect(await fileAccess(license.id, at(1))).toBe("open");
+
+    await refund("live", paid.id, liveSub, paidAt);
+    expect(await stateOf(license.id)).toMatchObject({ disabled_reason: "refund" });
+  });
+
+  it.each([
+    ["sandbox", "no"],
+    ["live", "sandbox"],
+  ] as const)(
+    "disables a license when its %s purchase is refunded and %s time is left",
+    async (mode, left) => {
+      const bought = at(-40);
+      const { license, sub } = await buy(mode, bought);
+      if (left !== "no") {
+        await renewal(left, await subscribe(left, license.id), at(-10)).deliver();
+      }
+      await refund(mode, license.external_order_id, sub, bought);
+      expect(await stateOf(license.id)).toMatchObject({ disabled_reason: "refund" });
+    },
+  );
+});

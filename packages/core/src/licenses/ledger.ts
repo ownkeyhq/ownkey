@@ -105,11 +105,14 @@ export function paidUntilFromPeriods() {
 }
 
 export function blockingReversals() {
-  const chargeback = sql`EXISTS (SELECT 1 FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.license_id = licenses.id AND r.kind = 'chargeback' AND r.refunded_at > coalesce(licenses.enabled_at, ''))`;
+  // A test payment that is taken back leaves the time a license got without it.
+  const blocks = (payment: SQL) => sql`(NOT ${isTestPayment(payment)}
+    OR NOT EXISTS (SELECT 1 FROM ${livePeriods} AND p.voided_at IS NULL))`;
+  const chargeback = sql`EXISTS (SELECT 1 FROM refunds r JOIN payments cp ON cp.id = r.payment_id WHERE cp.license_id = licenses.id AND r.kind = 'chargeback' AND r.refunded_at > coalesce(licenses.enabled_at, '') AND ${blocks(sql`cp.id`)})`;
   const purchase = sql.raw(
     "(SELECT p.id FROM payments p WHERE p.license_id = licenses.id AND p.kind = 'new' ORDER BY p.paid_at, p.id LIMIT 1)",
   );
-  const purchaseRefunded = sql`(${purchase} IS NOT NULL AND ${fullyRefunded(purchase)} AND (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = ${purchase}) > coalesce(licenses.enabled_at, ''))`;
+  const purchaseRefunded = sql`(${purchase} IS NOT NULL AND ${fullyRefunded(purchase)} AND (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = ${purchase}) > coalesce(licenses.enabled_at, '') AND ${blocks(purchase)})`;
   return { chargeback, purchaseRefunded };
 }
 

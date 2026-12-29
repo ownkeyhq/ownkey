@@ -209,6 +209,8 @@ follows the usual plan-change rules.
 | Full refund of a renewal | Unchanged | Void the period paid by that payment | Cancel immediately |
 | Partial refund | Unchanged | Unchanged | Unchanged |
 
+A refund or chargeback of a sandbox payment voids its period and disables the license only when no live, manual, or imported time is left on it.
+
 Each reversal is recorded in `refunds`. Voiding a period recomputes `paid_until` from the remaining periods. For Polar, Paddle Billing and Lemon Squeezy, the provider cancellation is queued after the refund is recorded. Polar and Paddle Billing end the subscription. Lemon Squeezy cancels future charges immediately and retains the subscription through `ends_at`. A seller can see a failed cancellation and replay it in the provider event list.
 
 A new purchase by the same customer creates a new valid key. A seller can re-enable a disabled license
