@@ -464,25 +464,31 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     expect((await license("suspended, no dates")).paid_until).toBe(paid.toISOString());
   });
 
-  it("disables keys whose first payment was refunded or charged back, and no other", async () => {
-    await runUntilDone();
-    const reasons: Record<string, string | null> = {};
-    for (const label of recorded.picks) reasons[label] = (await license(label)).disabled_reason;
-    expect(reasons).toEqual({
-      "active with renewals": null,
-      "active, first year": null,
-      "cancelled, key expires before the subscription ends": "refund",
-      "cancelled, still active": null,
-      expired: null,
-      "first order refunded": "refund",
-      "renewal refunded": null,
-      unpaid: null,
-      unlimited: null,
-      chargeback: "chargeback",
-      disabled: "chargeback",
-      "suspended, no dates": null,
-    });
-  });
+  it.each(["live", "sandbox"])(
+    "disables keys whose first payment was refunded or charged back, and no other, from a %s store",
+    async (mode) => {
+      await env.DB.prepare("UPDATE connections SET mode = ? WHERE id = ?")
+        .bind(mode, world.connection)
+        .run();
+      await runUntilDone();
+      const reasons: Record<string, string | null> = {};
+      for (const label of recorded.picks) reasons[label] = (await license(label)).disabled_reason;
+      expect(reasons).toEqual({
+        "active with renewals": null,
+        "active, first year": null,
+        "cancelled, key expires before the subscription ends": "refund",
+        "cancelled, still active": null,
+        expired: null,
+        "first order refunded": "refund",
+        "renewal refunded": null,
+        unpaid: null,
+        unlimited: null,
+        chargeback: "chargeback",
+        disabled: "chargeback",
+        "suspended, no dates": null,
+      });
+    },
+  );
 
   it("records orders and renewal invoices as payments with their dates and adds no time for them", async () => {
     await runUntilDone();
