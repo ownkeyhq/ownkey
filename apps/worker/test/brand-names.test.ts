@@ -29,6 +29,13 @@ it.each([
   "Øwnĸey Support",
   "ΟWΝΚΕΥ",
   "Own Key2",
+  "OVVNKEY Support",
+  "Օwnkey",
+  "ꓳꓪꓠꓗꓰꓬ",
+  "OᎳNᏦEY",
+  "ⲞWNKEY",
+  "Ownƙɇy",
+  "🇴🇼🇳🇰🇪🇾",
   "Your OwnKey",
 ])("refuses %s as a brand name, a sender name and the start of a new brand", async (name) => {
   const { seller, change } = await brand();
