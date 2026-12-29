@@ -1141,14 +1141,14 @@ function firstTrialEnd(s: Scope, sub: PolarSubscription): SQL {
       ORDER BY ${at} DESC LIMIT 1), ${trialEndOf(sub)})`;
 }
 
-/** A seller can move the end of a trial in Polar. A trial set after a charge starts after that end. */
+/** A seller can move the end of a trial in Polar. A trial set after a charge starts later than its order. */
 function moveTrialEnd(s: Scope, sub: PolarSubscription): Statement {
   const endsAt = trialEndOf(sub);
   return statement(
     s.d1,
     sql`UPDATE license_periods SET ends_at = ${endsAt}, updated_at = ${s.now}
       WHERE ends_at <> ${endsAt}
-        AND ends_at > ${sub.trial_start ? isoOf(sub.trial_start) : ""} AND payment_id IN (
+        AND starts_at >= ${sub.trial_start ? isoOf(sub.trial_start) : ""} AND payment_id IN (
         SELECT p.id FROM payments p
         JOIN subscriptions sub ON sub.connection_id = p.connection_id
           AND sub.external_subscription_id = p.external_subscription_id

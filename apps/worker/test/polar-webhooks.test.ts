@@ -1272,6 +1272,16 @@ describe("a new purchase on Polar", () => {
       },
     );
 
+    it("does not take the end of a second trial set before the first one was due to end", async () => {
+      const { at, free, paidUntil } = trialOf(ids());
+      await deliver(free);
+      const second = at("2026-11-26T10:00:00Z", "2027-12-20T10:00:00Z", {
+        trial_start: "2026-11-26T10:00:00Z",
+      });
+      await deliver(event("subscription.updated", second));
+      expect(await paidUntil()).toBe("2026-12-04T10:00:00.000Z");
+    });
+
     it("gives a late free order the trial before the first charge, not a later one", async () => {
       const id = ids();
       const { at, free, charge } = trialOf(id);
