@@ -354,7 +354,13 @@ export function mountWeb(app: Hono<AppEnv>): void {
         const { confirmed, ...input } = await body(c);
         const signingIn = op.name === "signup.createSession";
         const account = signingIn ? await accountToConfirm(c, { ...input, confirmed }, true) : null;
-        if (account) return c.json({ signed_in: false, ...account });
+        if (account) {
+          const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+          if (!(await rateLimit(c.env, "ip", `signup:${ip}`))) {
+            throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+          }
+          return c.json({ signed_in: false, ...account });
+        }
         const result = await runOp(
           signupRegistry,
           {

@@ -36,6 +36,11 @@ export function ConfirmLink({
   signingUp: boolean;
   onAnswer: (confirmed: boolean) => void;
 }) {
+  const [answer, setAnswer] = useState<boolean | null>(null);
+  function give(confirmed: boolean) {
+    setAnswer(confirmed);
+    onAnswer(confirmed);
+  }
   return (
     <main className={layout}>
       <OwnkeyLogo />
@@ -47,10 +52,18 @@ export function ConfirmLink({
           if you asked for it.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => onAnswer(true)}>
+          <Button
+            variant="primary"
+            busy={answer === true}
+            busyLabel={signingUp ? "Starting trial…" : "Signing in…"}
+            disabled={answer !== null}
+            onClick={() => give(true)}
+          >
             {signingUp ? "Start trial" : "Sign in"}
           </Button>
-          <Button onClick={() => onAnswer(false)}>Cancel</Button>
+          <Button disabled={answer !== null} onClick={() => give(false)}>
+            Cancel
+          </Button>
         </div>
       </section>
     </main>

@@ -57,7 +57,8 @@ export async function accountOfCode(
     .prepare(
       signingUp
         ? `SELECT email, seller_name FROM seller_signup_links
-           WHERE hash = ? AND used_at IS NULL AND expires_at > ?`
+           WHERE hash = ? AND used_at IS NULL AND expires_at > ?
+             AND NOT EXISTS (SELECT 1 FROM users WHERE users.email = lower(trim(seller_signup_links.email)))`
         : `SELECT u.email, s.name AS seller_name FROM sessions c
              JOIN users u ON u.id = c.subject_id JOIN sellers s ON s.id = c.seller_id
            WHERE c.hash = ? AND c.kind = 'signin_code' AND c.used_at IS NULL AND c.expires_at > ?`,

@@ -207,7 +207,11 @@ function Root() {
   if (current.kind === "error") return <SessionError message={current.message} />;
   if (current.kind === "confirm") {
     return (
-      <ConfirmLink account={current.account} signingUp={signingUp} onAnswer={current.answer} />
+      <ConfirmLink
+        account={current.account}
+        signingUp={current.signingUp}
+        onAnswer={current.answer}
+      />
     );
   }
   if (current.kind === "signedOut") {

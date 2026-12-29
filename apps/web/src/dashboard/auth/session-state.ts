@@ -12,7 +12,12 @@ export type Notice = "expired" | "ended" | null;
 type SessionState =
   | { kind: "checking"; role: Me["role"] | undefined }
   | { kind: "signedOut"; notice: Notice }
-  | { kind: "confirm"; account: LinkAccount; answer: (confirmed: boolean) => void }
+  | {
+      kind: "confirm";
+      account: LinkAccount;
+      signingUp: boolean;
+      answer: (confirmed: boolean) => void;
+    }
   | { kind: "signedIn"; user: Me }
   | { kind: "error"; message: string };
 
@@ -127,9 +132,8 @@ async function exchange(code: string, signingUp: boolean) {
   const result = await session.exchange(code, signingUp);
   if (result.signed_in) return true;
   const confirmed = await new Promise<boolean>((answer) =>
-    setState({ kind: "confirm", account: result, answer }),
+    setState({ kind: "confirm", account: result, signingUp, answer }),
   );
-  setState({ kind: "checking", role: undefined });
   if (confirmed) await session.exchange(code, signingUp, true);
   return confirmed;
 }
@@ -139,10 +143,9 @@ async function checkSession(replace: (path: string) => void) {
   const taken = takeCode(location.href);
   let entered = false;
   if (taken !== null) {
-    if (!signingUp) {
-      const url = new URL(taken.href);
-      replace(url.pathname + url.search + url.hash);
-    }
+    const url = new URL(taken.href);
+    // The code stays in the address until the link is answered, so a reload asks again.
+    const clean = signingUp ? "/signup" : url.pathname + url.search + url.hash;
     try {
       entered = await exchange(taken.code, signingUp);
     } catch (error) {
@@ -150,14 +153,13 @@ async function checkSession(replace: (path: string) => void) {
         error instanceof ApiError &&
         (error.status === 401 || (signingUp && error.status === 400))
       ) {
-        if (signingUp) replace("/signup");
+        replace(clean);
         setState({ kind: "signedOut", notice: "expired" });
         return;
       }
       throw error;
     }
-    const next = !entered ? (signingUp ? "/signup" : null) : signingUp ? "/" : takeReturnPath();
-    if (next !== null) replace(next);
+    replace(entered ? (signingUp ? "/" : (takeReturnPath() ?? clean)) : clean);
   }
   const user = await me();
   if (user && signingUp && !entered) replace("/");

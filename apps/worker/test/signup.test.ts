@@ -218,6 +218,8 @@ describe("rule-17: seller signup links", () => {
     const named = await open(await asked("someone-else@example.test"));
     expect(await named.json()).toEqual({ signed_in: false, email, seller_name: "Other Browser" });
     expect(named.headers.get("set-cookie")).toBeNull();
+    vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValueOnce({ success: false });
+    expect((await open("")).status).toBe(429);
     expect(await account(email)).toBeNull();
     expect(await (await open(await asked(` ${email.toUpperCase()} `))).json()).toEqual({
       signed_in: true,
@@ -245,6 +247,7 @@ describe("rule-17: seller signup links", () => {
     expect((await submit(email)).status).toBe(429);
     expect(queued).toHaveLength(1);
     expect((await exchange(code)).status).toBe(401);
+    expect((await request(exchangePath, JSON.stringify({ code }))).status).toBe(401);
     expect(await account(email)).toMatchObject({
       seller_id: sellerId,
       role: "support",
