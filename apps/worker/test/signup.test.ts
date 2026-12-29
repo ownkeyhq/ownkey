@@ -75,7 +75,7 @@ function submit(email: string, seller_name = "Example Seller") {
 }
 
 function exchange(code: string, bindings = enabled) {
-  return request(exchangePath, JSON.stringify({ code }), bindings);
+  return request(exchangePath, JSON.stringify({ code, confirmed: true }), bindings);
 }
 
 async function deliver(message: MailMessage, bindings: Env = enabled, attempts = 1) {
@@ -218,6 +218,25 @@ describe("rule-17: seller signup links", () => {
     expect((await exchange(code)).status).toBe(401);
   });
 
+  it("names the trial before a link starts it in a browser that did not ask for it", async () => {
+    const email = "other-browser@example.test";
+    const { code } = await linkFor(email, "Other Browser");
+    const open = (cookie: string) =>
+      request(exchangePath, JSON.stringify({ code }), enabled, { Cookie: cookie });
+    const asked = async (address: string) =>
+      (await submit(address)).headers.get("set-cookie")?.split(";")[0] ?? "";
+    const named = await open(await asked("someone-else@example.test"));
+    expect(await named.json()).toEqual({ signed_in: false, email, seller_name: "Other Browser" });
+    expect(named.headers.get("set-cookie")).toBeNull();
+    vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValueOnce({ success: false });
+    expect((await open("")).status).toBe(429);
+    expect(await account(email)).toBeNull();
+    expect(await (await open(await asked(` ${email.toUpperCase()} `))).json()).toEqual({
+      signed_in: true,
+    });
+    expect(await account(email)).toMatchObject({ name: "Other Browser" });
+  });
+
   it("gives the same response for existing users and cannot add a trial to a user created after a link was sent", async () => {
     countRateLimitedRequests(env.SIGNUP_EMAIL_LIMIT, 3);
     const email = "already-a-member@example.test";
@@ -238,6 +257,7 @@ describe("rule-17: seller signup links", () => {
     expect((await submit(email)).status).toBe(429);
     expect(queued).toHaveLength(1);
     expect((await exchange(code)).status).toBe(401);
+    expect((await request(exchangePath, JSON.stringify({ code }))).status).toBe(401);
     expect(await account(email)).toMatchObject({
       seller_id: sellerId,
       role: "support",

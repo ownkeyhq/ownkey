@@ -424,12 +424,21 @@ export async function me(): Promise<Me | null> {
   }
 }
 
+export interface LinkAccount {
+  email: string;
+  seller_name: string;
+}
+
 export const session = {
   requestLink: (email: string, slot: HTMLElement | null) =>
     requestLink(slot, "seller_signin", "/app/sign-in", { email }),
   requestSignupLink: (email: string, sellerName: string, slot: HTMLElement | null) =>
     requestLink(slot, "seller_signup", "/app/sign-up", { email, seller_name: sellerName }),
-  exchange: (code: string) => send("POST", "/app/session", { code }),
-  exchangeSignup: (code: string) => send("POST", "/app/sign-up/session", { code }),
+  /** Without `confirmed`, a link asked for in another browser only names its account. */
+  exchange: (code: string, signingUp: boolean, confirmed?: true) =>
+    send("POST", signingUp ? "/app/sign-up/session" : "/app/session", {
+      code,
+      confirmed,
+    }) as Promise<{ signed_in: true } | ({ signed_in: false } & LinkAccount)>,
   end: () => send("DELETE", "/app/session"),
 };

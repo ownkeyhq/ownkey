@@ -1,7 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { type FormEvent, useRef, useState } from "react";
 import { errorText } from "../../shared/errors.ts";
-import { session } from "../api.ts";
+import { type LinkAccount, session } from "../api.ts";
 import { Button, Field, Heading, Input, useBusyAction } from "../kit/index.ts";
 import { OwnkeyLogo } from "../kit/ownkey-logo.tsx";
 import { type Notice, rememberReturnPath, signupEnabled } from "./session-state.ts";
@@ -22,6 +22,50 @@ export function SessionError({ message }: { message: string }) {
       <Button className="justify-self-start" onClick={() => location.reload()}>
         Try again
       </Button>
+    </main>
+  );
+}
+
+/** Shown when a link opens in a browser that did not ask for it. */
+export function ConfirmLink({
+  account,
+  signingUp,
+  onAnswer,
+}: {
+  account: LinkAccount;
+  signingUp: boolean;
+  onAnswer: (confirmed: boolean) => void;
+}) {
+  const [answer, setAnswer] = useState<boolean | null>(null);
+  function give(confirmed: boolean) {
+    setAnswer(confirmed);
+    onAnswer(confirmed);
+  }
+  return (
+    <main className={layout}>
+      <OwnkeyLogo />
+      <section className="grid gap-4">
+        <Heading title={signingUp ? "Confirm your trial" : "Confirm your sign-in"} />
+        <p className="wrap-anywhere text-muted">
+          {signingUp ? "This link starts a trial for " : "This link opens "}
+          <strong>{account.seller_name}</strong> as <strong>{account.email}</strong>. Continue only
+          if you asked for it.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            busy={answer === true}
+            busyLabel={signingUp ? "Starting trial…" : "Signing in…"}
+            disabled={answer !== null}
+            onClick={() => give(true)}
+          >
+            {signingUp ? "Start trial" : "Sign in"}
+          </Button>
+          <Button disabled={answer !== null} onClick={() => give(false)}>
+            Cancel
+          </Button>
+        </div>
+      </section>
     </main>
   );
 }

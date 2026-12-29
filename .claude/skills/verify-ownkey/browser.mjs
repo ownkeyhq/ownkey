@@ -99,12 +99,18 @@ export async function openPage(browser, config, options) {
       let me = await page.goto(endpoint);
       if (me?.status() === 401) {
         const link = await signInLink(config, seller, role);
-        const exchange = page.waitForResponse(
-          (response) =>
-            response.url() === `${config.app}/app/session` &&
-            response.request().method() === "POST",
-        );
-        const [result] = await Promise.all([exchange, page.goto(link)]);
+        const exchanged = () =>
+          page.waitForResponse(
+            (response) =>
+              response.url() === `${config.app}/app/session` &&
+              response.request().method() === "POST",
+          );
+        await Promise.all([exchanged(), page.goto(link)]);
+        // The fixture link was not asked for in this browser.
+        const [result] = await Promise.all([
+          exchanged(),
+          page.getByRole("button", { name: "Sign in" }).click(),
+        ]);
         if (result.status() !== 200)
           throw new Error(`Sign-in exchange returned HTTP ${result.status()}`);
         me = await page.goto(endpoint);

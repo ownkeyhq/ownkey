@@ -22,7 +22,7 @@ import {
   startSession,
   useSession,
 } from "./auth/session-state.ts";
-import { SessionError, SignIn } from "./auth/sign-in.tsx";
+import { ConfirmLink, SessionError, SignIn } from "./auth/sign-in.tsx";
 import { identifier, legacyDetailHref, withDetailPath } from "./detail-url.ts";
 import { joinList, maxProducts, parseList } from "./kit/filter-values.ts";
 import { Page } from "./kit/index.ts";
@@ -205,6 +205,15 @@ function Root() {
 
   if (signingUp && !signupEnabled) return <NotFound />;
   if (current.kind === "error") return <SessionError message={current.message} />;
+  if (current.kind === "confirm") {
+    return (
+      <ConfirmLink
+        account={current.account}
+        signingUp={current.signingUp}
+        onAnswer={current.answer}
+      />
+    );
+  }
   if (current.kind === "signedOut") {
     const [, params, route] = router.getMatchedRoutes(pathname);
     const known =

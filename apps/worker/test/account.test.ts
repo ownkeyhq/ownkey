@@ -1331,7 +1331,12 @@ describe("dashboard sessions", () => {
     expect(mail.replyTo).toBeUndefined();
     const link = /https:\/\/\S+/.exec(mail.text ?? "")?.[0] as string;
     expect(new URL(link).origin).toBe(app);
-    const session = await post("/app/session", { code: codeOf(link) }, { Origin: app }, app);
+    const asked = res.headers.get("set-cookie") ?? "";
+    expect(asked).toMatch(
+      /^ownkey_link=[0-9a-f]{64}; HttpOnly; Secure; SameSite=Lax; Path=\/app; Max-Age=3600$/,
+    );
+    const headers = { Origin: app, Cookie: asked.split(";")[0] as string };
+    const session = await post("/app/session", { code: codeOf(link) }, headers, app);
     const cookie = session.headers.get("set-cookie") ?? "";
     expect(cookie).toMatch(
       /^ownkey_session=oku_[0-9a-z]{32}; HttpOnly; Secure; SameSite=Lax; Path=\/app; Max-Age=\d+$/,
@@ -1399,9 +1404,48 @@ describe("dashboard sessions", () => {
     expect(write.status).toBe(403);
   });
 
+  it("rule-17: names the account before a link signs in a browser that did not ask for it", async () => {
+    const [mine, other] = ["mine@example.com", "other@example.com"];
+    await seedUser(mine, "owner");
+    await seedUser(other, "support");
+    const cookie = await cookieFor(mine);
+    const linkTo = async (email: string) => {
+      await forgetLinks(email);
+      const before = sent.length;
+      const asked = await post("/app/sign-in", { email }, { Origin: app }, app);
+      return {
+        code: codeOf(linkIn(await sentAfter(before)).href),
+        cookie: asked.headers.get("set-cookie")?.split(";")[0] as string,
+      };
+    };
+    const open = (body: Json, headers: Record<string, string> = {}) =>
+      post("/app/session", body, { Origin: app, ...headers }, app);
+    const askedForMine = (await linkTo(mine)).cookie;
+    const { code } = await linkTo(other);
+    const seller = await env.DB.prepare("SELECT name FROM sellers WHERE id = ?")
+      .bind(world.seller.sellerId)
+      .first<string>("name");
+    for (const held of [{}, { Cookie: cookie }, { Cookie: askedForMine }]) {
+      const named = await open({ code }, held);
+      expect(named.body).toEqual({ signed_in: false, email: other, seller_name: seller });
+      expect(named.headers.get("set-cookie")).toBeNull();
+    }
+    const confirmed = await open({ code, confirmed: true }, { Cookie: cookie });
+    expect(confirmed.body).toEqual({ signed_in: true });
+    expect(confirmed.headers.get("set-cookie")).toMatch(/^ownkey_session=oku_/);
+    expect((await open({ code })).status).toBe(401);
+
+    // A person signed in here with the same address needs no question.
+    const again = await linkTo(mine);
+    expect((await open({ code: again.code }, { Cookie: cookie })).body).toEqual({
+      signed_in: true,
+    });
+  });
+
   it("answers the same to an unknown email and refuses a used code", async () => {
     const res = await post("/app/sign-in", { email: "stranger@example.com" }, { Origin: app }, app);
     expect(res.body).toEqual({ sent: true });
+    expect(res.headers.get("set-cookie")).toMatch(/^ownkey_link=[0-9a-f]{64};/);
     const bad = await post(
       "/app/session",
       { code: "okc_00000000000000000000000000000000" },

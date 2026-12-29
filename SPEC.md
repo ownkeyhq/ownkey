@@ -121,7 +121,7 @@ A seller's secret key never reaches the customer browser or the embedded account
 ### rule-17
 
 A sign-in link is single-use, lives one hour, carries its code in the URL fragment, and the response is the same whether the
-email exists or not. [rule-17 test](apps/worker/test/account.test.ts#L160)
+email exists or not. A dashboard link opened in a browser that did not ask for it names the account and signs in after a confirmation. [rule-17 test](apps/worker/test/account.test.ts#L160)
 
 ### rule-18
 

@@ -2,7 +2,7 @@ import { takeCode } from "@ownkey/embed";
 import { useSyncExternalStore } from "react";
 import { readConfig } from "../../shared/config.ts";
 import { ApiError, errorText } from "../../shared/errors.ts";
-import { type Me, me, op, session } from "../api.ts";
+import { type LinkAccount, type Me, me, op, session } from "../api.ts";
 
 export const signupEnabled = !import.meta.env.SSR && readConfig().signup_enabled === true;
 const returnKey = "ownkey.return";
@@ -12,6 +12,12 @@ export type Notice = "expired" | "ended" | null;
 type SessionState =
   | { kind: "checking"; role: Me["role"] | undefined }
   | { kind: "signedOut"; notice: Notice }
+  | {
+      kind: "confirm";
+      account: LinkAccount;
+      signingUp: boolean;
+      answer: (confirmed: boolean) => void;
+    }
   | { kind: "signedIn"; user: Me }
   | { kind: "error"; message: string };
 
@@ -121,31 +127,41 @@ export function startSession(replace: (path: string) => void) {
   );
 }
 
+/** Returns false when the person did not want the account the link opens. */
+async function exchange(code: string, signingUp: boolean) {
+  const result = await session.exchange(code, signingUp);
+  if (result.signed_in) return true;
+  const confirmed = await new Promise<boolean>((answer) =>
+    setState({ kind: "confirm", account: result, signingUp, answer }),
+  );
+  if (confirmed) await session.exchange(code, signingUp, true);
+  return confirmed;
+}
+
 async function checkSession(replace: (path: string) => void) {
   const signingUp = signupEnabled && isSignupPath(location.pathname);
   const taken = takeCode(location.href);
+  let entered = false;
   if (taken !== null) {
-    if (!signingUp) {
-      const url = new URL(taken.href);
-      replace(url.pathname + url.search + url.hash);
-    }
+    const url = new URL(taken.href);
+    // The code stays in the address until the link is answered, so a reload asks again.
+    const clean = signingUp ? "/signup" : url.pathname + url.search + url.hash;
     try {
-      await (signingUp ? session.exchangeSignup(taken.code) : session.exchange(taken.code));
+      entered = await exchange(taken.code, signingUp);
     } catch (error) {
       if (
         error instanceof ApiError &&
         (error.status === 401 || (signingUp && error.status === 400))
       ) {
-        if (signingUp) replace("/signup");
+        replace(clean);
         setState({ kind: "signedOut", notice: "expired" });
         return;
       }
       throw error;
     }
-    const next = signingUp ? "/" : takeReturnPath();
-    if (next !== null) replace(next);
+    replace(entered ? (signingUp ? "/" : (takeReturnPath() ?? clean)) : clean);
   }
   const user = await me();
-  if (user && signingUp && taken === null) replace("/");
+  if (user && signingUp && !entered) replace("/");
   setState(user ? { kind: "signedIn", user } : { kind: "signedOut", notice: null });
 }

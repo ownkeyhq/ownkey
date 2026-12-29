@@ -133,7 +133,7 @@ async function dashboard(sellerId: string, label: "a" | "b") {
   const session = await SELF.fetch(`${app}/app/session`, {
     method: "POST",
     headers: { Origin: app, "Content-Type": "application/json", "CF-Connecting-IP": clientIp() },
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code, confirmed: true }),
   });
   expect(session.status).toBe(200);
   const cookie = session.headers.get("Set-Cookie")?.split(";")[0];
