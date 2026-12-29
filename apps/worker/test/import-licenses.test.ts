@@ -791,6 +791,20 @@ describe("import and webhooks together", () => {
     expect(own?.n).toBe(1);
   });
 
+  it("disables a test key when the webhook of its refunded order arrived before the import", async () => {
+    await env.DB.prepare("UPDATE connections SET mode = 'sandbox' WHERE id = ?")
+      .bind(world.connection)
+      .run();
+    const refunded = (recorded.orders as Json[]).find(
+      ({ id }) => id === String(keyOf("first order refunded").attributes.order_id),
+    );
+    const paid = { ...refunded?.attributes, status: "paid", refunded: false, refunded_amount: 0 };
+    await post(world.connection, webhookBody("order_created", "orders", refunded?.id, paid));
+    await drain(world.connection);
+    await runUntilDone();
+    expect((await license("first order refunded")).disabled_reason).toBe("refund");
+  });
+
   it("takes a renewal paid between two imports from the second import's date", async () => {
     const sub = subscriptionOf();
     const later = addInterval(source(), "year", 1);

@@ -110,7 +110,8 @@ export function blockingReversals() {
   const blocks = (payment: SQL) => sql`(NOT ${isTestPayment(payment)}
     OR NOT EXISTS (SELECT 1 FROM ${livePeriods} AND p.voided_at IS NULL
       AND NOT (p.payment_id IS NULL AND p.id = 'per_' || substr(licenses.id, 5)
-        AND (SELECT imported_at FROM payments WHERE id = ${payment}) IS NOT NULL)))`;
+        AND licenses.source = (SELECT ic.provider FROM payments ip
+          JOIN connections ic ON ic.id = ip.connection_id WHERE ip.id = ${payment}))))`;
   const chargeback = sql`EXISTS (SELECT 1 FROM refunds r JOIN payments cp ON cp.id = r.payment_id WHERE cp.license_id = licenses.id AND r.kind = 'chargeback' AND r.refunded_at > coalesce(licenses.enabled_at, '') AND ${blocks(sql`cp.id`)})`;
   const purchase = sql.raw(
     "(SELECT p.id FROM payments p WHERE p.license_id = licenses.id AND p.kind = 'new' ORDER BY p.paid_at, p.id LIMIT 1)",
