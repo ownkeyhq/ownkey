@@ -5,6 +5,7 @@ import type { OpName, Output } from "@ownkeyhq/sdk";
 // fields of body-less operations; this mirrors it without that until packages/sdk fixes it.
 import type { operations } from "../../../../packages/sdk/src/openapi.ts";
 import { ApiError, parseResponse } from "../shared/errors.ts";
+import { requestLink } from "../shared/link-request.ts";
 
 export type { Output };
 
@@ -424,9 +425,10 @@ export async function me(): Promise<Me | null> {
 }
 
 export const session = {
-  requestLink: (email: string) => send("POST", "/app/sign-in", { email }),
-  requestSignupLink: (email: string, sellerName: string) =>
-    send("POST", "/app/sign-up", { email, seller_name: sellerName }),
+  requestLink: (email: string, slot: HTMLElement | null) =>
+    requestLink(slot, "seller_signin", "/app/sign-in", { email }),
+  requestSignupLink: (email: string, sellerName: string, slot: HTMLElement | null) =>
+    requestLink(slot, "seller_signup", "/app/sign-up", { email, seller_name: sellerName }),
   exchange: (code: string) => send("POST", "/app/session", { code }),
   exchangeSignup: (code: string) => send("POST", "/app/sign-up/session", { code }),
   end: () => send("DELETE", "/app/session"),

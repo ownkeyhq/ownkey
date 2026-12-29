@@ -20,12 +20,9 @@ export const signupRegistry = createRegistry<SignupContext>([
     }),
     output: z.object({ sent: z.literal(true) }),
     handler: async (ctx: SignupContext, input) => {
-      if (
-        !(await ctx.rateLimit("signup-ip", ctx.clientIp ?? "unknown")) ||
-        !(await ctx.rateLimit("signup-email", input.email))
-      ) {
-        throw rateLimited();
-      }
+      if (!(await ctx.rateLimit("signup-ip", ctx.clientIp ?? "unknown"))) throw rateLimited();
+      await ctx.verifySignup(input.email);
+      if (!(await ctx.rateLimit("signup-email", input.email))) throw rateLimited();
       if (readsAsOwnkey(input.seller_name)) {
         throw new Refusal(
           "invalid_input",

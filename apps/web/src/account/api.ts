@@ -1,6 +1,7 @@
 import { type BrowserOperation, licenseId } from "@ownkey/embed";
 import type { Input, Output } from "@ownkeyhq/sdk";
 import { ApiError, parseResponse } from "../shared/errors.ts";
+import { requestLink } from "../shared/link-request.ts";
 
 export type Account = Output<"account.getForBuyer">;
 export type License = Account["licenses"][number];
@@ -114,15 +115,16 @@ export const api = {
   requestSignIn: (
     { brand, ...input }: { brand: string; email: string; return_url?: string },
     parentOrigin: string | null,
+    slot: HTMLElement | null,
   ) =>
-    (parentOrigin === null
-      ? call("POST", "/v1/account/sign-in-links", null, { brand, ...input })
-      : call(
-          "POST",
+    parentOrigin === null
+      ? requestLink(slot, "buyer_signin", "/v1/account/sign-in-links", { brand, ...input })
+      : requestLink(
+          slot,
+          "buyer_signin",
           `/app/account/${id(brand)}/browser-session/sign-in-links`,
-          null,
           input,
-        )) as Promise<Output<"account.requestSignIn">>,
+        ),
   createSession: async (code: string) =>
     readSessionField(await request("POST", "/v1/account/sessions", null, { code }), "token"),
   exchangeBrowser: async (parentOrigin: string, code: string) =>

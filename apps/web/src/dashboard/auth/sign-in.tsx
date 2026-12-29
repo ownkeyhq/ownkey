@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { errorText } from "../../shared/errors.ts";
 import { session } from "../api.ts";
 import { Button, Field, Heading, Input, useBusyAction } from "../kit/index.ts";
@@ -32,18 +32,20 @@ export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boole
   const [sellerName, setSellerName] = useState("");
   const [sent, setSent] = useState(false);
   const { busy, run, error } = useBusyAction();
+  const verification = useRef<HTMLDivElement>(null);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     void run(async () => {
       try {
-        if (signingUp) await session.requestSignupLink(email.trim(), sellerName.trim());
+        if (signingUp)
+          await session.requestSignupLink(email.trim(), sellerName.trim(), verification.current);
         else {
           const current = router.state.location;
           const [, params, match] = router.getMatchedRoutes(current.pathname);
           const known = match && match.path !== "/" && params["**"] === undefined;
           rememberReturnPath(known ? current.pathname + current.searchStr : null);
-          await session.requestLink(email.trim());
+          await session.requestLink(email.trim(), verification.current);
         }
       } catch (failure) {
         throw new Error(errorText(failure));
@@ -90,6 +92,7 @@ export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boole
                   name="seller_name"
                   autoComplete="organization"
                   required
+                  disabled={busy}
                   maxLength={120}
                   value={sellerName}
                   onChange={(event) => setSellerName(event.target.value)}
@@ -105,12 +108,14 @@ export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boole
                 name="email"
                 autoComplete="email"
                 required
+                disabled={busy}
                 maxLength={254}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
               />
             )}
           </Field>
+          <div hidden ref={verification} />
           <Button
             type="submit"
             variant="primary"

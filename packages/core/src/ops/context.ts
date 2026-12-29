@@ -39,13 +39,15 @@ export interface OpContext {
   rateLimit: (bucket: "ip" | "key" | "proxy", key: string) => Promise<boolean>;
   reportLinkFailure?: (error: unknown, stage: "prepare" | "enqueue" | "send") => void;
   mailer: SendEmail | null;
+  reserveEmail: (source: "critical" | "notice" | "signup") => Promise<boolean>;
   mailQueue: Queue<MailMessage> | null;
   emailFrom: string | null;
   brandEmailFrom: (sellerId: string, brandId: string) => string | null;
   appOrigin: string;
   hostedPolar?: HostedPolarConfig | undefined;
   hostedCheckoutEnabled?: boolean;
-  browserAudience?: BrowserAudience;
+  verifyBuyerSignIn?: (email: string) => Promise<void>;
+  signInAudience?: () => Promise<BrowserAudience>;
   vapidPrivateKey?: string | undefined;
   offlineSigningKey?: string | undefined;
 }

@@ -3,10 +3,12 @@ import {
   createMessageBatch,
   env,
   getQueueResult,
+  runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import type { MailMessage } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { emailQuota } from "../src/email-budget";
 import worker from "../src/index";
 import { clientIp, type Json, origin, seedCatalog, seedSeller } from "./helpers";
 
@@ -117,13 +119,30 @@ it.each([
 );
 
 it("delivers the same link through the queue when the direct send fails", async () => {
+  const quota = emailQuota(env);
+  await runInDurableObject(quota, async (counter, state) => {
+    await state.storage.deleteAll();
+    for (let i = 0; i < 98; i++) counter.reserve("fantasma");
+  });
   vi.mocked(env.EMAIL.send).mockRejectedValueOnce(new Error("synthetic refusal"));
   await waitOnExecutionContext(await askAsBuyer());
   expect(await rows()).toEqual([{ status: "failed", attempts: 1, error: "synthetic refusal" }]);
+  expect((await quota.crossings()).email_spike).toBeUndefined();
   expect((await consume(queued.map((q) => q.message))).explicitAcks).toEqual(["m0"]);
+  expect((await quota.crossings()).email_spike).toBeDefined();
   expect(links()).toHaveLength(2);
   expect(links()[1]).toBe(links()[0]);
   expect(await rows()).toEqual([{ status: "sent", attempts: 2, error: null }]);
+});
+
+it("rule-17: stays neutral during a quota outage and delivers via the queued copy after recovery", async () => {
+  vi.spyOn(env.EMAIL_QUOTA, "getByName").mockImplementationOnce(() => {
+    throw new Error("synthetic outage");
+  });
+  await waitOnExecutionContext(await askAsBuyer());
+  expect(links()).toEqual([]);
+  expect((await consume(queued.map((q) => q.message))).explicitAcks).toEqual(["m0"]);
+  expect(links()).toHaveLength(1);
 });
 
 it("answers before a hung direct send and gives the link up to the queue after ten seconds", async () => {

@@ -1,4 +1,4 @@
-import { log, salesOnlyPlanId } from "@ownkey/core";
+import { log, salesOnlyPlanId, sendMail } from "@ownkey/core";
 import { checkouts, connections, payments, providerEvents, refunds } from "@ownkey/core/db/schema";
 import { and, count, eq, exists, gte, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -6,11 +6,19 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { type BackupEnv, backupEnabled, backupId } from "./backup";
 import type { WorkerBindings } from "./context";
+import { emailQuota } from "./email-budget";
+
+const emailAlerts = {
+  email_70: "The shared Cloudflare email budget reached 70% (1,400 reservations in 24 hours).",
+  email_90: "The shared Cloudflare email budget reached 90% (1,800 reservations in 24 hours).",
+  email_spike: "The shared Cloudflare email budget saw 100 reservations in ten minutes.",
+};
 
 type DeadLetter = "provider_dlq" | "email_dlq";
 type ObservedSignal = DeadLetter | "d1_backup_failed";
 type Alert =
   | ObservedSignal
+  | keyof typeof emailAlerts
   | "provider_events_failed"
   | "paid_checkout_without_access"
   | "worker_errors"
@@ -18,7 +26,7 @@ type Alert =
 
 type AlertEnv = Pick<
   WorkerBindings,
-  "DB" | "EMAIL" | "EMAIL_FROM" | "ENVIRONMENT" | "FILES" | "D1_BACKUP_VERSION"
+  "DB" | "EMAIL" | "EMAIL_FROM" | "EMAIL_QUOTA" | "ENVIRONMENT" | "FILES" | "D1_BACKUP_VERSION"
 > & {
   ALERTS_EMAIL_TO?: string;
   ALERTS_PROVIDER_DLQ?: Pick<Queue, "metrics">;
@@ -72,6 +80,7 @@ function alertConfiguration(env: AlertEnv) {
 const checkpoint = z.object({
   sentThrough: z.int().nonnegative(),
   leaseUntil: z.int().nonnegative(),
+  failures: z.int().nonnegative().optional(),
   incidentOpen: z.boolean().optional(),
   lastOpenedAt: z.int().nonnegative().optional(),
 });
@@ -424,15 +433,23 @@ async function alert(
 
     try {
       log("warn", "operational_alert", { source, text: message });
-      await mailer.send({
+      const sent = await sendMail(mailer, env.EMAIL_QUOTA.getByName("operators").reserveAlert(), {
         to,
         from,
         subject: `Ownkey ${environment} alert`,
         text: message,
       });
+      if (!sent) throw new Error("email capacity unavailable");
     } catch {
       log("error", "operational_alert_delivery_failed", { source });
-      await writeCheckpoint(env.FILES, key, { ...state, leaseUntil: 0 }, claim.etag);
+      // Back off per signal, but keep sampling the 30-minute runtime error window.
+      const failures = (state.failures ?? 0) + 1;
+      const retryAt =
+        source === "worker_errors"
+          ? tick + 30 * minute
+          : now + Math.min(2 ** (failures - 3), 4) * cooldown;
+      const leaseUntil = failures < 3 ? 0 : retryAt;
+      await writeCheckpoint(env.FILES, key, { ...state, failures, leaseUntil }, claim.etag);
       return;
     }
     await writeCheckpoint(
@@ -461,6 +478,19 @@ export async function checkOperationalAlerts(
   const backupToday = new Date(tick);
   backupToday.setUTCHours(3, 5, 0, 0);
   await Promise.all([
+    (async () => {
+      const crossings = await emailQuota(env).crossings();
+      await Promise.all(
+        (Object.keys(emailAlerts) as (keyof typeof emailAlerts)[]).map(async (source) => {
+          const at = crossings[source];
+          if (at === undefined) return;
+          // A delayed Cron can already see a newer crossing. Cover it in this checkpoint.
+          await alert(env, config, source, Math.max(tick, at + 1), now, async (since) =>
+            at >= since ? emailAlerts[source] : null,
+          );
+        }),
+      );
+    })().catch(() => log("error", "email_budget_check_failed")),
     alert(env, config, "provider_events_failed", tick, now, (since) =>
       failedEvents(env.DB, since, tick),
     ),
