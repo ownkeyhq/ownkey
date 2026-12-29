@@ -4,10 +4,12 @@ import {
   createScheduledController,
   env,
   getQueueResult,
+  runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { type MailMessage, newId } from "@ownkey/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emailQuota } from "../src/email-budget";
 import worker from "../src/index";
 import { clientIp } from "./helpers";
 
@@ -76,13 +78,14 @@ function exchange(code: string, bindings = enabled) {
   return request(exchangePath, JSON.stringify({ code }), bindings);
 }
 
-async function deliver(message: MailMessage, bindings: Env = enabled) {
+async function deliver(message: MailMessage, bindings: Env = enabled, attempts = 1) {
   const ctx = createExecutionContext();
   const batch = createMessageBatch(`ownkey-email-${bindings.ENVIRONMENT}`, [
-    { id: "signup-mail", timestamp: new Date(), attempts: 1, body: message },
+    { id: "signup-mail", timestamp: new Date(), attempts, body: message },
   ]);
+  const retry = vi.spyOn(batch.messages[0]!, "retry");
   await worker.queue(batch, bindings, ctx);
-  return getQueueResult(batch, ctx);
+  return { ...(await getQueueResult(batch, ctx)), delay: retry.mock.calls[0]?.[0]?.delaySeconds };
 }
 
 it("discards a queued synthetic signup email when the Worker cannot send mail", async () => {
@@ -421,6 +424,40 @@ describe("seller signup failure paths", () => {
     expect((await exchange("invalid")).status).toBe(401);
     expect(queued).toHaveLength(0);
   });
+
+  it.each([0, 185])(
+    "retries signup after the burst with a %s-second initial queue delay",
+    async (lag) => {
+      let now = Date.now();
+      const start = now;
+      vi.setSystemTime(now);
+      await submit(`busy-${lag}@example.test`);
+      const message = queued[0];
+      if (!message) throw new Error("Expected signup mail");
+      const quota = emailQuota(env);
+      await runInDurableObject(quota, (counter) => {
+        for (let i = 0; i < 30; i++) counter.reserve("signup");
+      });
+      try {
+        expect(await quota.reserve("critical")).toBe(true);
+        now += lag * 1000;
+        for (let attempt = 1; attempt <= 6; attempt++) {
+          // A queue stall starts just after the previous seven-minute retry would have run.
+          if (lag && now > start + 615_000) now = start + 905_000;
+          vi.setSystemTime(now);
+          const result = await deliver(message, enabled, attempt);
+          if (result.explicitAcks.length) break;
+          expect(env.EMAIL.send).not.toHaveBeenCalled();
+          if (!result.delay) throw new Error("Missing retry delay");
+          now += result.delay * 1000;
+        }
+        expect(env.EMAIL.send).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+        await runInDurableObject(quota, (_, state) => state.storage.deleteAll());
+      }
+    },
+  );
 
   it("recovers from a failed enqueue and retries a temporary email delivery failure", async () => {
     const email = "queue-retry@example.test";

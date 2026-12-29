@@ -1,6 +1,13 @@
-import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import {
+  createExecutionContext,
+  createMessageBatch,
+  env,
+  getQueueResult,
+  runInDurableObject,
+} from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { backupCron } from "../src/backup";
+import { emailQuota } from "../src/email-budget";
 import worker from "../src/index";
 
 const minute = 60_000;
@@ -169,13 +176,73 @@ describe("operational alert job", () => {
       vi.fn<typeof fetch>().mockImplementation(async () => analytics(0, 0)),
     );
     await env.DB.prepare("DELETE FROM provider_events WHERE id GLOB 'evt_ops_*'").run();
+    await runInDurableObject(emailQuota(env), (_, state) => state.storage.deleteAll());
+    await runInDurableObject(env.EMAIL_QUOTA.getByName("operators"), (_, state) =>
+      state.storage.deleteAll(),
+    );
     await env.FILES.delete(
       (await env.FILES.list({ prefix: "ops/alerts/" })).objects.map(({ key }) => key),
     );
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("can still report a dead letter when the shared account counter is offline", async () => {
+    backlog(env.ALERTS_EMAIL_DLQ, 1);
+    const get = env.EMAIL_QUOTA.getByName.bind(env.EMAIL_QUOTA);
+    vi.spyOn(env.EMAIL_QUOTA, "getByName").mockImplementation((name) => {
+      if (name === "account") throw new Error("account counter offline");
+      return get(name);
+    });
+    const send = sender();
+    await run(bindings(send));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps room for new incidents during a persistent delivery failure", async () => {
+    const start = Date.UTC(2030, 0, 1, 8);
+    const send = sender().mockRejectedValue(new Error("delivery unavailable"));
+    const testEnv = bindings(send);
+    backlog(env.ALERTS_EMAIL_DLQ, 1);
+    for (let i = 0; i < 50; i++) {
+      vi.setSystemTime(start + i * 10 * minute);
+      await run(testEnv);
+    }
+    send.mockReset().mockResolvedValue({ messageId: "recovered" });
+    backlog(env.ALERTS_PROVIDER_DLQ, 1);
+    vi.setSystemTime(start + 9 * 60 * minute);
+    await run(testEnv);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringContaining("provider event dead-letter") }),
+    );
+  });
+
+  it("retries a spike alert and reports each crossed threshold once, even with the ordinary pool full", async () => {
+    const send = sender().mockRejectedValueOnce(new Error("synthetic refusal"));
+    const testEnv = bindings(send);
+    const tick = Date.now() - minute;
+    const quota = emailQuota(env);
+    await runInDurableObject(quota, (counter) => {
+      for (let i = 0; i < 100; i++) counter.reserve("oner");
+    });
+    await run(testEnv, tick);
+    expect(send).toHaveBeenCalledTimes(1);
+    await runInDurableObject(quota, (counter) => {
+      for (let i = 0; i < 1800; i++) counter.reserve("critical");
+    });
+    const before = await quota.crossings();
+    await Promise.all([run(testEnv, tick + 10 * minute), run(testEnv, tick + 10 * minute)]);
+    await run(testEnv, tick + 90 * minute);
+    expect(send.mock.calls.map(([mail]) => (mail as EmailMessageBuilder).text).sort()).toEqual([
+      expect.stringContaining("70%"),
+      expect.stringContaining("90%"),
+      expect.stringContaining("100 reservations in ten minutes"),
+      expect.stringContaining("100 reservations in ten minutes"),
+    ]);
+    expect(await quota.crossings()).toEqual(before);
   });
 
   it("emails once for a paid checkout past the grace period and once when it clears", async () => {
@@ -621,6 +688,22 @@ describe("operational alert job", () => {
       expect.arrayContaining(["email_dlq", "worker_errors"]),
     );
     expect(JSON.stringify(errors.mock.calls)).not.toContain(secret);
+  });
+
+  it("rechecks runtime errors before a new spike ages out during delivery backoff", async () => {
+    const start = Date.UTC(2030, 0, 2, 12);
+    const send = sender().mockRejectedValue(new Error("delivery unavailable"));
+    vi.stubGlobal("fetch", async () => analytics(100, 5));
+    for (const offset of [10, 20, 30]) {
+      vi.setSystemTime(start + offset * minute);
+      await run(bindings(send));
+    }
+    send.mockReset().mockResolvedValue({ messageId: "recovered" });
+    vi.setSystemTime(start + 60 * minute);
+    await run(bindings(send));
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringContaining("Worker runtime errors") }),
+    );
   });
 
   it("queries the configured Worker and alerts only when both error thresholds are met", async () => {

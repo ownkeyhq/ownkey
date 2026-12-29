@@ -295,7 +295,9 @@ async function consumeEmails(
         message.ack();
         continue;
       }
-      message.retry({ delaySeconds: Math.min(60 * 2 ** (message.attempts - 1), 1800) });
+      // Keep the 1, 3 and 7 minute retries. Signup can then retry at 10:30 and 14:00 before expiry.
+      const maxDelay = "signupId" in mail && message.attempts >= 4 ? 210 : 1800;
+      message.retry({ delaySeconds: Math.min(60 * 2 ** (message.attempts - 1), maxDelay) });
     }
   }
 }
