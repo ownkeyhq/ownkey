@@ -39,6 +39,7 @@ import {
   matchesUploadSettings,
   nextUploadStep,
   type QueuedFile,
+  replacedName,
   replacementTargets,
   setUploadStatus,
   type UploadQueue,
@@ -386,7 +387,7 @@ export function ReleaseForm({
                 product,
                 step.release,
                 file,
-                targets.get(file.replacement),
+                replacedName(file, targets),
                 signal,
                 setLoaded,
               );
@@ -737,7 +738,7 @@ function FileRow({
             variant="ghost"
             size="sm"
             disabled={busy}
-            onClick={stored ? () => change(keepUploadedSettings(stored, targets)) : remove}
+            onClick={stored ? () => change(keepUploadedSettings(file, stored, targets)) : remove}
           >
             {stored ? "Keep as uploaded" : "Remove"}
           </Button>
@@ -799,7 +800,7 @@ function FileRow({
           </fieldset>
           <Field
             label="Replaces"
-            help="Those plans get this file as their update instead."
+            help="The plans get this file as their update instead of the one it replaces."
             error={errors?.replacement}
           >
             {(attrs) => (
@@ -811,7 +812,8 @@ function FileRow({
                 onChange={(event) => change({ replacement: event.target.value })}
               >
                 <option value="">Nothing, an extra file</option>
-                {file.replacement && !targets.has(file.replacement) ? (
+                <option value={file.id}>Nothing, their own update</option>
+                {file.replacement && replacedName(file, targets) === undefined ? (
                   <option value={file.replacement} disabled>
                     Choose a file
                   </option>

@@ -546,6 +546,17 @@ function clusterGroup(
   );
   const taken = new Set<string>(stored.map((k) => k.filename));
   const shared = new Set<string>(stored.filter((k) => k.planIds === null).map((k) => k.filename));
+  // In a new version without a shared file, a plan updates to its own build: the file whose name
+  // other plans have too, or the only one the plan has.
+  const ownUpdates = new Set(
+    stored.length > 0 || clusters.some((c) => c.planIds === null)
+      ? []
+      : clusters.filter(
+          (c) =>
+            clusters.some((other) => other !== c && other.filename === c.filename) ||
+            c.planIds?.every((id) => !clusters.some((o) => o !== c && o.planIds?.includes(id))),
+        ),
+  );
   for (const c of clusters) {
     let name = c.filename;
     if (c.planIds !== null && shared.has(name)) c.replaces = name;
@@ -555,6 +566,7 @@ function clusterGroup(
     }
     taken.add(name);
     if (c.planIds === null) shared.add(name);
+    if (ownUpdates.has(c)) c.replaces = name;
     c.filename = name;
   }
   return clusters;

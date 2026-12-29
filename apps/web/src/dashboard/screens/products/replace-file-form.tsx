@@ -47,7 +47,9 @@ export function ReplaceFileForm({
 
   const busy = phase !== "idle";
   const sizeError = file && uploadSizeError(file.size, true);
-  const planBuilds = release.assets.filter(({ replaces }) => replaces === asset.filename);
+  const planBuilds = release.assets.filter(
+    ({ id, replaces }) => replaces === asset.filename && id !== asset.id,
+  );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

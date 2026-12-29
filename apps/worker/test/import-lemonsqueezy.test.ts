@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/catalog.json";
 import { api, createFixtureConnection, type Json, type Seller, seedSeller } from "./helpers";
@@ -586,7 +586,47 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
       "GET",
       `/v1/products/ghost-kit-pro/releases/latest?plan=${agency}`,
     );
-    expect(forAgency.body.asset.filename).toBe("agency-addon.zip");
+    expect(forAgency.body.asset.filename).toBe("ghostkit-pro-agency.zip");
+    // Agency also has an extra file, so the build is the one whose name the other plans share.
+    expect(v381.assets.map((a: Json) => a.replaces)).toEqual([
+      null,
+      "ghostkit-pro-agency.zip",
+      "ghostkit-pro.zip",
+    ]);
+  });
+
+  it("updates every plan to its own build when no build is shared", async () => {
+    fake.setBody("300005", "agency build of 3.8.1");
+    await runUntilDone(ghostKit);
+    const plans = (await api(seller.read, "GET", "/v1/plans?product=ghost-kit-pro")).body
+      .plans as Json[];
+    const product = (await api(seller.read, "GET", "/v1/products/ghost-kit-pro")).body.id;
+    const customer = `cus_builds_${seller.sellerId}`;
+    await env.DB.prepare(
+      "INSERT INTO customers (id, seller_id, email) VALUES (?, ?, 'b@example.test')",
+    )
+      .bind(customer, seller.sellerId)
+      .run();
+    const updates = await Promise.all(
+      plans.map(async ({ id, name }) => {
+        const key = `BUILD-${name}-${seller.sellerId}`.toUpperCase();
+        await env.DB.prepare(
+          `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'manual')`,
+        )
+          .bind(`lic_${id.slice(4)}`, seller.sellerId, key, key, product, id, customer)
+          .run();
+        const { body } = await api(null, "POST", `/v1/products/${product}/update`, { key });
+        const file = body.download_link && (await (await SELF.fetch(body.download_link)).text());
+        return [name, body.version, file];
+      }),
+    );
+    const shared = fake.bodies.get("300003");
+    expect(updates.sort()).toEqual([
+      ["Agency", "3.8.1", "agency build of 3.8.1"],
+      ["Freelancer", "3.8.1", shared],
+      ["Personal", "3.8.1", shared],
+    ]);
   });
 
   it("names the versions some plans have no file for, before and after the import", async () => {

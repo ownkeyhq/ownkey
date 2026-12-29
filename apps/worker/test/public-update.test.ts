@@ -217,6 +217,24 @@ describe("rule-12: public update", () => {
     expect(res.body).toEqual({ version: "2.0", notes: "Linux build", download_link: null });
   });
 
+  it("gives each plan the build that names itself, and never a plan-only extra", async () => {
+    const version = await createRelease(desktop, "1.11");
+    await addFile(version, "a-paid-extra.zip", undefined, [paidPlan]);
+    await addFile(version, "paid.zip", undefined, [paidPlan], "paid.zip");
+    await addFile(version, "b-bundle-extra.zip", undefined, [bundlePlan]);
+    const files = [];
+    for (const plan of [paidPlan, bundlePlan]) {
+      const { key } = await license(plan, "2099-01-01T00:00:00.000Z");
+      const { body } = await api(null, "POST", updatePath(desktop), { key });
+      files.push([body.version, body.download_link && (await fileAt(body.download_link))]);
+    }
+    expect(files).toEqual([
+      ["1.11", "paid.zip"],
+      ["1.11", null],
+    ]);
+    await api(seller.admin, "POST", `/v1/releases/${version}/yank`);
+  });
+
   it("ignores a yanked version even when the seller's edge cache still has it", async () => {
     const latest = await createRelease(desktop, "2.1");
     await addFile(latest, "yanked.zip");

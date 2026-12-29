@@ -48,6 +48,14 @@ export function replacementTargets(files: QueuedFile[], assets: Asset[]) {
   ]);
 }
 
+/** The file name to send as `replaces`. A file that picks itself is its plans' update. */
+export function replacedName(
+  { id, name, replacement }: Pick<QueuedFile, "id" | "name" | "replacement">,
+  targets: Map<string, string>,
+) {
+  return replacement === id ? name : targets.get(replacement);
+}
+
 export function canRecoverRelease(
   release: Pick<Release, "assets" | "yanked_at" | "channel">,
   channel: UploadRelease["channel"],
@@ -77,10 +85,17 @@ export function failedUpload(
   return { state: "failed", error, server: previous.state === "canceled" ? "unknown" : server };
 }
 
-export function keepUploadedSettings(stored: DownloadSettings, targets: Map<string, string>) {
+export function keepUploadedSettings(
+  { id, name }: Pick<QueuedFile, "id" | "name">,
+  stored: DownloadSettings,
+  targets: Map<string, string>,
+) {
   return {
     planIds: stored.plan_ids,
-    replacement: Array.from(targets).find(([, name]) => name === stored.replaces)?.[0] ?? "",
+    replacement:
+      stored.replaces === name
+        ? id
+        : (Array.from(targets).find(([, target]) => target === stored.replaces)?.[0] ?? ""),
     status: { state: "uploaded" },
   } as const;
 }
@@ -121,7 +136,7 @@ export function validateUploadFiles(
   return new Map<string, FileErrors>(
     files.flatMap(({ id, file, name, replacement, planIds: picked, status }) => {
       if (status.state === "uploaded") return [];
-      const target = targets.get(replacement);
+      const target = replacedName({ id, name, replacement }, targets);
       const errors = {
         name: !validAssetName(name)
           ? "Use letters, digits, dots, dashes and underscores."

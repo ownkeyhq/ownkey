@@ -10,7 +10,8 @@ The existing `POST /v1/products/{product_id}/update` API remains separate.
    keys there. Distribute the verification keys with the app, never in the feed.
 2. Create a [release](releases.md) with a three-part version such as `1.10.0` on `beta`.
    Upload a file for each target. For plan-specific builds, set `plan_ids` and name the
-   shared file in `replaces`. A plan-only extra is not an update.
+   shared file in `replaces`, or the file itself when the plans have no shared file. A plan-only
+   extra is not an update.
 3. Call `releases.setNativeUpdate` for each uploaded asset with a seller **admin** key.
    Use the asset ID returned by the upload and the lowercase SHA-256 of the exact file
    you signed. For example, for a macOS ZIP signed with Sparkle's `sign_update`:

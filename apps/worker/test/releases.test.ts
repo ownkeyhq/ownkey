@@ -303,6 +303,25 @@ describe("releases.latest", () => {
     expect((await latest(agency.id)).asset.filename).toBe("p.zip");
   });
 
+  it("updates each plan to its own build when a release has no shared file", async () => {
+    const release = await add("1.13.2", {});
+    const put = (name: string, plan: string, replaces?: string) =>
+      upload(seller.admin, release.id, name, bytes(`${name} 1.13.2`), [plan], replaces);
+    expect((await put("a-extra.zip", agency.id)).status).toBe(200);
+    for (const [name, plan] of [
+      ["p-agency.zip", agency.id],
+      ["p-personal.zip", personal.id],
+    ] as const) {
+      const stored = await put(name, plan, name);
+      expect(stored).toMatchObject({ status: 200, body: { plan_ids: [plan], replaces: name } });
+    }
+    expect((await latest(agency.id)).asset.filename).toBe("p-agency.zip");
+    expect((await latest(personal.id)).asset.filename).toBe("p-personal.zip");
+    const shared = await upload(seller.admin, release.id, "p.zip", bytes("p"), [], "p.zip");
+    expect(shared.status).toBe(400);
+    await api(seller.admin, "POST", `/v1/releases/${release.id}/yank`);
+  });
+
   it("serves a new release at once although the previous answer is cached", async () => {
     expect((await latest()).release.version).toBe("1.13.1");
     await add("1.14.0", { "p.zip": [] });
