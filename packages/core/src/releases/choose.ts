@@ -37,7 +37,7 @@ export function chooseAsset<A extends ChoosableAsset>(
     const build = own.find((a) => a.replaces === base.filename);
     if (build) return build;
   }
-  return open[0] ?? own[0] ?? null;
+  return own.find((a) => a.replaces === a.filename) ?? open[0] ?? own[0] ?? null;
 }
 
 export function visibleTo<A extends ChoosableAsset>(assets: A[], planId: string | null): A[] {

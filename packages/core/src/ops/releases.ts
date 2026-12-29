@@ -49,7 +49,9 @@ const assetOut = z.object({
   replaces: z
     .string()
     .nullable()
-    .describe("the shared file this plan-only file replaces for its plans, as their update"),
+    .describe(
+      "the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file",
+    ),
   platform: z.string().nullable(),
   arch: z.string().nullable(),
   ...timestamps,
@@ -362,11 +364,12 @@ async function checkPlans(ctx: OpContext, productId: string, planIds: string[]):
 async function checkAssetSettings(
   ctx: OpContext,
   release: ReleaseRow,
+  filename: string,
   planIds: string[] | undefined,
   replaces: string | undefined,
 ) {
   if (planIds) await checkPlans(ctx, release.productId, planIds);
-  if (replaces === undefined) return;
+  if (replaces === undefined || (planIds && replaces === filename)) return;
   const [shared] = await ctx.db
     .select({ planIds: releaseAssets.planIds })
     .from(releaseAssets)
@@ -374,7 +377,7 @@ async function checkAssetSettings(
   if (!planIds || !shared || shared.planIds !== null) {
     throw new Refusal(
       "invalid_input",
-      "replaces: name a shared file of this release, and give plan_ids",
+      "replaces: name a shared file of this release or the file itself, and give plan_ids",
       400,
     );
   }
@@ -471,7 +474,7 @@ export const releaseOps = [
   defineOp({
     name: "releases.addAsset",
     summary:
-      "Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update.",
+      "Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update. When the plans have no shared file, replaces with the file's own filename makes it their update.",
     scope: "admin",
     upload: true,
     input: assetInput,
@@ -479,7 +482,7 @@ export const releaseOps = [
     http: { method: "POST", path: "/v1/releases/{release}/assets" },
     handler: async (ctx, input, upload) => {
       const release = await findRelease(ctx, input.release);
-      await checkAssetSettings(ctx, release, input.plan_ids, input.replaces);
+      await checkAssetSettings(ctx, release, input.filename, input.plan_ids, input.replaces);
       if (upload === null || upload.length === 0) {
         throw new Refusal("invalid_input", "The file is empty", 400);
       }
@@ -579,7 +582,7 @@ export const releaseOps = [
               );
             return;
           }
-          await checkAssetSettings(ctx, release, input.plan_ids, input.replaces);
+          await checkAssetSettings(ctx, release, input.filename, input.plan_ids, input.replaces);
           const [existing] = await ctx.db
             .select({ id: releaseAssets.id })
             .from(releaseAssets)
@@ -612,8 +615,15 @@ export const releaseOps = [
       let asset = await directAsset(ctx, releaseId, assetId);
       if (!asset) {
         try {
-          await confirmDirectUpload(ctx, assetId, releaseId, async ({ planIds, replaces }) => {
-            await checkAssetSettings(ctx, release, planIds ?? undefined, replaces ?? undefined);
+          await confirmDirectUpload(ctx, assetId, releaseId, async (upload) => {
+            const { filename, planIds, replaces } = upload;
+            await checkAssetSettings(
+              ctx,
+              release,
+              filename,
+              planIds ?? undefined,
+              replaces ?? undefined,
+            );
           });
         } catch (error) {
           asset = await directAsset(ctx, releaseId, assetId);

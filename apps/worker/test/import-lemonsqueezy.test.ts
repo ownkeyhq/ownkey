@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/catalog.json";
 import { api, createFixtureConnection, type Json, type Seller, seedSeller } from "./helpers";
@@ -587,6 +587,117 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
       `/v1/products/ghost-kit-pro/releases/latest?plan=${agency}`,
     );
     expect(forAgency.body.asset.filename).toBe("agency-addon.zip");
+    // Agency has two files, so the seller chooses its update.
+    expect(v381.assets.map((a: Json) => a.replaces)).toEqual([null, null, "ghostkit-pro.zip"]);
+  });
+
+  it("updates every plan to its own build when no build is shared", async () => {
+    fake.setBody("300005", "agency build of 3.8.1");
+    await runUntilDone(ghostKit);
+    const plans = (await api(seller.read, "GET", "/v1/plans?product=ghost-kit-pro")).body
+      .plans as Json[];
+    const product = (await api(seller.read, "GET", "/v1/products/ghost-kit-pro")).body.id;
+    const customer = `cus_builds_${seller.sellerId}`;
+    await env.DB.prepare(
+      "INSERT INTO customers (id, seller_id, email) VALUES (?, ?, 'b@example.test')",
+    )
+      .bind(customer, seller.sellerId)
+      .run();
+    const updates = await Promise.all(
+      plans.map(async ({ id, name }) => {
+        const key = `BUILD-${name}-${seller.sellerId}`.toUpperCase();
+        await env.DB.prepare(
+          `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'manual')`,
+        )
+          .bind(`lic_${id.slice(4)}`, seller.sellerId, key, key, product, id, customer)
+          .run();
+        const { body } = await api(null, "POST", `/v1/products/${product}/update`, { key });
+        const file = body.download_link && (await (await SELF.fetch(body.download_link)).text());
+        return [name, body.version, file];
+      }),
+    );
+    const shared = fake.bodies.get("300003");
+    expect(updates.sort()).toEqual([
+      ["Agency", "3.8.1", "agency build of 3.8.1"],
+      ["Freelancer", "3.8.1", shared],
+      ["Personal", "3.8.1", shared],
+    ]);
+  });
+
+  it.each([
+    ["the plans' builds share a name", false],
+    ["each plan's build has its own name", true],
+  ])("leaves the update to the seller when every plan has two files and %s", async (_, named) => {
+    for (const [variant, file] of [
+      ["200002", "300001"],
+      ["200003", "300003"],
+      ["200004", "300005"],
+    ] as const) {
+      if (named) {
+        fake.removeFile(variant, file);
+        const name = `ghostkit-pro-${variant}.zip`;
+        fake.addFile(variant, { id: `8${variant}`, name, version: "3.8.1", body: name });
+      } else fake.setBody(file, `build ${variant}`);
+    }
+    for (const variant of ["200002", "200003", "200004"]) {
+      const id = `9${variant}`;
+      fake.addFile(variant, { id, name: "help.pdf", version: "3.8.1", body: `manual ${variant}` });
+    }
+    await runUntilDone(ghostKit);
+    const v381 = (await releasesOf("ghost-kit-pro")).find((r) => r.version === "3.8.1");
+    expect(v381.assets.map((a: Json) => a.replaces)).toEqual(Array(6).fill(null));
+  });
+
+  it("updates a plan to the only file it got after the other plans' builds were imported", async () => {
+    fake.setBody("300003", "freelancer build of 3.8.1");
+    fake.removeFile("200004", "300005");
+    await runUntilDone(ghostKit);
+    fake.addFile("200004", {
+      id: "900005",
+      name: "ghostkit-pro.zip",
+      version: "3.8.1",
+      body: "agency build of 3.8.1",
+    });
+    await runUntilDone(ghostKit, ["files"]);
+    const v381 = (await releasesOf("ghost-kit-pro")).find((r) => r.version === "3.8.1");
+    expect(v381.assets).toHaveLength(3);
+    for (const asset of v381.assets) expect(asset.replaces).toBe(asset.filename);
+  });
+
+  it("leaves a plan's second file unmarked when another plan gets the plan's first one", async () => {
+    fake.setBody("300003", "freelancer build of 3.8.1");
+    fake.removeFile("200004", "300005");
+    await runUntilDone(ghostKit);
+    const add = (variant: string, id: string, name: string, body: string) =>
+      fake.addFile(variant, { id, name, version: "3.8.1", body });
+    add("200004", "900006", "ghostkit-pro.zip", "freelancer build of 3.8.1");
+    add("200003", "900007", "a-manual.zip", "manual");
+    await runUntilDone(ghostKit, ["files"]);
+    const v381 = (await releasesOf("ghost-kit-pro")).find((r) => r.version === "3.8.1");
+    const manual = v381.assets.find((a: Json) => a.filename === "a-manual.zip");
+    expect(manual.replaces).toBeNull();
+  });
+
+  it("marks the build of every plan when an interrupted import runs again", async () => {
+    fake.setBody("300005", "agency build of 3.8.1");
+    await runUntilDone(ghostKit);
+    const builds = async () => {
+      const v381 = (await releasesOf("ghost-kit-pro")).find((r) => r.version === "3.8.1");
+      return v381.assets.map((a: Json) => [a.id, a.filename, a.replaces]) as string[][];
+    };
+    const [first, second] = await builds();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM external_refs WHERE target_id IN (?, ?)").bind(
+        first?.[0],
+        second?.[0],
+      ),
+      env.DB.prepare("DELETE FROM release_assets WHERE id = ?").bind(second?.[0]),
+    ]);
+    await runUntilDone(ghostKit, ["files"]);
+    const again = await builds();
+    expect(again).toHaveLength(2);
+    for (const [, filename, replaces] of again) expect(replaces).toBe(filename);
   });
 
   it("names the versions some plans have no file for, before and after the import", async () => {

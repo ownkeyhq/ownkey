@@ -275,7 +275,9 @@ function ReleaseFile({
       <div className="text-[13px] text-muted">
         {formatReleaseSize(asset.size)}
         {restriction ? ` · ${restriction}` : null}
-        {asset.replaces ? (
+        {asset.replaces === asset.filename ? (
+          <div>The update for these plans</div>
+        ) : asset.replaces ? (
           <div>
             Replaces <Mono>{asset.replaces}</Mono>
           </div>

@@ -1165,7 +1165,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update. */
+        /** Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update. When the plans have no shared file, replaces with the file's own filename makes it their update. */
         post: operations["releases.addAsset"];
         delete?: never;
         options?: never;
@@ -6961,7 +6961,7 @@ export interface operations {
                                 size: number;
                                 /** @description null = every plan that grants the product */
                                 plan_ids: string[] | null;
-                                /** @description the shared file this plan-only file replaces for its plans, as their update */
+                                /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                                 replaces: string | null;
                                 platform: string | null;
                                 arch: string | null;
@@ -7039,7 +7039,7 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
-                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                             replaces: string | null;
                             platform: string | null;
                             arch: string | null;
@@ -7100,7 +7100,7 @@ export interface operations {
                         size: number;
                         /** @description null = every plan that grants the product */
                         plan_ids: string[] | null;
-                        /** @description the shared file this plan-only file replaces for its plans, as their update */
+                        /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                         replaces: string | null;
                         platform: string | null;
                         arch: string | null;
@@ -7221,7 +7221,7 @@ export interface operations {
                         size: number;
                         /** @description null = every plan that grants the product */
                         plan_ids: string[] | null;
-                        /** @description the shared file this plan-only file replaces for its plans, as their update */
+                        /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                         replaces: string | null;
                         platform: string | null;
                         arch: string | null;
@@ -7282,7 +7282,7 @@ export interface operations {
                         size: number;
                         /** @description null = every plan that grants the product */
                         plan_ids: string[] | null;
-                        /** @description the shared file this plan-only file replaces for its plans, as their update */
+                        /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                         replaces: string | null;
                         platform: string | null;
                         arch: string | null;
@@ -7441,7 +7441,7 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
-                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                             replaces: string | null;
                             platform: string | null;
                             arch: string | null;
@@ -7506,7 +7506,7 @@ export interface operations {
                                 size: number;
                                 /** @description null = every plan that grants the product */
                                 plan_ids: string[] | null;
-                                /** @description the shared file this plan-only file replaces for its plans, as their update */
+                                /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                                 replaces: string | null;
                                 platform: string | null;
                                 arch: string | null;
@@ -7524,7 +7524,7 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
-                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                             replaces: string | null;
                             platform: string | null;
                             arch: string | null;
@@ -7591,7 +7591,7 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
-                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                             replaces: string | null;
                             platform: string | null;
                             arch: string | null;
@@ -7657,7 +7657,7 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
-                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            /** @description the shared file this plan-only file replaces for its plans, as their update; its own filename when it is their update and replaces no shared file */
                             replaces: string | null;
                             platform: string | null;
                             arch: string | null;

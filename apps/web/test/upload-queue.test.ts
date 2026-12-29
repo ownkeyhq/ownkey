@@ -1,7 +1,14 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Output } from "../src/dashboard/api.ts";
 import { sendFile } from "../src/dashboard/screens/products/release-form.tsx";
-import { nextUploadStep, type QueuedFile } from "../src/dashboard/screens/products/upload-queue.ts";
+import {
+  keepUploadedSettings,
+  nextUploadStep,
+  type QueuedFile,
+  replacedName,
+  replacementTargets,
+  validateUploadFiles,
+} from "../src/dashboard/screens/products/upload-queue.ts";
 
 const timestamp = "2026-01-01T00:00:00Z";
 const product = "product-test";
@@ -138,4 +145,16 @@ test("preserves the server conflict for a file that has never been attempted", a
     ...conflict,
   });
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test("sends a plan-only file that picks itself as its plans' own update", () => {
+  const own = { ...queued, replacement: queued.id, status: { state: "waiting" } as const };
+  const targets = replacementTargets([own], []);
+
+  expect(replacedName({ ...own, name: "renamed.zip" }, targets)).toBe("renamed.zip");
+  expect(validateUploadFiles([own], [], new Set(own.planIds), false)).toEqual(new Map());
+  expect(keepUploadedSettings(own, { ...stored, replaces: own.name }, targets)).toMatchObject({
+    planIds: stored.plan_ids,
+    replacement: own.id,
+  });
 });

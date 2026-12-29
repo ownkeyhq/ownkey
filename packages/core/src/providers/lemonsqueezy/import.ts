@@ -546,6 +546,19 @@ function clusterGroup(
   );
   const taken = new Set<string>(stored.map((k) => k.filename));
   const shared = new Set<string>(stored.filter((k) => k.planIds === null).map((k) => k.filename));
+  // In a version without a shared file, a plan's only file is its update. Several files leave the
+  // choice to the seller. An interrupted import finds its own files stored.
+  const ownUpdates = new Set(
+    shared.size > 0 || clusters.some((c) => c.planIds === null)
+      ? []
+      : clusters.filter(
+          (c) =>
+            ![...clusters, ...stored].some(
+              (other) =>
+                other.sha256 !== c.sha256 && other.planIds?.some((id) => c.planIds?.includes(id)),
+            ),
+        ),
+  );
   for (const c of clusters) {
     let name = c.filename;
     if (c.planIds !== null && shared.has(name)) c.replaces = name;
@@ -555,6 +568,7 @@ function clusterGroup(
     }
     taken.add(name);
     if (c.planIds === null) shared.add(name);
+    if (ownUpdates.has(c)) c.replaces = name;
     c.filename = name;
   }
   return clusters;
