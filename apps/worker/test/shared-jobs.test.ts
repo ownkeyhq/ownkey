@@ -99,15 +99,16 @@ it("checks the disputes of more Polar connections than one run can ask, in turns
     expect(created.status).toBe(200);
   }
   const polled = async () =>
-    (
-      await env.DB.prepare(
-        "SELECT count(DISTINCT connection_id) AS n FROM external_refs WHERE kind = 'polar_dispute_cutoff'",
-      ).first<{ n: number }>()
-    )?.n;
+    env.DB.prepare(
+      `SELECT count(note) AS polled, count(*) AS watched FROM external_refs
+        WHERE kind = 'polar_dispute_cutoff'`,
+    ).first();
   const run = () =>
     worker.scheduled({ cron: "*/10 * * * *", scheduledTime: Date.now(), noRetry() {} }, env);
   await run();
   const first = await polled();
   await run();
-  expect([first, await polled()]).toEqual([40, 46]);
+  // A dispute opened before a connection's first turn is still a new one.
+  expect(first).toEqual({ polled: 40, watched: 46 });
+  expect(await polled()).toEqual({ polled: 46, watched: 46 });
 });
