@@ -137,6 +137,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     events: c.env.EVENTS,
     clientIp: c.req.header("cf-connecting-ip") ?? null,
     rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
+    verifyBuyerSignIn: (email) => verifyLinkRequest(c, "buyer_signin", email),
     reportLinkFailure: linkFailureReporter(c, "sign-in"),
     ...mailOf(c.env),
     vapidPrivateKey: c.env.VAPID_PRIVATE_KEY,
@@ -180,7 +181,7 @@ export async function verifyLinkRequest(
   if (!c.env.TURNSTILE_SITE_KEY) return;
   if (action !== "seller_signup") {
     if (await rateLimit(c.env, "sign-in-repeat", `${action}:${email}`)) return;
-    // Anonymous API clients cannot solve a browser challenge. Omitting Origin is not a bypass.
+    // Server clients cannot solve a browser challenge. Omitting Origin is not a bypass.
     if (action === "buyer_signin" && c.req.header("Origin") !== c.env.API_ORIGIN) {
       throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
     }
@@ -322,7 +323,6 @@ export function publicOpContext(c: Context<AppEnv>, allowProxyIdentity = false):
   const admit = () => (admission ??= resolveAdmission());
   return {
     ...ctx,
-    verifyBuyerSignIn: (email) => verifyLinkRequest(c, "buyer_signin", email),
     publicClientIp: async () => (await admit()).ip,
     ...(allowProxyIdentity ? { proxySellerId: async () => (await admit()).proxySellerId } : {}),
   };

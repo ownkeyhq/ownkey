@@ -9,9 +9,6 @@ afterEach(() => {
 it("rule-17: only the first widget result can submit a link, and only for a mounted form", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("window", globalThis);
-  vi.stubGlobal("document", {
-    getElementById: () => ({ textContent: '{"turnstile_site_key":"test"}' }),
-  });
   const sent: (string | null)[] = [];
   vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
     sent.push(new Headers(init.headers).get("X-Ownkey-Turnstile"));
@@ -21,15 +18,33 @@ it("rule-17: only the first widget result can submit a link, and only for a moun
   for (const action of ["seller_signup", "buyer_signin", "seller_signin"] as const) {
     for (const first of events) {
       for (const second of events) {
-        const slot = { isConnected: true, hidden: true };
+        let attached = false;
+        const slot = {
+          isConnected: true,
+          hidden: true,
+          append(frame: HTMLIFrameElement) {
+            attached = true;
+            frame.onload?.(new Event("load"));
+          },
+        };
         type Callbacks = { callback(token: string): void; "error-callback"(): void };
         const ready = new Promise<Callbacks>((resolve) => {
-          vi.stubGlobal("turnstile", {
-            render: (_: unknown, options: Callbacks) => {
-              resolve(options);
-              return "widget";
-            },
-            remove: () => {},
+          vi.stubGlobal("document", {
+            getElementById: () => ({ textContent: '{"turnstile_site_key":"test"}' }),
+            createElement: () => ({
+              style: {},
+              contentWindow: {
+                turnstile: { render: (_: unknown, options: Callbacks) => resolve(options) },
+              },
+              contentDocument: {
+                createElement: () => ({}),
+                head: { append: (script: HTMLScriptElement) => script.onload?.(new Event("load")) },
+                body: {},
+              },
+              remove: () => {
+                attached = false;
+              },
+            }),
           });
         });
         sent.length = 0;
@@ -48,6 +63,7 @@ it("rule-17: only the first widget result can submit a link, and only for a moun
         if (first === "solve" && second !== "leave") expected.push("proof");
         expect(sent, `${action}: ${first}, ${second}`).toEqual(expected);
         expect(slot.hidden).toBe(true);
+        expect(attached).toBe(false);
         expect(vi.getTimerCount()).toBe(0);
       }
     }

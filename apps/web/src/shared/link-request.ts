@@ -3,14 +3,9 @@ import { ApiError, parseResponse } from "./errors.ts";
 
 type Action = "seller_signup" | "seller_signin" | "buyer_signin";
 
-interface Turnstile {
-  render(container: HTMLElement, options: Record<string, unknown>): string;
-  remove(id: string): void;
-}
-
 declare global {
   interface Window {
-    turnstile?: Turnstile;
+    turnstile?: { render(container: HTMLElement, options: Record<string, unknown>): void };
   }
 }
 
@@ -20,37 +15,40 @@ async function challenge(container: HTMLElement, sitekey: string, action: Action
     "verification_failed",
     "Verification failed. Please try again.",
   );
-  if (!window.turnstile) {
-    const script = document.createElement("script");
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    let timer: number | undefined;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        timer = window.setTimeout(() => reject(failure), 15_000);
-        script.onload = () => resolve();
-        script.onerror = () => reject(failure);
-        document.head.append(script);
-      });
-    } catch (error) {
-      script.remove();
-      throw error;
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-  const widget = window.turnstile;
-  if (!widget || !container.isConnected) throw failure;
+  const frame = document.createElement("iframe");
+  frame.title = "Verification";
+  frame.src = "/link-verification";
+  frame.style.cssText = "display:block;width:100%;border:0";
   container.hidden = false;
-  let id: string | undefined;
+  const compact = container.clientWidth < 300;
+  frame.height = compact ? "140" : "65";
   let timer: number | undefined;
   try {
+    await new Promise<void>((resolve, reject) => {
+      const fail = () => reject(failure);
+      timer = window.setTimeout(fail, 15_000);
+      frame.onload = () => {
+        const doc = frame.contentDocument;
+        if (!doc) return fail();
+        const script = doc.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.onload = () => resolve();
+        script.onerror = fail;
+        doc.head.append(script);
+      };
+      container.append(frame);
+    });
+    window.clearTimeout(timer);
+    const widget = frame.contentWindow?.turnstile;
+    const body = frame.contentDocument?.body;
+    if (!widget || !body || !container.isConnected) throw failure;
     return await new Promise<string>((resolve, reject) => {
       const fail = () => reject(failure);
       timer = window.setTimeout(fail, 120_000);
-      id = widget.render(container, {
+      widget.render(body, {
         sitekey,
         action,
-        size: container.clientWidth < 300 ? "compact" : "flexible",
+        size: compact ? "compact" : "flexible",
         retry: "never",
         "response-field": false,
         callback: resolve,
@@ -62,8 +60,8 @@ async function challenge(container: HTMLElement, sitekey: string, action: Action
     });
   } finally {
     window.clearTimeout(timer);
+    frame.remove();
     container.hidden = true;
-    if (id !== undefined) widget.remove(id);
   }
 }
 

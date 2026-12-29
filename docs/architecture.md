@@ -36,9 +36,12 @@ Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_ur
   request after the IP limit and before the email limit. For sign-in, each Cloudflare location allows
   two requests per minute per canonical email and role before requiring verification. Hosted and
   embedded accounts share the buyer bucket. The existing hard limits still apply. On
-  `verification_required`, the form loads Turnstile and retries once with `X-Ownkey-Turnstile`.
-  Server clients get `429` on excess requests instead of a challenge. The Worker checks the single-use
-  token with Siteverify, including the hostname and action, before looking up any brand or account.
+  `verification_required`, the form retries once with `X-Ownkey-Turnstile`. Only a temporary
+  same-origin frame allows the Turnstile script. Removing the frame ends the script's lifetime
+  before the form submits the token. The frame is not a sandbox against untrusted code.
+  Server clients get `rate_limited` (HTTP 429 on REST, a tool error on MCP) instead of a challenge.
+  The Worker checks the single-use token with Siteverify, including the hostname and action,
+  before looking up any brand or account.
   Confirmations, session exchanges and other API operations do not require a token.
 * **API, CLI, MCP:** a secret key `ok_live_…` or `ok_test_…`, stored as a hash. `ownkey login` saves the key in the user's config.
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.

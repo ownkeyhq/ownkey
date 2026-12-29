@@ -85,7 +85,6 @@ async function page(
   const asset = await c.env.ASSETS.fetch(new URL(file, c.req.url));
   if (!asset.ok) return c.json({ error: { code: "not_found", message: "Not found" } }, 404);
   const siteKey = c.env.TURNSTILE_SITE_KEY;
-  const challenge = siteKey ? " https://challenges.cloudflare.com" : "";
   const settings = siteKey ? { ...config, turnstile_site_key: siteKey } : config;
   const html = (await asset.text()).replace(
     "<!--ownkey-config-->",
@@ -97,8 +96,7 @@ async function page(
       "Cache-Control": "no-store",
       "Content-Security-Policy": [
         "default-src 'self'",
-        `script-src 'self'${challenge}`,
-        `frame-src 'self'${challenge}`,
+        "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         [
           "img-src 'self' https: data:",
@@ -191,6 +189,20 @@ const dashboard = async (c: Context<AppEnv>) => {
 
 export function mountWeb(app: Hono<AppEnv>): void {
   mountBrowserSession(app);
+  app.get("/link-verification", (c) => {
+    if (!c.env.TURNSTILE_SITE_KEY || (!onApp(c) && !onApi(c))) return notFound(c);
+    // The form mounts Turnstile here, never in a document that can become a signed-in account.
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("X-Robots-Tag", "noindex");
+    c.header(
+      "Content-Security-Policy",
+      "default-src 'none'; script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+    );
+    return c.html(
+      '<!doctype html><title>Verification</title><body style="margin:0;overflow:hidden">',
+    );
+  });
   app.get("/embed.js", async (c) => {
     if (!onApi(c)) return notFound(c);
     const asset = await c.env.ASSETS.fetch(new URL("/embed.js", c.req.url));

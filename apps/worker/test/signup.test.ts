@@ -374,8 +374,13 @@ describe("seller signup failure paths", () => {
       TURNSTILE_SECRET: "synthetic",
     };
     const page = await request("/signup", undefined, bindings);
-    expect(page.headers.get("Content-Security-Policy")).toContain(
-      "frame-src 'self' https://challenges.cloudflare.com",
+    expect(page.headers.get("Content-Security-Policy")).not.toContain("challenges.cloudflare.com");
+    const frame = await request("/link-verification", undefined, bindings);
+    expect(frame.headers.get("Content-Security-Policy")).toContain(
+      "script-src https://challenges.cloudflare.com",
+    );
+    expect(frame.headers.get("Content-Security-Policy")).toContain(
+      "frame-src https://challenges.cloudflare.com",
     );
     const html = await page.text();
     expect(html).toContain('"turnstile_site_key":"public-test"');
