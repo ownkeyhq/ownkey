@@ -926,7 +926,7 @@ async function orderPaid(
   // This payment renews the key the subscription had on this plan, or issues its first one.
   const firstLicensed = ofSubscription && !sale && sold?.withoutLicense ? sold.plan : null;
   let license = sql`NULL`;
-  let paidThrough: { endsAt: string | null } | null = null;
+  let paidThrough: { endsAt: SQL | string | null } | null = null;
   if (sale) {
     // Nothing to issue.
   } else if (renewalCheckout && !firstLicensed) {
@@ -984,7 +984,7 @@ async function orderPaid(
     order.net_amount === 0 &&
     trialEndOf(order.subscription) !== null
   ) {
-    paidThrough = { endsAt: trialEndOf(await newestSnapshot(s, order.subscription)) };
+    paidThrough = { endsAt: trialEndAtFirstCharge(s, order.subscription) };
   }
 
   const moneyColumns = await hasPaymentMoneyColumns(s.d1);
@@ -1122,20 +1122,24 @@ function trialEndOf(sub: PolarSubscription): string | null {
   return end === null ? null : isoOf(end);
 }
 
-/** The seller may have moved the trial's end in an event that came before the trial's order. */
-async function newestSnapshot(s: Scope, sub: PolarSubscription): Promise<PolarSubscription> {
-  const body = sql`CASE WHEN json_valid(e.body) THEN e.body END`;
-  const at = sql`julianday(coalesce(json_extract(${body}, '$.data.modified_at'), json_extract(${body}, '$.data.created_at')))`;
-  const event = await statement(
-    s.d1,
-    sql`SELECT json_extract(${body}, '$.data') AS data FROM provider_events e
+/**
+ * The seller may have moved the trial's end in an event that came before the trial's order. The
+ * insert reads it, so no event slips in between. A trial set after the first charge is another one.
+ */
+function trialEndAtFirstCharge(s: Scope, sub: PolarSubscription): SQL {
+  const field = (name: string) =>
+    sql`json_extract(CASE WHEN json_valid(e.body) THEN e.body END, ${sql.raw(`'$.data.${name}'`)})`;
+  const at = sql`julianday(coalesce(${field("modified_at")}, ${field("created_at")}))`;
+  return sql`coalesce((SELECT strftime('%Y-%m-%dT%H:%M:%fZ', coalesce(${field("trial_end")},
+        CASE ${field("status")} WHEN 'trialing' THEN ${field("current_period_end")} END))
+      FROM provider_events e
       WHERE e.connection_id = ${s.connectionId} AND e.type LIKE 'subscription.%'
-        AND json_extract(${body}, '$.data.id') = ${sub.id}
+        AND ${field("id")} = ${sub.id}
         AND ${at} > julianday(${sub.modified_at ?? sub.created_at})
-      ORDER BY ${at} DESC LIMIT 1`,
-  ).first<{ data: string }>();
-  const newest = event ? polarSubscription.safeParse(JSON.parse(event.data)) : null;
-  return newest?.success && trialEndOf(newest.data) !== null ? newest.data : sub;
+        AND ${at} <= coalesce((SELECT min(julianday(charged.paid_at)) FROM payments charged
+          WHERE charged.connection_id = ${s.connectionId}
+            AND charged.external_subscription_id = ${sub.id} AND charged.kind = 'renewal'), ${at})
+      ORDER BY ${at} DESC LIMIT 1), ${trialEndOf(sub)})`;
 }
 
 /** A seller can move the end of a trial in Polar until the first charge. */

@@ -1264,6 +1264,33 @@ describe("a new purchase on Polar", () => {
       );
       expect(await paidUntil()).toBe("2027-12-04T10:00:00.000Z");
     });
+
+    it("gives a late free order the trial before the first charge, not a later one", async () => {
+      const id = ids();
+      const { at, free, charge } = trialOf(id);
+      const active = at("2026-12-20T10:00:00Z", "2027-12-20T10:00:00Z", {
+        status: "active",
+        trial_end: "2026-12-20T10:00:00Z",
+      });
+      const paid = charge(active, "2026-12-20T10:00:00Z");
+      for (const body of [
+        event("subscription.updated", at("2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z")),
+        paid,
+        event("subscription.updated", at("2027-06-01T10:00:00Z", "2028-01-04T10:00:00Z")),
+        free,
+      ]) {
+        await deliver(body);
+      }
+      const [late] = await rows(
+        `SELECT t.ends_at, l.paid_until FROM license_periods t JOIN licenses l ON l.id = t.license_id
+          JOIN payments p ON p.id = t.payment_id WHERE p.external_payment_id = ?`,
+        id.order,
+      );
+      expect(late).toEqual({
+        ends_at: "2026-12-20T10:00:00.000Z",
+        paid_until: "2027-12-20T10:00:00.000Z",
+      });
+    });
   });
 
   it("links a subscription that arrived before its order", async () => {
