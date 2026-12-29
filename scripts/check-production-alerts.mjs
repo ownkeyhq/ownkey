@@ -40,6 +40,7 @@ try {
     providerDlq: bindings.get("ALERTS_PROVIDER_DLQ")?.queue_name === "ownkey-events-dlq-production",
     emailDlq: bindings.get("ALERTS_EMAIL_DLQ")?.queue_name === "ownkey-email-dlq-production",
     sender: bindings.get("EMAIL")?.type === "send_email",
+    quota: bindings.get("EMAIL_QUOTA")?.class_name === "EmailQuota",
     observability:
       metadata.observability?.enabled === false && metadata.observability.logs?.enabled === false,
     logpush: metadata.logpush === false,

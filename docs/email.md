@@ -22,9 +22,33 @@ the brand's [purchase delivery](customer-account.md#purchase-delivery) and
   email can rarely arrive more than once.
 * `sent` means Cloudflare accepted the email. Cloudflare's delivery events then say what the recipient's server did, through a queue separate from the email queue. For each Cloudflare message Ownkey keeps the latest delivery state, the time the recipient's server first accepted it, and why it was last deferred or not delivered. A deferred event never replaces a final state, whatever the order the events arrive in. Among final states the latest wins, because a server can accept an email and bounce it a moment later. An email sent more than once shows its last message. Failing to record a delivery never delays or repeats a send. The event's recipient, sender and subject are not stored, and addresses are removed from the stored reason. `emails.list` returns `delivery_status`, `delivered_at` and `delivery_error`, and the customer card shows them.
 
+## Shared sending budget
+
+Every attempt to send through Cloudflare needs a fresh reservation, including a retry after an
+error or timeout. An uncertain result still costs a slot. SQLite Durable Objects track reservation
+times by source for a rolling 24 hours. They receive no addresses or message IDs.
+
+* Of 2,000 sends, 1,900 are shared. Fantasma can use up to 400 and Oner up to 100. Ownkey's sign-in
+  and purchase emails can use any remaining shared slot. Operator alerts have a separate 50 slots;
+  the last 50 cover sends outside the counter, including during rollout.
+* Ownkey stops notices and seller signup at 350 combined or 1,400 total Ownkey reservations.
+  Notices wait after 300 per day or 50 shared reservations in ten minutes. Signup has its own
+  limit of 30 in ten minutes and 100 in 24 hours.
+* If the counter refuses a reservation or does not answer within two seconds, Ownkey does not send.
+  Sign-in links keep their short retries. Signup retries span the ten-minute burst window and fit
+  inside the 15-minute link lifetime. The consumer republishes other mail before acknowledging the
+  original, with a one-minute delay for the first purchase retry and 15 minutes otherwise. Each
+  delivery checks eligibility again.
+
+Other production Workers bind to the `EmailBudget` entrypoint of `ownkey-production` via a private
+service binding. Call `reserve(source: "fantasma" | "oner"): Promise<boolean>` once immediately
+before each attempt. Only `true` grants a slot. `false` means capacity ran out; an invalid source or
+unavailable service throws. There is no HTTP route. Keep the `EmailQuota` namespace and the `account`
+and `operators` object names across deploys and rollbacks to preserve both windows.
+
 ## Daily limit
 
-* License and renewal emails count toward a limit per seller and UTC day: 50 in a trial, and on a hosted
+* Besides the shared budget, license and renewal emails count toward a limit per seller and UTC day: 50 in a trial, and on a hosted
   plan the plan's license count, at least 1,000. A seller whose latest hosted subscription was paid for and
   ended keeps 1,000, an ended trial without one keeps 50. Operator-managed sellers have no limit.
 * An email over the limit waits in the queue for the next UTC day with the error `daily email limit
@@ -32,7 +56,7 @@ the brand's [purchase delivery](customer-account.md#purchase-delivery) and
   seller can resend a license email, and the buyer still finds the key in the account and on the
   purchase page. A renewal email is not sent again: a reminder whose date passes while it waits is
   dropped, and the next step follows on its own date.
-* Sign-in links and Ownkey's emails to the seller do not count and never wait. The sign-in links a seller
+* Sign-in links and Ownkey's emails to the seller do not count toward it. The sign-in links a seller
   sends with `emails.sendSignInLink` have the same limit of their own and are refused with
   `rate_limited` above it. Links that buyers request themselves do not count there.
 

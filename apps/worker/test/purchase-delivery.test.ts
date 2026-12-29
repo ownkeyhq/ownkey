@@ -610,6 +610,18 @@ it.each([
   expect(restored.html).toContain("Paste the <em>key</em>.");
 });
 
+it("retries a purchase promptly after a brief quota outage without sending twice", async () => {
+  const { mail } = await buy();
+  vi.spyOn(env.EMAIL_QUOTA, "getByName").mockImplementationOnce(() => {
+    throw new Error("synthetic outage");
+  });
+  expect((await consumeEmails([mail])).explicitAcks).toHaveLength(1);
+  expect(send).not.toHaveBeenCalled();
+  expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(mail, { delaySeconds: 60 });
+  await consumeEmails([mail, mail]);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
 it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocation and resend", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const start = Date.now();

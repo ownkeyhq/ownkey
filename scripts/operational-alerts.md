@@ -3,9 +3,10 @@
 ## Signals and delivery
 
 * Operator alerts: the ten-minute Cron checks failed provider events, provider and email dead-letter queues, and aggregate Worker runtime errors. It alerts on at least five runtime errors and an error rate of at least 5% in the 30-minute window ending five minutes before the Cron tick. DLQ consumers record arrivals so the Cron can detect a queue that has already drained.
+* The same Cron checks the [shared sending budget](../docs/email.md#shared-sending-budget). It reports crossings of 1,400 and 1,800 reservations in 24 hours (70% and 90%) and 100 in ten minutes. Check the account's Email Sending usage and the sending Workers before resuming bulk mail. Operator mail uses its own reserve and cannot trigger these signals.
 * A new Ownkey checkout with confirmed Polar payment evidence raises an operator alert if no license is available after 15 minutes. The check uses recorded payments and signed paid events awaiting fulfillment. A repeat opening follows the one-hour cooldown. A recovery notice goes out when no checkout is still waiting past the grace period.
 * All alert checks and DLQ observations stay off until the environment has both queue bindings, the Worker name, a valid sender and operator inbox, the owning Cloudflare account ID and a dedicated read-only Account Analytics token. Production CI supplies the inbox, account ID and token as Worker secrets. Staging uses its own Worker secrets. Invocation logs and Logpush stay off.
-* Operator email uses fixed text and aggregate counts, logged through `log()`. Private R2 checkpoints under `ops/alerts/` group repeats by signal with a one-hour cooldown. The Cron retries failed sends and looks back at most 24 hours for failed provider events and DLQ arrivals. These internal alerts use the Cron and R2 for delivery state. See the [email guide](../docs/email.md) for seller and customer email.
+* Operator email uses fixed text and aggregate counts, logged through `log()`. Private R2 checkpoints under `ops/alerts/` group repeats by signal with a one-hour cooldown. After three consecutive delivery failures for a signal, the Cron waits one hour, then two, then four between attempts. Runtime errors retry after 30 minutes to match the analytics window. Other signals keep their own schedule. The Cron looks back at most 24 hours for failed provider events and DLQ arrivals. See the [email guide](../docs/email.md) for seller and customer email.
 
 ## Configure delivery
 
@@ -28,7 +29,8 @@ Worker secrets outside Git.
 1. Use a disposable Worker with a fresh D1 database and R2 bucket and isolated
    queues. Apply the Worker migrations. Bind `DB`, `FILES`, `EVENTS`,
    `EMAIL_QUEUE`, `ALERTS_PROVIDER_DLQ`, `ALERTS_EMAIL_DLQ`, and the hosted
-   `EMAIL` service. Give the temporary Worker its own `CREDENTIALS_KEY`
+   `EMAIL` service. Export `EmailQuota` and bind `EMAIL_QUOTA` to a fresh SQLite Durable Object
+   namespace as in the staging configuration. Give the temporary Worker its own `CREDENTIALS_KEY`
    (32 random bytes encoded as base64) and `DOWNLOAD_HMAC_KEY` (at least 32
    characters). Supply these and the alert secrets outside Git. Set `EMAIL_FROM`
    to the authorized sender, set `ENVIRONMENT=staging`, and set

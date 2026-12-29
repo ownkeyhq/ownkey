@@ -437,21 +437,33 @@ export async function deliverEmail(
             .limit(1);
     if (row.brandId !== null && !brand)
       throw new PermanentMailError("email brand does not belong to the seller");
-    const rendered = await render(ctx, row, message, brand, now);
-    if ("delaySeconds" in rendered) {
+    const defer = async (delaySeconds: number) => {
       if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
-      await ctx.mailQueue.send(message, { delaySeconds: rendered.delaySeconds });
+      await ctx.mailQueue.send(message, { delaySeconds });
       await ctx.db
         .update(emails)
         .set({ status: "queued", updatedAt: ctx.now().toISOString() })
-        .where(eq(emails.id, row.id));
+        .where(
+          and(
+            eq(emails.id, row.id),
+            eq(emails.status, "sending"),
+            eq(emails.attempts, row.attempts),
+          ),
+        );
+    };
+    const rendered = await render(ctx, row, message, brand, now);
+    if ("delaySeconds" in rendered) {
+      await defer(rendered.delaySeconds);
       return;
     }
     const emailFrom = (brand && ctx.brandEmailFrom(brand.sellerId, brand.id)) ?? ctx.emailFrom;
     if (ctx.mailer === null || emailFrom === null) throw new Error("email sending is not set up");
     const replyTo = row.template === usageLimitTemplate ? usageLimitReplyTo : brand?.fromEmail;
-    const { messageId } = await sendMail(
+    const sent = await sendMail(
       ctx.mailer,
+      ctx.reserveEmail(
+        row.template === "license_issued" || row.template === "login_link" ? "critical" : "notice",
+      ),
       {
         from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
         to: row.to,
@@ -462,6 +474,13 @@ export async function deliverEmail(
       },
       sendLimitMs,
     );
+    if (!sent) {
+      // A login link already has a short-lived fallback. Re-publish durable mail instead of
+      // consuming the queue's retry allowance while the rolling window is full.
+      if (row.template === "login_link") throw new Error("email capacity unavailable");
+      await defer(row.template === "license_issued" && row.attempts === 1 ? 60 : 15 * 60);
+      return;
+    }
     await ctx.db
       .update(emails)
       .set({
@@ -471,7 +490,7 @@ export async function deliverEmail(
         updatedAt: ctx.now().toISOString(),
       })
       .where(eq(emails.id, row.id));
-    ctx.waitUntil(linkSentMessage(ctx.d1, row, messageId));
+    ctx.waitUntil(linkSentMessage(ctx.d1, row, sent.messageId));
   } catch (error) {
     const text = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     await ctx.db
