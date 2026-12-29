@@ -4,10 +4,12 @@ import {
   createScheduledController,
   env,
   getQueueResult,
+  runInDurableObject,
   SELF,
 } from "cloudflare:test";
 import { type MailMessage, newId, newLicenseKey } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { emailQuota } from "../src/email-budget";
 import worker from "../src/index";
 import { explore } from "./explore";
 import { api, createFixtureConnection, origin } from "./helpers";
@@ -430,6 +432,38 @@ it("recovers both windows after queue publication fails", async () => {
   for (const emailId of recovered) await deliver({ emailId });
   expect(send).toHaveBeenCalledTimes(2);
   expect((await rows(world)).map(({ status }) => status)).toEqual(["sent", "sent"]);
+});
+
+it("keeps a throttled reminder through a failed requeue and repeated deferral, then sends once", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  await seedLicense(world);
+  await tick();
+  const [notice] = await rows(world);
+  if (!notice) throw new Error("missing scheduled reminder");
+  const message = { emailId: notice.id };
+  const quota = emailQuota(env);
+  await runInDurableObject(quota, (counter) => {
+    for (let i = 0; i < 50; i++) counter.reserve("critical");
+  });
+  const defer = vi
+    .spyOn(env.EMAIL_QUEUE, "send")
+    .mockRejectedValueOnce(new Error("synthetic queue failure"))
+    .mockResolvedValue(undefined as never);
+  expect((await deliver(message)).retryMessages).toHaveLength(1);
+  for (const attempt of [2, 1]) {
+    expect((await deliver(message, attempt)).explicitAcks).toEqual(["synthetic-message"]);
+    expect(defer).toHaveBeenLastCalledWith(message, { delaySeconds: 900 });
+    expect((await rows(world))[0]?.status).toBe("queued");
+  }
+  expect(send).not.toHaveBeenCalled();
+  vi.setSystemTime(runAt + 900_000);
+  await deliver(message);
+  await deliver(message);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect((await rows(world))[0]?.status).toBe("sent");
+  await runInDurableObject(quota, (_, state) => state.storage.deleteAll());
 });
 
 it("drops stale notices after a renewal and allows the same template for the new period", async () => {

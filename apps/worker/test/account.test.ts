@@ -173,6 +173,7 @@ describe("rule-17: a sign-in link", () => {
   });
 
   it("answers the same whether the email exists or not", async () => {
+    const before = sent.length;
     const known = await post("/v1/account/sign-in-links", {
       brand: world.brand.slug,
       email: buyer,
@@ -188,6 +189,7 @@ describe("rule-17: a sign-in link", () => {
     expect(unknown).toEqual({ ...known, headers: unknown.headers });
     expect(noBrand.body).toEqual(known.body);
     expect(noBrand.status).toBe(known.status);
+    await sentAfter(before);
   });
 
   it("carries its code in the URL fragment and stores only its hash, for one hour", async () => {

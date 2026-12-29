@@ -9,10 +9,16 @@
     "enabled": false
   },
   "logpush": false,
+  "exports": {
+    "EmailQuota": { "type": "durable-object", "storage": "sqlite" }
+  },
   "env": {
     "staging": {
       "limits": {
         "cpu_ms": 120000
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "EMAIL_QUOTA", "class_name": "EmailQuota" }]
       },
       "compatibility_flags": ["nodejs_compat"],
       "workers_dev": false,
@@ -189,6 +195,9 @@
     "production": {
       "limits": {
         "cpu_ms": 120000
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "EMAIL_QUOTA", "class_name": "EmailQuota" }]
       },
       "compatibility_flags": ["nodejs_compat"],
       "workers_dev": false,
