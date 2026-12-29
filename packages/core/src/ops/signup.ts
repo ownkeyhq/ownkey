@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { exchangeSignupCode, type SignupContext, sendSignupLink } from "../auth/signup";
+import { readsAsOwnkey } from "../brands/reserved-name";
 import { isCredentialsKey } from "../crypto/secretbox";
 import { log } from "../log";
 import { createRegistry, defineOp, Refusal } from "./registry";
@@ -24,6 +25,13 @@ export const signupRegistry = createRegistry<SignupContext>([
         !(await ctx.rateLimit("signup-email", input.email))
       ) {
         throw rateLimited();
+      }
+      if (readsAsOwnkey(input.seller_name)) {
+        throw new Refusal(
+          "invalid_input",
+          "This name is reserved for Ownkey. Choose another.",
+          400,
+        );
       }
       if (ctx.mailQueue === null || !isCredentialsKey(ctx.linkKey)) {
         throw new Refusal("misconfigured", "Sign-up email is unavailable", 500);

@@ -96,6 +96,13 @@ it("discards a queued synthetic signup email when the Worker cannot send mail", 
   expect(vi.mocked(env.EMAIL.send)).not.toHaveBeenCalled();
 });
 
+it("refuses a seller name reserved for Ownkey", async () => {
+  const before = queued.length;
+  const response = await submit("reserved-name@example.test", "OwnKey Billing");
+  expect(response.status).toBe(400);
+  expect(queued).toHaveLength(before);
+});
+
 async function linkFor(email: string, name?: string) {
   expect(await (await submit(email, name)).json()).toEqual({ sent: true });
   const message = queued.at(-1);
