@@ -72,7 +72,7 @@ export async function signIn({ sellerId, userId }: { sellerId: string; userId: s
     signInCodeMs,
     new Date(),
   );
-  const response = await dashboard("/app/session", { body: { code: token } });
+  const response = await dashboard("/app/session", { body: { code: token, confirmed: true } });
   const cookie = response.headers.get("set-cookie")?.split(";")[0];
   if (response.status !== 200 || !cookie) throw new Error("Synthetic sign-in failed");
   return cookie;

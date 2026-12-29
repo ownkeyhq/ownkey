@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { sellerUsers, users } from "../db/schema";
 import { sendLoginLink } from "../emails/service";
+import { sha256Hex } from "../encoding";
 import type { Auth, OpContext } from "../ops/context";
 import {
   claimSignInCode,
@@ -43,6 +44,26 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
   const failed = (await Promise.allSettled(links)).filter((link) => link.status === "rejected");
   for (const { reason } of failed) ctx.reportLinkFailure?.(reason, "prepare");
   if (failed[0]) throw failed[0].reason;
+}
+
+/** The account an unused sign-in or signup code opens. */
+export async function accountOfCode(
+  d1: D1Database,
+  code: string,
+  signingUp: boolean,
+  now: Date,
+): Promise<{ email: string; seller_name: string } | null> {
+  return d1
+    .prepare(
+      signingUp
+        ? `SELECT email, seller_name FROM seller_signup_links
+           WHERE hash = ? AND used_at IS NULL AND expires_at > ?`
+        : `SELECT u.email, s.name AS seller_name FROM sessions c
+             JOIN users u ON u.id = c.subject_id JOIN sellers s ON s.id = c.seller_id
+           WHERE c.hash = ? AND c.kind = 'signin_code' AND c.used_at IS NULL AND c.expires_at > ?`,
+    )
+    .bind(await sha256Hex(code), now.toISOString())
+    .first();
 }
 
 export async function exchangeUserCode(ctx: OpContext, code: string) {

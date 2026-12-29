@@ -1,4 +1,5 @@
 import {
+  accountOfCode,
   brandLogoPath,
   buyerStorefront,
   dashboardRegistry,
@@ -15,6 +16,8 @@ import {
   readProductLogo,
   runOp,
   sendUserSignIn,
+  sha256Hex,
+  signInCodeMs,
   signupRegistry,
   userAuth,
 } from "@ownkey/core";
@@ -39,6 +42,7 @@ import { siteIcon } from "./site-icon";
 import { queryInput, uploadOf } from "./upload";
 
 const cookieName = "ownkey_session";
+const linkCookieName = "ownkey_link";
 const maxJsonBytes = 1_000_000;
 const hashedAsset = /^\/assets\/[^/]+-[\w-]{8}\.\w+$/;
 
@@ -143,14 +147,16 @@ async function body(c: Context<AppEnv>): Promise<Record<string, unknown>> {
   throw new Refusal("invalid_json", "The body is not a JSON object", 400);
 }
 
-function sessionCookie(c: Context<AppEnv>): string | null {
+function cookieOf(c: Context<AppEnv>, wanted: string): string | null {
   const header = c.req.header("cookie") ?? "";
   for (const part of header.split(";")) {
     const [name, ...rest] = part.trim().split("=");
-    if (name === cookieName) return rest.join("=");
+    if (name === wanted) return rest.join("=");
   }
   return null;
 }
+
+const sessionCookie = (c: Context<AppEnv>) => cookieOf(c, cookieName);
 
 function sameOrigin(c: Context<AppEnv>): boolean {
   return c.req.header("origin") === c.env.APP_ORIGIN;
@@ -162,6 +168,31 @@ function setSessionCookie(c: Context<AppEnv>, issued: { token: string; expiresAt
     "Set-Cookie",
     `${cookieName}=${issued.token}; HttpOnly; Secure; SameSite=Lax; Path=/app; Max-Age=${maxAge}`,
   );
+}
+
+/** Marks the browser that asked for a link to this address, for as long as a link can live. */
+async function setLinkCookie(c: Context<AppEnv>, email: string): Promise<void> {
+  c.header(
+    "Set-Cookie",
+    `${linkCookieName}=${await sha256Hex(email)}; HttpOnly; Secure; SameSite=Lax; Path=/app; Max-Age=${signInCodeMs / 1000}`,
+  );
+}
+
+/**
+ * The account to name before a link signs this browser in, or null when it can go ahead: the
+ * person confirmed, asked for the link here, or is already signed in with its address.
+ */
+async function accountToConfirm(
+  c: Context<AppEnv>,
+  input: Record<string, unknown>,
+  signingUp: boolean,
+) {
+  if (input.confirmed === true || typeof input.code !== "string") return null;
+  const account = await accountOfCode(c.env.DB, input.code, signingUp, new Date());
+  if (account === null) return null;
+  if (cookieOf(c, linkCookieName) === (await sha256Hex(account.email))) return null;
+  const user = await userAuth({ d1: c.env.DB, now: () => new Date() }, sessionCookie(c));
+  return user?.email === account.email ? null : account;
 }
 
 const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
@@ -320,6 +351,10 @@ export function mountWeb(app: Hono<AppEnv>): void {
       c.header("Cache-Control", "no-store");
       if (!onApp(c) || !sameOrigin(c) || !signupEnabled(c.env)) return notFound(c);
       try {
+        const { confirmed, ...input } = await body(c);
+        const signingIn = op.name === "signup.createSession";
+        const account = signingIn ? await accountToConfirm(c, { ...input, confirmed }, true) : null;
+        if (account) return c.json({ signed_in: false, ...account });
         const result = await runOp(
           signupRegistry,
           {
@@ -334,13 +369,14 @@ export function mountWeb(app: Hono<AppEnv>): void {
             linkKey: c.env.CREDENTIALS_KEY ?? "",
           },
           op.name,
-          await body(c),
+          input,
         );
         if (!result.ok) return refusal(c, result.error);
-        if (op.name === "signup.createSession") {
+        if (signingIn) {
           setSessionCookie(c, result.data as { token: string; expiresAt: string });
           return c.json({ signed_in: true });
         }
+        await setLinkCookie(c, String(input.email).trim().toLowerCase());
         return c.json(result.data as object);
       } catch (error) {
         if (error instanceof Refusal) return refusal(c, error);
@@ -383,6 +419,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
           log("error", "dashboard sign-in link failed", { error });
         }),
       );
+      await setLinkCookie(c, email);
       return c.json({ sent: true });
     } catch (error) {
       if (error instanceof Refusal) return refusal(c, error);
@@ -399,6 +436,8 @@ export function mountWeb(app: Hono<AppEnv>): void {
       if (!(await ctx.rateLimit("ip", ctx.clientIp ?? "unknown"))) {
         throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
       }
+      const account = await accountToConfirm(c, input, false);
+      if (account) return c.json({ signed_in: false, ...account });
       const issued = await exchangeUserCode(ctx, code);
       if (issued === null) {
         throw new Refusal(

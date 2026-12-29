@@ -23,7 +23,7 @@ Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_ur
 
 ## Access
 
-* **Seller dashboard:** sign-in link by email, session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
+* **Seller dashboard:** sign-in link by email, session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`). Asking for a sign-in or signup link sets the `ownkey_link` cookie with a hash of the email for one hour. A link signs in at once in a browser with that cookie or with a session of the same email. In any other browser, such as on a phone, the page first shows the email and the seller name and waits for a click.
 * **Seller signup:** the dashboard requests a signup link with the seller name and email. The response is the same for a new or existing email. The link lives 15 minutes and otherwise follows [rule-17](../SPEC.md#rule-17). Confirming the link creates the seller, its first owner and a dashboard session in one D1 batch. The 14-day trial starts at confirmation. Existing users sign in with their usual link. The dashboard owner can call the existing seller operations to set up the catalog. Dashboard API key issuance follows [rule-15](../SPEC.md#rule-15).
 * **Signup link limits:** requesting a link uses separate buckets for the connection IP and the trimmed,
   lowercase email. The Cloudflare limits are 10 requests per IP and 3 per email per 60
