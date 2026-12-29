@@ -828,6 +828,7 @@ export const emails = sqliteTable(
     index("emails_customer_idx").on(t.customerId),
     index("emails_seller_license_idx").on(t.sellerId, t.licenseId),
     index("emails_status_created_idx").on(t.status, t.createdAt),
+    index("emails_seller_sent_idx").on(t.sellerId, t.sentAt),
     index("emails_to_created_idx").on(t.to, t.createdAt),
   ],
 );

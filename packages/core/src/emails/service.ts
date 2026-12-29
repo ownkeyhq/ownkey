@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import {
   accountUrlOf,
   buyerStorefront,
@@ -18,6 +18,13 @@ import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { withProductFields } from "../ops/shared";
 import { withTimeLimit } from "../time-limit";
+import {
+  dailyLimitWaitMs,
+  overDailyLimit,
+  overDailySignInLinks,
+  secondsToNextDay,
+  sellerLinkKey,
+} from "./daily-limit";
 import { linkSentMessage } from "./delivery";
 import { reminderOptOutUrl } from "./opt-out";
 import {
@@ -124,27 +131,20 @@ export async function sendLoginLink(
   };
   const now = ctx.now();
   const since = new Date(now.getTime() - loginLinkWindowMs).toISOString();
-  const inserted = await ctx.d1
-    .prepare(
-      `INSERT INTO emails (id, seller_id, customer_id, brand_id, template, "to", status, created_at, updated_at)
-       SELECT ?, ?, ?, ?, 'login_link', ?, 'queued', ?, ?
-       WHERE ? = 0 OR (SELECT count(*) FROM emails WHERE "to" = ? AND created_at > ? AND template = 'login_link' AND seller_id = ? AND NOT (status = 'failed' AND attempts = 0)) < ?`,
-    )
-    .bind(
-      id,
-      input.sellerId,
-      input.customerId,
-      input.brandId,
-      input.to,
-      now.toISOString(),
-      now.toISOString(),
-      capped ? 1 : 0,
-      input.to,
-      since,
-      input.sellerId,
-      loginLinksPerWindow,
-    )
-    .run();
+  // A buyer's own request is limited by address, one from the seller's side by the seller's day.
+  const refused = capped
+    ? sql`(SELECT count(*) FROM emails WHERE "to" = ${input.to} AND created_at > ${since}
+        AND template = 'login_link' AND seller_id = ${input.sellerId}
+        AND NOT (status = 'failed' AND attempts = 0)) >= ${loginLinksPerWindow}`
+    : overDailySignInLinks(input.sellerId, now);
+  const inserted = await statement(
+    ctx.d1,
+    sql`INSERT INTO emails (id, seller_id, customer_id, brand_id, template, "to", status,
+        dedupe_key, created_at, updated_at)
+      SELECT ${id}, ${input.sellerId}, ${input.customerId}, ${input.brandId}, 'login_link', ${input.to},
+        'queued', ${capped ? null : sellerLinkKey(now, id)}, ${now.toISOString()}, ${now.toISOString()}
+      WHERE NOT ${refused}`,
+  ).run();
   if (inserted.meta.changes !== 1) return false;
   try {
     if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
@@ -353,6 +353,27 @@ async function render(
 
 export class PermanentMailError extends Error {}
 
+async function waitForNextDay(
+  ctx: OpContext,
+  message: SellerMailMessage,
+  createdAt: string,
+  now: Date,
+  claimable: SQL,
+) {
+  const expired = Date.parse(createdAt) < now.getTime() - dailyLimitWaitMs;
+  // The attempt keeps the stale-email sweep from publishing a waiting email again, so it is
+  // recorded before the message goes back to the queue.
+  await statement(
+    ctx.d1,
+    sql`UPDATE emails SET status = ${expired ? "failed" : "queued"}, attempts = attempts + 1,
+        error = 'daily email limit reached', updated_at = ${now.toISOString()}
+      WHERE id = ${message.emailId} AND ${claimable}`,
+  ).run();
+  if (expired) return;
+  if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
+  await ctx.mailQueue.send(message, { delaySeconds: secondsToNextDay(now) });
+}
+
 export async function deliverEmail(
   ctx: OpContext,
   message: SellerMailMessage,
@@ -362,15 +383,18 @@ export async function deliverEmail(
   const staleBefore = (ms: number) => new Date(now.getTime() - ms).toISOString();
   const staleClaim = sql`(status = 'sending' AND updated_at <
     CASE template WHEN 'login_link' THEN ${staleBefore(loginClaimStaleMs)} ELSE ${staleBefore(claimStaleMs)} END)`;
+  const claimable = sql`(status IN ('queued', 'failed') OR ${staleClaim})`;
+  const overLimit = overDailyLimit(now, staleBefore(claimStaleMs));
   const claim = await statement(
     ctx.d1,
     sql`
     UPDATE emails SET status = 'sending', attempts = attempts + 1, updated_at = ${now.toISOString()}
     WHERE id = ${message.emailId}
-      AND (status IN ('queued', 'failed') OR ${staleClaim})
+      AND ${claimable}
       AND (template NOT IN (${noticeSql}) OR NOT EXISTS (
         SELECT 1 FROM emails other WHERE ${otherNoticeDelivery(now, claimStaleMs)}
       ))
+      AND NOT ${overLimit}
   `,
   ).run();
   if (claim.meta.changes !== 1) {
@@ -379,15 +403,20 @@ export async function deliverEmail(
       sql`
       UPDATE emails SET status = 'skipped', updated_at = ${now.toISOString()}
       WHERE id = ${message.emailId} AND template IN (${noticeSql})
-        AND (status IN ('queued', 'failed') OR ${staleClaim})
+        AND ${claimable}
         AND EXISTS (SELECT 1 FROM emails other WHERE ${otherNoticeDelivery(now)})
     `,
     ).run();
     if (skipped.meta.changes === 1) return;
-    const held = await ctx.d1
-      .prepare("SELECT status FROM emails WHERE id = ?")
-      .bind(message.emailId)
-      .first<{ status: string }>();
+    const held = await statement(
+      ctx.d1,
+      sql`SELECT status, created_at, ${claimable} AND ${overLimit} AS waits FROM emails
+        WHERE id = ${message.emailId}`,
+    ).first<{ status: string; created_at: string; waits: number }>();
+    if (held?.waits === 1) {
+      await waitForNextDay(ctx, message, held.created_at, now, claimable);
+      return;
+    }
     // Another delivery holds a fresh claim (or died holding it): retry until it sends or the
     // claim goes stale and this one takes it over.
     if (held?.status === "sending" || held?.status === "queued" || held?.status === "failed") {

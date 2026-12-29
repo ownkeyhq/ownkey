@@ -46,6 +46,20 @@ before each attempt. Only `true` grants a slot. `false` means capacity ran out; 
 unavailable service throws. There is no HTTP route. Keep the `EmailQuota` namespace and the `account`
 and `operators` object names across deploys and rollbacks to preserve both windows.
 
+## Daily limit
+
+* Besides the shared budget, license and renewal emails count toward a limit per seller and UTC day: 50 in a trial, and on a hosted
+  plan the plan's license count, at least 1,000. A seller whose latest hosted subscription was paid for and
+  ended keeps 1,000, an ended trial without one keeps 50. Operator-managed sellers have no limit.
+* An email over the limit waits in the queue for the next UTC day with the error `daily email limit
+  reached`. One that is still over the limit when it is more than three days old becomes `failed`. The
+  seller can resend a license email, and the buyer still finds the key in the account and on the
+  purchase page. A renewal email is not sent again: a reminder whose date passes while it waits is
+  dropped, and the next step follows on its own date.
+* Sign-in links and Ownkey's emails to the seller do not count toward it. The sign-in links a seller
+  sends with `emails.sendSignInLink` have the same limit of their own and are refused with
+  `rate_limited` above it. Links that buyers request themselves do not count there.
+
 ## Renewal reminders
 
 * The 03:00 UTC cron queues renewal notices for renewable licenses at UTC calendar offsets from `paid_until`: `renew_reminder_30`, `renew_reminder_7`, and `renew_reminder_1` before the end, then `license_expired` the day after and `license_expired_30` thirty days after. A missed step remains eligible for three days after its scheduled date, while the license is on the applicable side of expiry. Each step is sent once per license period. An existing `renew_reminder` counts as the 30-day step.

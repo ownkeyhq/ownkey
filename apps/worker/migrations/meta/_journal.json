@@ -330,6 +330,13 @@
       "when": 1798300295269,
       "tag": "0046_automation",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1798551778069,
+      "tag": "0047_email_daily_count",
+      "breakpoints": true
     }
   ]
 }

@@ -1025,7 +1025,7 @@ export const accountOps = [
         signInCodeMs,
         ctx.now(),
       );
-      await sendLoginLink(
+      const sent = await sendLoginLink(
         ctx,
         {
           sellerId: ctx.auth.sellerId,
@@ -1036,6 +1036,13 @@ export const accountOps = [
         },
         false,
       );
+      if (!sent) {
+        throw new Refusal(
+          "rate_limited",
+          "Your sign-in links for today are used up. Send more tomorrow, or let the customer request one on the account page.",
+          429,
+        );
+      }
       return { sent: true as const };
     },
   }),
