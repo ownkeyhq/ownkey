@@ -25,11 +25,13 @@ the brand's [purchase delivery](customer-account.md#purchase-delivery) and
 ## Daily limit
 
 * License and renewal emails count toward a limit per seller and UTC day: 50 in a trial, and on a hosted
-  plan the plan's license count, at least 1,000. A seller whose hosted subscription ended keeps 1,000, an
-  ended trial without one keeps 50. Operator-managed sellers have no limit.
+  plan the plan's license count, at least 1,000. A seller whose latest hosted subscription was paid for and
+  ended keeps 1,000, an ended trial without one keeps 50. Operator-managed sellers have no limit.
 * An email over the limit waits in the queue for the next UTC day with the error `daily email limit
-  reached`. One that is still over the limit when it is more than three days old becomes `failed`, and
-  the seller can resend it. The buyer still finds the key in the account and on the purchase page.
+  reached`. One that is still over the limit when it is more than three days old becomes `failed`. The
+  seller can resend a license email, and the buyer still finds the key in the account and on the
+  purchase page. A renewal email is not sent again: a reminder whose date passes while it waits is
+  dropped, and the next step follows on its own date.
 * Sign-in links and Ownkey's emails to the seller do not count and never wait. The sign-in links a seller
   sends with `emails.sendSignInLink` have the same limit of their own and are refused with
   `rate_limited` above it. Links that buyers request themselves do not count there.
