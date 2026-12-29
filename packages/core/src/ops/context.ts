@@ -46,7 +46,8 @@ export interface OpContext {
   appOrigin: string;
   hostedPolar?: HostedPolarConfig | undefined;
   hostedCheckoutEnabled?: boolean;
-  browserAudience?: BrowserAudience;
+  verifyBuyerSignIn?: (email: string) => Promise<void>;
+  signInAudience?: () => Promise<BrowserAudience>;
   vapidPrivateKey?: string | undefined;
   offlineSigningKey?: string | undefined;
 }

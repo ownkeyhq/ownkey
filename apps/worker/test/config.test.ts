@@ -19,11 +19,13 @@ function withoutDatabaseIds(block: Block): Record<string, unknown> {
   const { send_email: _email, ...rest } = block;
   return {
     ...rest,
+    secrets: { required: block.secrets?.required.filter((name) => name !== "TURNSTILE_SECRET") },
     vars: Object.fromEntries(
       Object.entries(block.vars ?? {}).filter(
         ([name]) =>
           name !== "D1_BACKUP_DATABASE_ID" &&
           name !== "PROVIDER_CONNECTION_MODE" &&
+          name !== "TURNSTILE_SITE_KEY" &&
           name !== "SELLER_SIGNUP_ENABLED",
       ),
     ),
@@ -37,6 +39,13 @@ describe("wrangler config", () => {
     expect(config.vars?.SELLER_SIGNUP_ENABLED).toBeUndefined();
     expect(config.env.staging?.vars?.SELLER_SIGNUP_ENABLED).toBe("false");
     expect(config.env.production?.vars?.SELLER_SIGNUP_ENABLED).toBe("true");
+  });
+
+  it("requires the production widget secret and keeps its site key out of staging", () => {
+    expect(config.env.production?.vars?.TURNSTILE_SITE_KEY).toMatch(/^0x[\w-]+$/);
+    expect(config.env.production?.secrets?.required).toContain("TURNSTILE_SECRET");
+    expect(config.env.staging?.vars?.TURNSTILE_SITE_KEY).toBe("");
+    expect(config.env.staging?.secrets?.required).not.toContain("TURNSTILE_SECRET");
   });
 
   it.each([
@@ -138,6 +147,7 @@ describe("wrangler config", () => {
         { name: "PUBLIC_KEY_LIMIT", simple: { limit: 60, period: 60 } },
         { name: "SIGNUP_IP_LIMIT", simple: { limit: 10, period: 60 } },
         { name: "SIGNUP_EMAIL_LIMIT", simple: { limit: 3, period: 60 } },
+        { name: "SIGN_IN_REPEAT_LIMIT", simple: { limit: 2, period: 60 } },
         { name: "PUBLIC_PROXY_LIMIT", simple: { limit: 1200, period: 60 } },
       ]);
       return bindings.map((binding) => binding.namespace_id);

@@ -18,6 +18,7 @@ export type SignupContext = Pick<
 > & {
   linkKey: string;
   rateLimit: (bucket: "ip" | "signup-ip" | "signup-email", key: string) => Promise<boolean>;
+  verifySignup: (email: string) => Promise<void>;
 };
 
 export async function sendSignupLink(

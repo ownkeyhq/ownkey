@@ -558,7 +558,9 @@ export const accountOps = [
       if (!byIp || !byEmail) {
         throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
       }
-      const brand = await publicBrand(ctx, input.brand);
+      await ctx.verifyBuyerSignIn?.(input.email);
+      const audience = await ctx.signInAudience?.();
+      const brand = await publicBrand(ctx, audience?.brandId ?? input.brand);
       if (brand === null) return { sent: true as const };
       const work = (async () => {
         const [customer] = await ctx.db
@@ -576,7 +578,7 @@ export const accountOps = [
           customer.id,
           signInCodeMs,
           ctx.now(),
-          ctx.browserAudience === undefined ? undefined : browserAudienceParts(ctx.browserAudience),
+          audience === undefined ? undefined : browserAudienceParts(audience),
         );
         await sendLoginLink(
           ctx,
