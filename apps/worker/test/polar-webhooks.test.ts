@@ -1306,6 +1306,43 @@ describe("renewals on Polar", () => {
     },
   );
 
+  it("rule-07: a charge for a product mapped to a lifetime plan adds the license's own period", async () => {
+    const p = await purchase();
+    const lifetime = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name: "Lifetime",
+      activation_limit: 1,
+      interval: null,
+      price_amount: 19900,
+      currency: "USD",
+    });
+    const product = `prod-lifetime-${p.order}`;
+    const mapping = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/plans/${lifetime.body.id}/provider-prices`,
+      {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 19900,
+        currency: "USD",
+        external_product_id: product,
+      },
+    );
+    expect(mapping.status, mapping.text).toBe(200);
+    const cycle = order(`${p.order}_c1`, {
+      product,
+      subscription: { ...p.sub, product_id: product },
+      reason: "subscription_cycle",
+      createdAt: "2027-11-18T10:15:00Z",
+    });
+    await deliverPolar(world.connection, event("order.paid", cycle));
+    expect(await licenseOfOrder(world.seller.sellerId, p.order)).toMatchObject({
+      plan_id: world.plan.id,
+      paid_until: "2028-11-18T10:15:00.000Z",
+    });
+  });
+
   it("rule-07: a cycle payment adds one interval to the later of paid_at and paid_until, once", async () => {
     const p = await purchase();
     const cycle = order(`${p.order}_c1`, {

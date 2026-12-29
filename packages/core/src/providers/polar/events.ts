@@ -227,7 +227,7 @@ async function planOfPolarProduct(
   return plan && { ...plan, fromEarlierProduct: price.kind === "renewal" };
 }
 
-/** The billing period of a Polar product, or null when its plans do not agree on one. */
+/** The billing period of a Polar product, or null when its plans have none or do not agree on one. */
 async function productPeriod(ctx: OpContext, connectionId: string, productId: string | null) {
   if (productId === null) return null;
   const periods = await ctx.db
@@ -241,7 +241,7 @@ async function productPeriod(ctx: OpContext, connectionId: string, productId: st
       ),
     )
     .limit(2);
-  return periods.length === 1 ? (periods[0] ?? null) : null;
+  return periods.length === 1 && periods[0]?.interval ? periods[0] : null;
 }
 
 interface Sold {
