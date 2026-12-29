@@ -1112,6 +1112,207 @@ describe("a new purchase on Polar", () => {
     );
   });
 
+  describe("with a free trial", () => {
+    const start = "2026-11-20T10:00:00Z";
+    function trialOf(id: ReturnType<typeof ids>) {
+      const at = (modified: string, end: string, more: Json = {}) => ({
+        ...subscription(id.sub, { modifiedAt: modified, periodEnd: end }),
+        status: "trialing",
+        trial_start: start,
+        trial_end: end,
+        ...more,
+      });
+      const buyer = { email: id.email, customerId: `pcus_${id.order}` };
+      const trial = at(start, "2026-12-04T10:00:00Z");
+      providers.subs.set(id.sub, trial);
+      return {
+        at,
+        trial,
+        free: event(
+          "order.paid",
+          order(id.order, { ...buyer, subscription: trial, createdAt: start, net: 0 }),
+        ),
+        charge: (sub: Json, createdAt: string) => {
+          providers.subs.set(id.sub, sub);
+          return event(
+            "order.paid",
+            order(`${id.order}_${createdAt}`, {
+              ...buyer,
+              subscription: sub,
+              reason: "subscription_cycle",
+              createdAt,
+            }),
+          );
+        },
+        paidUntil: async () => (await licenseOfOrder(world.seller.sellerId, id.order)).paid_until,
+      };
+    }
+    const deliver = (body: ReturnType<typeof event>) => deliverPolar(world.connection, body);
+    const moves = () => providers.calls.filter(({ method }) => method === "PATCH");
+
+    it("ends with the trial, follows a moved end, and adds the first paid year after it", async () => {
+      const { at, trial, free, charge, paidUntil } = trialOf(ids());
+      await deliver(free);
+      expect(await paidUntil()).toBe("2026-12-04T10:00:00.000Z");
+
+      await deliver(
+        event("subscription.updated", at("2026-12-01T10:00:00Z", "2026-12-11T10:00:00Z")),
+      );
+      expect(await paidUntil()).toBe("2026-12-11T10:00:00.000Z");
+      await deliver(
+        event("subscription.updated", { ...trial, modified_at: "2026-11-25T10:00:00Z" }),
+      );
+      await deliver(free);
+      expect(await paidUntil()).toBe("2026-12-11T10:00:00.000Z");
+
+      const active = at("2026-12-11T10:00:00Z", "2027-12-11T10:00:00Z", {
+        status: "active",
+        trial_end: "2026-12-11T10:00:00Z",
+      });
+      await deliver(charge(active, "2026-12-11T10:00:00Z"));
+      await deliver(event("subscription.updated", active));
+      expect(await paidUntil()).toBe("2027-12-11T10:00:00.000Z");
+      expect(moves()).toEqual([]);
+    });
+
+    it("keeps an end moved before the trial's order or by another event", async () => {
+      const early = trialOf(ids());
+      const moved = early.at("2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z");
+      await deliver(event("subscription.updated", moved));
+      await deliver(early.free);
+      expect(await early.paidUntil()).toBe("2026-12-20T10:00:00.000Z");
+
+      const canceled = trialOf(ids());
+      const end = canceled.at("2026-12-02T10:00:00Z", "2026-12-20T10:00:00Z", {
+        cancel_at_period_end: true,
+      });
+      await deliver(canceled.free);
+      await deliver(event("subscription.canceled", end));
+      await deliver(event("subscription.updated", end));
+      expect(await canceled.paidUntil()).toBe("2026-12-20T10:00:00.000Z");
+      expect(moves()).toEqual([]);
+    });
+
+    it("applies a moved end when its event is replayed after the product got its plan", async () => {
+      const { at, free, paidUntil } = trialOf(ids());
+      await deliver(free);
+      const moved = event(
+        "subscription.updated",
+        at("2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z", { product_id: "prod-trial-team" }),
+      );
+      await deliver(moved);
+      const [failed] = await rows(
+        "SELECT id, status FROM provider_events WHERE external_event_id = ?",
+        moved.id,
+      );
+      expect(failed.status).toBe("failed");
+      const plan = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: world.product.id,
+        name: "Trial team",
+        activation_limit: 5,
+        interval: "year",
+        price_amount: 9900,
+        renewal_amount: 9900,
+        currency: "USD",
+      });
+      const mapping = await api(
+        world.seller.admin,
+        "POST",
+        `/v1/plans/${plan.body.id}/provider-prices`,
+        {
+          connection_id: world.connection,
+          kind: "new",
+          amount: 9900,
+          currency: "USD",
+          interval: "year",
+          interval_count: 1,
+          external_product_id: "prod-trial-team",
+          external_price_id: "price-trial-team",
+        },
+      );
+      expect(mapping.status, mapping.text).toBe(200);
+      await api(world.seller.admin, "POST", `/v1/provider-events/${failed.id}/replay`);
+      await consumeEvents([failed.id]);
+      expect(await paidUntil()).toBe("2026-12-20T10:00:00.000Z");
+    });
+
+    it.each(["subscription.updated", "order.paid"])(
+      "starts the paid year when a trial is ended early and %s comes first",
+      async (first) => {
+        const { at, free, charge, paidUntil } = trialOf(ids());
+        await deliver(free);
+        const now = "2026-11-25T10:00:00Z";
+        const active = at(now, "2027-11-25T10:00:00Z", { status: "active", trial_end: now });
+        const events = [event("subscription.updated", active), charge(active, now)];
+        if (first === "order.paid") events.reverse();
+        for (const body of events) await deliver(body);
+        expect(await paidUntil()).toBe("2027-11-25T10:00:00.000Z");
+        expect(moves()).toEqual([]);
+      },
+    );
+
+    // Polar gives a trial set on a paid subscription a start of its own.
+    const secondTrial = { trial_start: "2027-06-01T10:00:00Z" };
+
+    it.each(["charge", "second trial"])(
+      "leaves the paid time alone when a second trial starts and the %s comes first",
+      async (first) => {
+        const { at, free, charge, paidUntil } = trialOf(ids());
+        await deliver(free);
+        const active = at("2026-12-04T10:00:00Z", "2027-12-04T10:00:00Z", {
+          status: "active",
+          trial_end: "2026-12-04T10:00:00Z",
+        });
+        const paid = charge(active, "2026-12-04T10:00:00Z");
+        const second = at("2027-06-01T10:00:00Z", "2028-01-04T10:00:00Z", secondTrial);
+        const events = [paid, event("subscription.updated", second)];
+        if (first !== "charge") events.reverse();
+        for (const body of events) await deliver(body);
+        expect(await paidUntil()).toBe("2027-12-04T10:00:00.000Z");
+      },
+    );
+
+    it("does not take the end of a second trial set before the first one was due to end", async () => {
+      const { at, free, paidUntil } = trialOf(ids());
+      await deliver(free);
+      const second = at("2026-11-26T10:00:00Z", "2027-12-20T10:00:00Z", {
+        trial_start: "2026-11-26T10:00:00Z",
+      });
+      await deliver(event("subscription.updated", second));
+      expect(await paidUntil()).toBe("2026-12-04T10:00:00.000Z");
+    });
+
+    it("gives a late free order the trial before the first charge, not a later one", async () => {
+      const id = ids();
+      const { at, free, charge } = trialOf(id);
+      const active = at("2026-12-20T10:00:00Z", "2027-12-20T10:00:00Z", {
+        status: "active",
+        trial_end: "2026-12-20T10:00:00Z",
+      });
+      const paid = charge(active, "2026-12-20T10:00:00Z");
+      for (const body of [
+        event("subscription.updated", at("2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z")),
+        paid,
+        event(
+          "subscription.updated",
+          at("2027-06-01T10:00:00Z", "2028-01-04T10:00:00Z", secondTrial),
+        ),
+        free,
+      ]) {
+        await deliver(body);
+      }
+      const [late] = await rows(
+        `SELECT t.ends_at, l.paid_until FROM license_periods t JOIN licenses l ON l.id = t.license_id
+          JOIN payments p ON p.id = t.payment_id WHERE p.external_payment_id = ?`,
+        id.order,
+      );
+      expect(late).toEqual({
+        ends_at: "2026-12-20T10:00:00.000Z",
+        paid_until: "2027-12-20T10:00:00.000Z",
+      });
+    });
+  });
+
   it("links a subscription that arrived before its order", async () => {
     const id = ids();
     const sub = subscription(id.sub, { modifiedAt: "2026-11-18T10:00:00Z" });
