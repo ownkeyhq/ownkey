@@ -6,6 +6,7 @@ import { listCustomerEmails } from "../emails/delivery";
 import { enqueueEmails } from "../emails/service";
 import { newId } from "../ids";
 import { emailOut, toEmail } from "./account";
+import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
 import { id, timestamps } from "./shared";
@@ -21,12 +22,18 @@ const checkoutOut = z.object({
   amount: z.int(),
   currency: z.string(),
   url: z.string().nullable(),
+  share_url: z
+    .string()
+    .nullable()
+    .describe(
+      "For a renewal, the link to send to the customer. It opens the checkout while it can be paid, and the license in the customer's account after that.",
+    ),
   status: z.enum(["open", "paid", "expired"]),
   expires_at: z.string().nullable(),
   ...timestamps,
 });
 
-function toCheckout(row: CheckoutRow): z.input<typeof checkoutOut> {
+function toCheckout(ctx: OpContext, row: CheckoutRow): z.input<typeof checkoutOut> {
   return {
     id: row.id,
     brand_id: row.brandId,
@@ -38,6 +45,7 @@ function toCheckout(row: CheckoutRow): z.input<typeof checkoutOut> {
     amount: row.amount,
     currency: row.currency,
     url: row.url,
+    share_url: row.kind === "renewal" ? `${ctx.apiOrigin}/renew/${row.id}` : null,
     status: row.status,
     expires_at: row.expiresAt,
     created_at: row.createdAt,
@@ -54,7 +62,7 @@ export const checkoutOps = [
     input: z.object({ license: id("license") }),
     output: checkoutOut,
     http: { method: "POST", path: "/v1/licenses/{license}/renewal-checkout" },
-    handler: async (ctx, input) => toCheckout(await createRenewalCheckout(ctx, input.license)),
+    handler: async (ctx, input) => toCheckout(ctx, await createRenewalCheckout(ctx, input.license)),
   }),
   defineOp({
     name: "checkouts.createForPlan",
@@ -98,6 +106,7 @@ export const checkoutOps = [
     http: { method: "POST", path: "/v1/plans/{plan}/checkouts" },
     handler: async (ctx, input) =>
       toCheckout(
+        ctx,
         await createPlanCheckout(ctx, input.plan, {
           alternatePlanIds: input.alternate_plan_ids,
           discountId: input.discount_id,

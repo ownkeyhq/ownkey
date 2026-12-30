@@ -15,6 +15,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { newId } from "../ids";
+import { log } from "../log";
 import { hasConnectionTaxBehavior } from "../ops/connections";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -534,16 +535,74 @@ function successUrl(ctx: OpContext, brand: typeof brands.$inferSelect, id: strin
   return url.href;
 }
 
+async function licenseAccountUrl(
+  ctx: OpContext,
+  brand: typeof brands.$inferSelect,
+  licenseId: string,
+) {
+  const url = new URL(buyerStorefront(brand)?.accountUrl ?? (await accountUrlOf(ctx, brand)));
+  url.searchParams.set("license", licenseId);
+  return url;
+}
+
 async function renewalSuccessUrl(
   ctx: OpContext,
   brand: typeof brands.$inferSelect,
   licenseId: string,
   id: string,
 ) {
-  const url = new URL(buyerStorefront(brand)?.accountUrl ?? (await accountUrlOf(ctx, brand)));
-  url.searchParams.set("license", licenseId);
+  const url = await licenseAccountUrl(ctx, brand, licenseId);
   url.searchParams.set("checkout", id);
   return url.href;
+}
+
+/** The payment page while the checkout is open, and the license in the buyer's account after that. */
+export async function renewalLinkTarget(ctx: OpContext, id: string): Promise<string | null> {
+  const [row] = await ctx.db
+    .select({ checkout: checkouts, brand: brands })
+    .from(checkouts)
+    .innerJoin(brands, eq(brands.id, checkouts.brandId))
+    .where(and(eq(checkouts.id, id), eq(checkouts.kind, "renewal")))
+    .limit(1);
+  if (!row?.checkout.licenseId) return null;
+  const { status, url, expiresAt, licenseId } = row.checkout;
+  if (status === "open" && url && expiresAt && Date.parse(expiresAt) > ctx.now().getTime()) {
+    return url;
+  }
+  return (await licenseAccountUrl(ctx, row.brand, licenseId)).href;
+}
+
+/** Closes the license's unpaid renewal checkout, which has the price of the plan it is leaving. */
+export async function closeRenewalCheckout(
+  ctx: OpContext,
+  sellerId: string,
+  licenseId: string,
+): Promise<void> {
+  const [row] = await ctx.db
+    .select({ checkout: checkouts, connection: connectionColumns })
+    .from(checkouts)
+    .innerJoin(connections, eq(connections.id, checkouts.connectionId))
+    .where(
+      and(
+        eq(checkouts.sellerId, sellerId),
+        eq(checkouts.licenseId, licenseId),
+        eq(checkouts.status, "open"),
+      ),
+    )
+    .limit(1);
+  const external = row?.checkout.externalCheckoutId;
+  if (!row || !external) return;
+  try {
+    const closed = await adapterFor(row.connection).checkout?.canReplace?.(
+      ctx,
+      row.connection,
+      external,
+    );
+    if (closed) await expireCheckout(ctx, row.checkout.id);
+  } catch (error) {
+    // The plan change matters more than the link, which the next renewal request closes.
+    log("warn", "renewal checkout was not closed", { checkoutId: row.checkout.id, error });
+  }
 }
 
 export async function createRenewalCheckout(
@@ -675,7 +734,9 @@ export async function createRenewalCheckout(
     const canceled = state === "canceled";
     if (!canceled && reusable(existing, previousProduct)) return existing;
     if (reserve && !canceled) {
-      if (remainingMs(existing) > 0) throw checkoutPending();
+      if (remainingMs(existing) > 0 && existing.planId === row.license.planId) {
+        throw checkoutPending();
+      }
       if (existing.externalCheckoutId !== null) {
         if (
           !previous ||

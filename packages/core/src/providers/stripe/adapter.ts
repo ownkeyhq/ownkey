@@ -30,7 +30,8 @@ export const stripeAdapter: ProviderAdapter = {
     create: createStripeCheckout,
     canReplace: async (ctx, connection, id) => {
       if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return false;
-      const session = await (await stripeFor(ctx, connection)).request(
+      const stripe = await stripeFor(ctx, connection);
+      const session = await stripe.request(
         "GET",
         `checkout/sessions/${id}`,
         z.object({
@@ -41,6 +42,14 @@ export const stripeAdapter: ProviderAdapter = {
         }),
         { "expand[0]": "subscription", "expand[1]": "invoice" },
       );
+      if (session.status === "open") {
+        const { status } = await stripe.request(
+          "POST",
+          `checkout/sessions/${id}/expire`,
+          z.object({ status: z.string() }),
+        );
+        return status === "expired";
+      }
       return (
         session.status === "expired" ||
         (session.status === "complete" &&

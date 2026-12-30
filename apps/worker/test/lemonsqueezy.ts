@@ -91,6 +91,57 @@ export async function seedWorld(options: { personalLimit?: number | null } = {})
   return { seller, product: product.body, personal, agency, connection, items: new Map() };
 }
 
+/** Adds a Lemon Squeezy subscription set to end, and switches it to a new plan at 99 dollars. */
+export async function switchPlanAtLemonSqueezy(
+  admin: string,
+  license: string,
+  catalog: { brand: string; product: string },
+) {
+  worlds += 1;
+  const store = 22222 + worlds * 1000;
+  const made = await createFixtureConnection(admin, {
+    brand: catalog.brand,
+    provider: "lemonsqueezy",
+    mode: "live",
+    api_key: lsApiKey,
+    store_id: String(store),
+    webhook_secret: webhookSecret,
+  });
+  const plan = await api(admin, "POST", "/v1/plans", {
+    product: catalog.product,
+    name: "Agency",
+    activation_limit: null,
+    interval: "year",
+    price_amount: 9900,
+    renewal_amount: 9900,
+    currency: "USD",
+  });
+  await api(admin, "POST", `/v1/plans/${plan.body.id}/provider-prices`, {
+    connection_id: made.body.id,
+    kind: "new",
+    amount: 9900,
+    currency: "USD",
+    interval: "year",
+    interval_count: 1,
+    external_product_id: "500",
+    external_price_id: String(variants.agency),
+  });
+  await env.DB.prepare(
+    `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status, cancel_at_period_end)
+     SELECT ?, seller_id, id, ?, '900', 'active', 1 FROM licenses WHERE id = ?`,
+  )
+    .bind(`sub_${made.body.id.slice(4)}`, made.body.id, license)
+    .run();
+  const changed = {
+    ...subscription("900", { status: "cancelled", endsAt: "2027-12-31T10:00:00.000Z" }),
+    store_id: store,
+    variant_id: variants.agency,
+  };
+  await post(made.body.id, webhookBody("subscription_updated", "subscriptions", "900", changed));
+  await drain(made.body.id);
+  return plan.body.id as string;
+}
+
 export async function linkPolarSuccessor(world: World, licenseId: string, predecessor: string) {
   await env.DB.batch([
     env.DB.prepare(

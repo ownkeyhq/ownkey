@@ -1,7 +1,8 @@
-import { env } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { newId } from "@ownkey/core";
 import { afterEach, expect, it, vi } from "vitest";
-import { api, type Json, seedCatalog, seedSeller } from "./helpers";
+import { api, type Json, origin, seedCatalog, seedSeller } from "./helpers";
+import { switchPlanAtLemonSqueezy } from "./lemonsqueezy";
 import { consumeEvents } from "./polar";
 
 const secret = "pdl_fixture_webhook_secret";
@@ -549,6 +550,81 @@ it("rule-08 and rule-09: reuses and safely replaces a Paddle renewal at the exis
       .first(),
   ).toEqual({ license_id: id, current_period_end: "2028-03-15T12:00:00.000Z" });
 });
+
+it.each(["ready", "paid"])(
+  "rule-08: a plan change closes an unpaid Paddle renewal link and keeps a paid one (%s)",
+  async (status) => {
+    vi.setSystemTime(new Date("2027-03-01T10:00:00.000Z"));
+    const world = await setup();
+    const { checkout, transaction } = await open(world);
+    const first = subscription(world, transaction.items);
+    await apply(
+      world.connection,
+      event("transaction.completed", paid(world, { ...transaction, origin: "api" }, first.id)),
+    );
+    const license = await env.DB.prepare("SELECT license_id FROM checkouts WHERE id = ?")
+      .bind(checkout.id)
+      .first<string>("license_id");
+    await env.DB.prepare(
+      "UPDATE subscriptions SET status = 'canceled', cancel_at_period_end = 1 WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .run();
+    const route = `/v1/licenses/${license}/renewal-checkout`;
+    const old = await api(world.seller.admin, "POST", route);
+    expect(old.status, old.text).toBe(200);
+    const follow = async () =>
+      (
+        await SELF.fetch(`${origin}${new URL(old.body.share_url).pathname}`, { redirect: "manual" })
+      ).headers.get("location");
+    expect(await follow()).toBe(old.body.url);
+
+    const pending = world.paddle.transactions.get(
+      new URL(old.body.url).searchParams.get("_ptxn") ?? "",
+    );
+    pending.status = status;
+    const plan = await switchPlanAtLemonSqueezy(world.seller.admin, license ?? "", {
+      brand: world.brand.id,
+      product: world.plan.product_id,
+    });
+    expect(
+      await env.DB.prepare("SELECT plan_id FROM licenses WHERE id = ?")
+        .bind(license)
+        .first("plan_id"),
+    ).toBe(plan);
+    const mapped = await api(world.seller.admin, "POST", `/v1/plans/${plan}/provider-prices`, {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 9900,
+      currency: "USD",
+      external_product_id: world.product,
+    });
+    expect(mapped.status, mapped.text).toBe(200);
+
+    if (status === "ready") {
+      expect(pending.status).toBe("canceled");
+      expect(await follow()).toMatch(new RegExp(`/account/[^?]+\\?license=${license}$`));
+      const next = await api(world.seller.admin, "POST", route);
+      expect(next.status, next.text).toBe(200);
+      expect(next.body).toMatchObject({ amount: 9900, plan_id: plan, status: "open" });
+      return;
+    }
+    expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe("checkout_pending");
+    const sub = subscription(world, pending.items, "2028-03-01T10:00:00.000Z");
+    await apply(
+      world.connection,
+      event(
+        "transaction.completed",
+        paid(world, { ...pending, origin: "api" }, sub.id, "2027-03-01T10:00:00.000Z"),
+      ),
+    );
+    expect(
+      await env.DB.prepare("SELECT paid_until FROM licenses WHERE id = ?")
+        .bind(license)
+        .first("paid_until"),
+    ).toBe("2028-03-15T12:00:00.000Z");
+  },
+);
 
 it.each(["base", "add-on", "ambiguous"])("handles a Classic port with %s", async (variant) => {
   const world = await setup();

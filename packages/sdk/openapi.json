@@ -25283,6 +25283,13 @@
                         "null"
                       ]
                     },
+                    "share_url": {
+                      "description": "For a renewal, the link to send to the customer. It opens the checkout while it can be paid, and the license in the customer's account after that.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -25315,6 +25322,7 @@
                     "amount",
                     "currency",
                     "url",
+                    "share_url",
                     "status",
                     "expires_at",
                     "created_at",
@@ -25493,6 +25501,13 @@
                         "null"
                       ]
                     },
+                    "share_url": {
+                      "description": "For a renewal, the link to send to the customer. It opens the checkout while it can be paid, and the license in the customer's account after that.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -25525,6 +25540,7 @@
                     "amount",
                     "currency",
                     "url",
+                    "share_url",
                     "status",
                     "expires_at",
                     "created_at",
