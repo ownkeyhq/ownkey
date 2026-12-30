@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { trialLicensesFull } from "../billing/trial-limits";
 import { enqueueEmails } from "../emails/service";
 import { newId } from "../ids";
 import { accessUntilAt, normalizeKey } from "../licenses/access";
@@ -93,6 +94,7 @@ async function createLicense(ctx: OpContext, input: z.output<typeof issue>) {
         WHERE seller_id = ${sellerId} AND id = ${input.customer_id ?? null}) THEN 'not_found'
       WHEN ${native} OR EXISTS (SELECT 1 FROM licenses WHERE seller_id = ${sellerId}
         AND external_order_id = ${order_id}) THEN 'native_source'
+      WHEN ${trialLicensesFull(sellerId)} THEN 'trial_license_limit'
       ELSE '' END`,
     writes: (won) => [
       ...(input.email ? [addCustomer(sellerId, newId("cus"), input.email, now, won)] : []),

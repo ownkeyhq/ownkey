@@ -53,6 +53,9 @@ export function Usage() {
       ) : usage.data ? (
         <>
           <Subscription tier={usage.data.tier} />
+          {usage.data.tier === "trial" || usage.data.tier === "inactive" ? (
+            <TrialLimits ended={usage.data.tier === "inactive"} />
+          ) : null}
           <StorageBar usage={usage.data} />
           <ProductStorage usage={usage.data.products} />
         </>
@@ -174,6 +177,76 @@ function Subscription({ tier }: { tier: StorageUsage["tier"] }) {
         </p>
       ) : null}
     </Section>
+  );
+}
+
+function TrialLimits({ ended }: { ended: boolean }) {
+  const limits = useOp("hostedBilling.trialLimits", {}).data?.limits;
+  if (!limits) return null;
+  const { licenses, license_limit, event_bytes, event_byte_limit, requests_per_minute } = limits;
+  const count = (value: number) => value.toLocaleString("en");
+  const licensesFull = licenses >= license_limit;
+  // Most events are smaller than 10 KB.
+  const eventsFull = event_bytes > event_byte_limit - 10_000;
+  return (
+    <Section title="Trial limits">
+      <Rows
+        items={[
+          {
+            label: "Licenses",
+            value: (
+              <Limit
+                full={licensesFull}
+                text={
+                  licensesFull
+                    ? "Payments still create licenses. The API and imports cannot add more."
+                    : undefined
+                }
+              >
+                {count(licenses)} of {count(license_limit)}
+              </Limit>
+            ),
+          },
+          {
+            label: "Payment events",
+            value: (
+              <Limit
+                full={eventsFull}
+                text="Space frees up through the day. Your payment provider sends refused events again, but in Lemon Squeezy you resend them from its webhook settings."
+              >
+                {storageSize(event_bytes)} of {storageSize(event_byte_limit)} a day
+              </Limit>
+            ),
+          },
+          {
+            label: "API and dashboard",
+            value: `Up to ${count(requests_per_minute)} requests a minute`,
+          },
+        ]}
+      />
+      <p className="ok-text-links mt-3 text-[13px] text-muted">
+        A paid plan lifts these limits.
+        {ended ? null : (
+          <>
+            {" "}
+            To start one during the trial, write to{" "}
+            <a href="mailto:support@ownkey.dev">support@ownkey.dev</a>.
+          </>
+        )}
+      </p>
+    </Section>
+  );
+}
+
+function Limit(props: { full: boolean; text: string | undefined; children: React.ReactNode }) {
+  return (
+    <>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="tabular-nums">{props.children}</span>
+        {props.full && <Status tone="warn">Limit reached</Status>}
+      </span>
+      {props.text && <span className="mt-1 block text-[13px] text-muted">{props.text}</span>}
+    </>
   );
 }
 

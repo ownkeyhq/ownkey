@@ -201,6 +201,108 @@
       ]
     },
     {
+      "id": "settings-trial-limits",
+      "title": "Show a trial seller its limits",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "steps": [
+        {
+          "respond": "**/app/ops/releases.storageUsage",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "tier": "trial",
+                "storage_limit_bytes": 5000000000,
+                "file_limit_bytes": 1000000000,
+                "committed_bytes": 0,
+                "reserved_bytes": 0,
+                "available_bytes": 5000000000,
+                "products": []
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.trialLimits",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "limits": {
+                  "licenses": 12,
+                  "license_limit": 10000,
+                  "event_bytes": 3400000,
+                  "event_byte_limit": 100000000,
+                  "requests_per_minute": 1200
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "proof": ["text=/12 of 10,000/", "text=/3.4 MB of 100 MB a day/"],
+      "seller": "empty",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "packages/core/src/billing/trial-limits.ts"
+      ]
+    },
+    {
+      "id": "settings-trial-limits-full",
+      "title": "Tell a trial seller which limits it reached",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "steps": [
+        {
+          "respond": "**/app/ops/releases.storageUsage",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "tier": "trial",
+                "storage_limit_bytes": 5000000000,
+                "file_limit_bytes": 1000000000,
+                "committed_bytes": 0,
+                "reserved_bytes": 0,
+                "available_bytes": 5000000000,
+                "products": []
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.trialLimits",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "limits": {
+                  "licenses": 10240,
+                  "license_limit": 10000,
+                  "event_bytes": 99998000,
+                  "event_byte_limit": 100000000,
+                  "requests_per_minute": 1200
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "proof": [
+        "text=/10,240 of 10,000/",
+        "text=/Payments still create licenses/",
+        "text=/sends refused events again/"
+      ],
+      "seller": "empty",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "packages/core/src/billing/trial-limits.ts"
+      ]
+    },
+    {
       "id": "settings-hosted-billing",
       "title": "Show the seller's hosted subscription offer and report a checkout failure",
       "path": "/settings/usage?billing=return",
@@ -2652,6 +2754,47 @@
         }
       ],
       "proof": ["role=dialog >> role=button[name=\"Continue import\"s]"],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-run-limited",
+      "title": "Continue an EDD import after a request limit",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [{ "fixture": "edd-envelope" }]
+        },
+        { "click": "role=dialog >> role=button[name=\"Upload\"s]" },
+        { "wait": "role=dialog >> role=button[name=\"Run import\"s]" },
+        {
+          "respond": "**/app/ops/imports.edd.{run,status}",
+          "with": [
+            {
+              "status": 429,
+              "body": {
+                "error": {
+                  "code": "rate_limited",
+                  "message": "The free trial allows 1,200 requests a minute; try again in a minute."
+                }
+              }
+            }
+          ]
+        },
+        { "click": "role=dialog >> role=button[name=\"Run import\"s]" }
+      ],
+      "proof": [
+        "role=dialog >> role=button[name=\"Continue import\"s]",
+        "role=dialog >> role=alert >> text=/1,200 requests a minute/"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
         "packages/core/src/ops/imports-edd.ts",

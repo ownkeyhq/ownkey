@@ -5,6 +5,7 @@ import {
   hostedBillingStatus,
   hostedBillingStatusSchema,
 } from "../billing/hosted";
+import { trialLimits, trialLimitsSchema } from "../billing/trial-limits";
 import { defineOp } from "./registry";
 
 const link = z.object({ url: z.url() });
@@ -18,6 +19,15 @@ export const hostedBillingOps = [
     input: z.object({}),
     output: hostedBillingStatusSchema,
     handler: hostedBillingStatus,
+  }),
+  defineOp({
+    name: "hostedBilling.trialLimits",
+    summary: "Read what a trial seller uses of its trial limits.",
+    scope: "read",
+    http: { method: "GET", path: "/app/hosted-billing/trial-limits" },
+    input: z.object({}),
+    output: trialLimitsSchema,
+    handler: trialLimits,
   }),
   defineOp({
     name: "hostedBilling.checkout",

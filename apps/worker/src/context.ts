@@ -5,12 +5,14 @@ import {
   hashApiKey,
   hostedPolarConfig,
   isCredentialsKey,
+  isOnTrial,
   keyModeFor,
   log,
   type MailMessage,
   type OpContext,
   Refusal,
   type SignupContext,
+  trialRequestRefusal,
 } from "@ownkey/core";
 import { httpHandler, type LinkOperation } from "@ownkey/core/telemetry";
 import { captureException } from "@sentry/cloudflare";
@@ -155,7 +157,8 @@ export async function rateLimit(
     | Parameters<OpContext["rateLimit"]>[0]
     | Parameters<SignupContext["rateLimit"]>[0]
     | "sign-in-repeat"
-    | "download",
+    | "download"
+    | "trial",
   key: string,
 ): Promise<boolean> {
   const limiter = {
@@ -166,6 +169,7 @@ export async function rateLimit(
     "signup-ip": env.SIGNUP_IP_LIMIT,
     "signup-email": env.SIGNUP_EMAIL_LIMIT,
     "sign-in-repeat": env.SIGN_IN_REPEAT_LIMIT,
+    trial: env.TRIAL_SELLER_LIMIT,
   }[bucket];
   if (!limiter) throw new Refusal("misconfigured", "Rate limiting is unavailable", 500);
   const digest = new Uint8Array(
@@ -173,6 +177,17 @@ export async function rateLimit(
   );
   const id = [...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return (await limiter.limit({ key: id })).success;
+}
+
+/** Counts a seller's own request. Only a seller over the limit costs a read of its plan. */
+export async function overTrialRate(env: Env, sellerId: string): Promise<Refusal | null> {
+  if (await rateLimit(env, "trial", sellerId)) return null;
+  return (await isOnTrial(env.DB, sellerId)) ? trialRequestRefusal() : null;
+}
+
+export async function requireTrialRate(env: Env, sellerId: string) {
+  const refused = await overTrialRate(env, sellerId);
+  if (refused) throw refused;
 }
 
 export async function verifyLinkRequest(
@@ -382,6 +397,7 @@ export const secretKeyAuth =
         }
         c.header("Cache-Control", "no-store");
       }
+      if (auth.scope !== "proxy") await requireTrialRate(c.env, auth.sellerId);
       if (c.req.path !== "/v1/automation/connection") touchKey(c, touch);
       c.set("auth", auth);
     } catch (error) {

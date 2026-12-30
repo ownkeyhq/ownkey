@@ -1079,6 +1079,13 @@ export const sellerUsageLimits = sqliteTable(
   (t) => [uniqueIndex("seller_usage_limits_seller_unique").on(t.sellerId)],
 );
 
+/** What a trial seller's payment events still take of its allowance, as of `updated_at`. */
+export const sellerEventUsage = sqliteTable(
+  "seller_event_usage",
+  { ...owned("seu"), bytes: integer("bytes").notNull() },
+  (t) => [uniqueIndex("seller_event_usage_seller_unique").on(t.sellerId)],
+);
+
 export const sitePatterns = sqliteTable("site_patterns", {
   ...owned("sip"),
   pattern: text("pattern").notNull(),

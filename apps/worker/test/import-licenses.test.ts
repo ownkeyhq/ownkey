@@ -158,6 +158,42 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lemon Squeezy import, parts customers, payments, subscriptions and licenses", () => {
+  it("stops before the licenses of a full trial, and goes on once the seller pays", async () => {
+    const { sellerId } = world.seller;
+    const { id } = await seedLicense(world);
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE sellers SET trial_ends_at = '2099-01-01T00:00:00.000Z' WHERE id = ?",
+      ).bind(sellerId),
+      env.DB.prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9999)
+          INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
+          SELECT id || '_' || i, seller_id, 'FULL-' || i, 'FULL-' || i, product_id, plan_id, customer_id, 'manual'
+          FROM licenses, n WHERE id = ?`,
+      ).bind(id),
+    ]);
+    let refused = await run();
+    for (let i = 0; i < 10 && refused.status === 200 && !refused.body.done; i++)
+      refused = await run();
+    expect(refused.status, refused.text).toBe(409);
+    expect(refused.body.error.code).toBe("trial_license_limit");
+    const status = await api(
+      world.seller.admin,
+      "GET",
+      `/v1/imports?connection=${world.connection}`,
+    );
+    expect(status.text).toContain('"failure":"trial_limit"');
+    const total = () =>
+      env.DB.prepare("SELECT count(*) AS n FROM licenses WHERE seller_id = ?")
+        .bind(sellerId)
+        .first("n");
+    expect(await total()).toBe(10_000);
+
+    await env.DB.prepare("UPDATE sellers SET plan = 'pro' WHERE id = ?").bind(sellerId).run();
+    await runUntilDone();
+    expect(await total()).toBeGreaterThan(10_000);
+  });
+
   it("imports valid country codes and keeps customers with invalid country data", async () => {
     all[`/v1/customers?filter[store_id]=${store}&page[size]=100`] = {
       data: [

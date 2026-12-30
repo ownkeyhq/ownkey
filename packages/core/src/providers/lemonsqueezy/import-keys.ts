@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { requireLicenseRoom } from "../../billing/trial-limits";
 import { externalRefs, importRuns, licenses, providerPrices, subscriptions } from "../../db/schema";
 import { newId } from "../../ids";
 import { isoOf } from "../../licenses/dates";
@@ -369,6 +370,7 @@ export async function runLicenses(s: Session, counts: Counts, report: Report, ru
       name: "keys",
       first: storeFilter(s, "license-keys"),
       page: async (rows) => {
+        await requireLicenseRoom(s.ctx);
         const scope = scopeOf(s);
         const keys = rows.flatMap((row) => {
           const parsed = lsLicenseKey.safeParse(attrs(row));

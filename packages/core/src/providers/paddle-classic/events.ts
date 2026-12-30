@@ -1,5 +1,6 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { trialEventLimit } from "../../billing/trial-limits";
 import { type ConnectionRow, checkouts, plans, providerPrices } from "../../db/schema";
 import { cancellationNotice } from "../../emails/reminders";
 import { newId } from "../../ids";
@@ -149,16 +150,19 @@ const oneOffSuccessAlert = z.object({
   receipt_url: optionalReceiptUrl,
 });
 
+/** False when a trial seller has no room for a receipt that is not stored yet. */
 export async function savePaddleClassicOneOffReceipt(
   d1: D1Database,
   { sellerId, id: connectionId, mode }: ConnectionRow,
   fields: unknown,
+  raw: string,
 ) {
-  if (mode !== "live") return;
+  if (mode !== "live") return true;
   const parsed = oneOffSuccessAlert.safeParse(fields);
-  if (!parsed.success) return;
+  if (!parsed.success) return true;
   const event = parsed.data;
-  const now = new Date().toISOString();
+  const at = new Date();
+  const now = at.toISOString();
   const binding = sql`SELECT target_id FROM external_refs
     WHERE seller_id = ${sellerId} AND connection_id = ${connectionId}
       AND kind = ${oneOffOrderRef} AND external_id = ${event.order_id}`;
@@ -168,16 +172,20 @@ export async function savePaddleClassicOneOffReceipt(
     sql`(SELECT customer_id FROM payments WHERE ${payment})`,
     event.country,
   );
-  if (event.receipt_url !== undefined && (await hasPaymentReceiptColumn(d1))) {
+  const keepsReceipt = event.receipt_url !== undefined && (await hasPaymentReceiptColumn(d1));
+  const limit = keepsReceipt ? await trialEventLimit(d1, sellerId, raw, at) : null;
+  if (keepsReceipt) {
+    const id = newId("xrf");
     statements.push(
       statement(
         d1,
         sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, note, created_at, updated_at)
-        SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${oneOffReceiptRef}, ${event.order_id},
+        SELECT ${id}, ${sellerId}, ${connectionId}, ${oneOffReceiptRef}, ${event.order_id},
           ${JSON.stringify({ currency: event.currency, url: event.receipt_url })}, ${now}, ${now}
-        WHERE NOT EXISTS (${binding})
+        WHERE NOT EXISTS (${binding}) AND ${limit?.fits ?? sql`1`}
         ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
       ),
+      ...(limit ? [limit.take(sql`EXISTS (SELECT 1 FROM external_refs WHERE id = ${id})`)] : []),
       statement(
         d1,
         sql`UPDATE payments SET receipt_url = ${event.receipt_url}
@@ -186,6 +194,11 @@ export async function savePaddleClassicOneOffReceipt(
     );
   }
   if (statements.length) await d1.batch(statements);
+  if (limit === null) return true;
+  const stored = sql`SELECT EXISTS (${binding}) OR EXISTS (SELECT 1 FROM external_refs
+    WHERE connection_id = ${connectionId} AND kind = ${oneOffReceiptRef}
+      AND external_id = ${event.order_id}) AS stored`;
+  return (await statement(d1, stored).first("stored")) === 1;
 }
 
 function minor(total: string, tax: string, currency: string) {

@@ -59,7 +59,10 @@ async function signed(fields: Record<string, string>, payload?: string) {
   return new URLSearchParams([...pairs, ["p_signature", base64(signature)]]).toString();
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 async function fixture({ secondBrand = false, importPurchase = false } = {}) {
   const seller = await seedSeller();
@@ -647,8 +650,58 @@ it.each(["USD", "EUR"])(
   },
 );
 
+it("counts a new standalone receipt toward a trial seller's events, and refuses it over the limit", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const world = await fixture();
+  const { sellerId } = world.seller;
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE sellers SET trial_ends_at = '2099-01-01T00:00:00.000Z' WHERE id = ?",
+    ).bind(sellerId),
+    env.DB.prepare("INSERT INTO seller_event_usage (id, seller_id, bytes) VALUES (?, ?, ?)").bind(
+      `seu_${sellerId}`,
+      sellerId,
+      99_990_000,
+    ),
+    env.DB.prepare("UPDATE seller_event_usage SET updated_at = ? WHERE seller_id = ?").bind(
+      new Date().toISOString(),
+      sellerId,
+    ),
+  ]);
+  const send = async (order_id: string) =>
+    world.post(
+      await signed({
+        alert_id: "84",
+        alert_name: "payment_succeeded",
+        order_id,
+        event_time: "2026-05-15 00:00:00",
+        currency: "USD",
+        receipt_url: "https://example.test/receipt",
+      }),
+    );
+  const statuses = [];
+  for (const order of ["900001", "900001", "900002", "900003", "900001", "900002"]) {
+    statuses.push((await send(order)).status);
+  }
+  expect(statuses).toEqual([200, 200, 200, 429, 200, 200]);
+  expect(
+    await env.DB.prepare("SELECT bytes FROM seller_event_usage WHERE seller_id = ?")
+      .bind(sellerId)
+      .first("bytes"),
+  ).toBe(99_998_000);
+  const stored = await db
+    .select()
+    .from(externalRefs)
+    .where(eq(externalRefs.connectionId, world.connection));
+  expect(stored.map((ref) => ref.externalId).sort()).toEqual(["900001", "900002"]);
+});
+
 it("does not store standalone receipts on sandbox connections", async () => {
   const world = await fixture();
+  const { sellerId } = world.seller;
+  await env.DB.prepare("UPDATE sellers SET trial_ends_at = '2099-01-01T00:00:00.000Z' WHERE id = ?")
+    .bind(sellerId)
+    .run();
   await db.update(connections).set({ mode: "sandbox" }).where(eq(connections.id, world.connection));
   const raw = await signed({
     alert_id: "84",
@@ -662,6 +715,11 @@ it("does not store standalone receipts on sandbox connections", async () => {
   expect(
     await db.select().from(externalRefs).where(eq(externalRefs.connectionId, world.connection)),
   ).toEqual([]);
+  expect(
+    await env.DB.prepare("SELECT bytes FROM seller_event_usage WHERE seller_id = ?")
+      .bind(sellerId)
+      .first("bytes"),
+  ).toBeNull();
 });
 
 it("fills country from signed standalone success only for an exactly bound payment", async () => {

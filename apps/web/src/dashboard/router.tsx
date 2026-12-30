@@ -381,6 +381,7 @@ const usageRoute = createRoute({
   loader: preload(brandSearch, () => {
     void prefetchOp("releases.storageUsage", {});
     void prefetchOp("hostedBilling.get", {});
+    void prefetchOp("hostedBilling.trialLimits", {});
   }),
   component: Usage,
 });

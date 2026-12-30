@@ -1,4 +1,12 @@
-import { log, newId, type ProviderAdapter, webhookSecretOf } from "@ownkey/core";
+import {
+  log,
+  newId,
+  type ProviderAdapter,
+  statement,
+  trialEventLimit,
+  trialEventRefusal,
+  webhookSecretOf,
+} from "@ownkey/core";
 import {
   type ConnectionRow,
   connectionColumns,
@@ -6,14 +14,21 @@ import {
   providerEvents,
 } from "@ownkey/core/db/schema";
 import { captureException } from "@sentry/cloudflare";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { type AppEnv, sandboxProvidersOnly, secretsOf } from "./context";
 
 const maxBodyBytes = 1_000_000;
 
-function refuse(c: Context<AppEnv>, status: 400 | 401 | 404 | 413, code: string, message: string) {
+function refuse(
+  c: Context<AppEnv>,
+  status: 400 | 401 | 404 | 413 | 429,
+  code: string,
+  message: string,
+) {
+  // The longest wait Polar accepts. It holds the connection's other events until then.
+  if (status === 429) c.header("Retry-After", "600");
   return c.json({ error: { code, message } }, status);
 }
 
@@ -25,20 +40,32 @@ async function recordEvent(
   raw: string,
 ) {
   const db = drizzle(c.env.DB);
-  const now = new Date().toISOString();
-  await db
-    .insert(providerEvents)
-    .values({
-      id: newId("evt"),
-      sellerId: connection.sellerId,
-      connectionId: connection.id,
-      externalEventId,
-      type,
-      status: "pending",
-      receivedAt: now,
-      body: raw,
-    })
-    .onConflictDoNothing();
+  const now = new Date();
+  const event = {
+    id: newId("evt"),
+    sellerId: connection.sellerId,
+    connectionId: connection.id,
+    externalEventId,
+    type,
+    receivedAt: now.toISOString(),
+    body: raw,
+  };
+  const limit = await trialEventLimit(c.env.DB, connection.sellerId, raw, now);
+  if (limit === null) {
+    await db.insert(providerEvents).values(event).onConflictDoNothing();
+  } else {
+    await c.env.DB.batch([
+      statement(
+        c.env.DB,
+        sql`INSERT INTO provider_events
+          (id, seller_id, connection_id, external_event_id, type, received_at, body)
+        SELECT ${event.id}, ${event.sellerId}, ${event.connectionId}, ${externalEventId}, ${type},
+          ${event.receivedAt}, ${raw}
+        WHERE ${limit.fits} ON CONFLICT DO NOTHING`,
+      ),
+      limit.take(sql`EXISTS (SELECT 1 FROM provider_events WHERE id = ${event.id})`),
+    ]);
+  }
   const [row] = await db
     .select({ id: providerEvents.id, status: providerEvents.status })
     .from(providerEvents)
@@ -48,6 +75,9 @@ async function recordEvent(
         eq(providerEvents.externalEventId, externalEventId),
       ),
     );
+  if (!row && limit !== null) {
+    return refuse(c, trialEventRefusal.status, trialEventRefusal.code, trialEventRefusal.message);
+  }
   if (!row) throw new Error("provider event vanished after insert");
   if (row.status === "processed") return c.json({ received: true, duplicate: true });
   try {

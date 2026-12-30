@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { trialLicenseMessage } from "../billing/trial-limits";
 import { importRuns } from "../db/schema";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
@@ -87,7 +88,7 @@ const phaseOut = z.object({
   status: z.enum(["done", "skipped", "not_selected", "not_started", "paused", "stalled", "failed"]),
   run: runOut.nullable(),
   last_progress_at: z.string().nullable(),
-  failure: z.enum(["unauthorized", "provider", "internal"]).nullable(),
+  failure: z.enum(["unauthorized", "provider", "trial_limit", "internal"]).nullable(),
 });
 
 type Run = typeof importRuns.$inferSelect;
@@ -128,7 +129,7 @@ function phasesOf(latest: Run[]): Phase[] {
     }
     if (run.status === "failed" || (run.status === "done" && (run.counts.files_failed ?? 0) > 0)) {
       const failure =
-        report?.failure ??
+        (run.error === trialLicenseMessage ? "trial_limit" : report?.failure) ??
         (run.error === "Lemon Squeezy refused the API key"
           ? "unauthorized"
           : run.error?.startsWith("Lemon Squeezy answered ")

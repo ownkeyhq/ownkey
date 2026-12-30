@@ -118,6 +118,18 @@ interface DashboardOps {
       | { state: "subscribe"; tier: HostedTierId }
       | { state: "subscribed"; payment_due: boolean };
   };
+  "hostedBilling.trialLimits": {
+    input: Record<string, never>;
+    output: {
+      limits: {
+        licenses: number;
+        license_limit: number;
+        event_bytes: number;
+        event_byte_limit: number;
+        requests_per_minute: number;
+      } | null;
+    };
+  };
   "hostedBilling.checkout": { input: { check_payment?: boolean }; output: { url: string } };
   "hostedBilling.portal": { input: Record<string, never>; output: { url: string } };
   "notifications.list": {

@@ -15,6 +15,12 @@ export {
   refundCancellationEvent,
   refundCancellationKey,
 } from "./billing/refund-cancellation";
+export {
+  isOnTrial,
+  trialEventLimit,
+  trialEventRefusal,
+  trialRequestRefusal,
+} from "./billing/trial-limits";
 export { applyUsageLimits, dailyUsageHour } from "./billing/usage-limits";
 export { brandLogoPath, productLogoPath, readBrandLogo, readProductLogo } from "./brands/logo";
 export { isCredentialsKey } from "./crypto/secretbox";

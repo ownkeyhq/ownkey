@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { afterOrder } from "../../billing/follow-up";
+import { trialEventRefusal } from "../../billing/trial-limits";
 import { type ConnectionRow, subscriptions } from "../../db/schema";
 import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
 import { enqueueEmails } from "../../emails/service";
@@ -272,8 +273,8 @@ export const paddleClassicAdapter: ProviderAdapter = {
       const event = parsePaddleClassicAlert(fields);
       if (!event) {
         if (isUnrelatedPaddleClassicAlert(fields)) {
-          await savePaddleClassicOneOffReceipt(d1, connection, fields);
-          return { kind: "acknowledge" };
+          const saved = await savePaddleClassicOneOffReceipt(d1, connection, fields, raw);
+          return saved ? { kind: "acknowledge" } : trialEventRefusal;
         }
         return {
           kind: "refuse",

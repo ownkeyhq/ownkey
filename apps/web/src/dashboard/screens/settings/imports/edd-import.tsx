@@ -50,7 +50,14 @@ function refusalMessage(error: unknown) {
 }
 
 function permanent(error: unknown) {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    // The import goes on once the seller has a paid plan, or a minute later.
+    error.code !== "trial_license_limit" &&
+    error.status !== 429
+  );
 }
 
 export function EddImport({
@@ -181,7 +188,8 @@ export function EddImport({
         }
       } catch (error) {
         if (permanent(error)) setBlocked(job);
-        await refetchStatus();
+        // A 429 left the import as it was, and asking again would get another one.
+        if (!(error instanceof ApiError && error.status === 429)) await refetchStatus();
         throw new Error(refusalMessage(error));
       } finally {
         active.current = null;

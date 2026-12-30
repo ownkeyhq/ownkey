@@ -117,6 +117,12 @@ pending after ten minutes. The dashboard lists failed events with Replay.
 Record each provider's supported events and their effects in the
 [integration reference](provider-reference.md).
 
+A seller with [trial limits](billing.md#trial-limits) can get HTTP 429 with `Retry-After: 600` for an
+event that does not fit its allowance. Nothing is stored then. Stripe retries for three days, Paddle
+Billing for two, and Paddle Classic for three. Polar waits for `Retry-After` between its ten attempts,
+and the allowance takes about 170 events in that time. Lemon Squeezy stops after about 30 seconds;
+resend the event from its webhook settings.
+
 ## 3. The API each capability calls
 
 Record checkout, renewal, and recovery constraints in the [integration reference](provider-reference.md).

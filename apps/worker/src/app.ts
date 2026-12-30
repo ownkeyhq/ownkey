@@ -4,7 +4,7 @@ import { captureException } from "@sentry/cloudflare";
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { routePath } from "hono/route";
-import { type AppEnv, opContext, secretKeyAuth } from "./context";
+import { type AppEnv, opContext, overTrialRate, secretKeyAuth } from "./context";
 import { download, eddDownload, receiptDownload } from "./download";
 import { downloadExport } from "./export-download";
 import { hostedPolarWebhook } from "./hosted-polar-webhook";
@@ -104,7 +104,10 @@ app.on(["GET", "HEAD"], "/v1/exports/:id/:format", (c) =>
 
 app.use("/mcp", requireSecretKey);
 app.all("/mcp", async (c) => {
-  const response = await handleMcp(c.req.raw, registry, opContext(c, c.get("auth")));
+  const auth = c.get("auth");
+  const response = await handleMcp(c.req.raw, registry, opContext(c, auth), () =>
+    overTrialRate(c.env, auth.sellerId),
+  );
   response.headers.set("Cache-Control", "no-store");
   return response;
 });

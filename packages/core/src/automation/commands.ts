@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { trialLicenseMessage } from "../billing/trial-limits";
 import { hasTable } from "../db/migrated";
 import { sha256Hex } from "../encoding";
 import { newId } from "../ids";
@@ -16,6 +17,7 @@ const failures = {
   not_renewable: "This license cannot be renewed through automation.",
   not_suspended: "Only an automation suspension can be lifted here.",
   stale_command: "A newer change already took effect. Check the event time.",
+  trial_license_limit: trialLicenseMessage,
   reference_conflict: "This reference has already been used with different details.",
 };
 

@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { requireLicenseRoom, trialLicensesFull } from "../billing/trial-limits";
 import { hasTable } from "../db/migrated";
 import { desktopPlans, plans, products } from "../db/schema";
 import { newId } from "../ids";
@@ -62,7 +63,8 @@ async function issueTrial(ctx: OpContext, input: z.output<typeof trialInput>) {
   const key = newLicenseKey(product.prefix);
   const licenseId = newId("lic");
   const customer = sql`SELECT id FROM customers WHERE seller_id = ${sellerId} AND email = ${input.email}`;
-  const eligible = sql`SELECT 1 FROM products WHERE id = ${product.id} AND seller_id = ${sellerId} AND NOT sales_only`;
+  const eligible = sql`SELECT 1 FROM products WHERE id = ${product.id} AND seller_id = ${sellerId} AND NOT sales_only
+    AND NOT ${trialLicensesFull(sellerId)}`;
   // Check sales-only inside the batch. Only the winner of the trial index owns licenseId,
   // so a replay cannot add a period, extend the deadline, or re-enable a disabled key.
   const result = await ctx.d1.batch<
@@ -98,6 +100,7 @@ async function issueTrial(ctx: OpContext, input: z.output<typeof trialInput>) {
     ),
   ]);
   const row = result.at(-1)?.results[0];
+  if (!row) await requireLicenseRoom(ctx);
   if (!row) throw new Refusal("conflict", "Sales-only products cannot issue trials", 409);
   if (
     row.plan_id !== input.plan_id ||
