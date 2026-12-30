@@ -132,9 +132,11 @@ export async function sendLoginLink(
   const now = ctx.now();
   const since = new Date(now.getTime() - loginLinkWindowMs).toISOString();
   // A buyer's own request is limited by address, one from the seller's side by the seller's day.
+  // Links to the account page leave room for the dashboard links of a member who also buys.
   const refused = capped
     ? sql`(SELECT count(*) FROM emails WHERE "to" = ${input.to} AND created_at > ${since}
         AND template = 'login_link' AND seller_id = ${input.sellerId}
+        AND (customer_id IS NULL) = ${input.customerId === null ? 1 : 0}
         AND NOT (status = 'failed' AND attempts = 0)) >= ${loginLinksPerWindow}`
     : overDailySignInLinks(input.sellerId, now);
   const inserted = await statement(

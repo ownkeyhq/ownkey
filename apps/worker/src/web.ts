@@ -14,6 +14,7 @@ import {
   Refusal,
   readBrandLogo,
   readProductLogo,
+  renewalLinkTarget,
   runOp,
   sendUserSignIn,
   sha256Hex,
@@ -312,6 +313,14 @@ export function mountWeb(app: Hono<AppEnv>): void {
     });
   }
 
+  app.get("/renew/:checkout", async (c) => {
+    if (!onApi(c)) return notFound(c);
+    const target = await renewalLinkTarget(opContext(c, publicAuth), c.req.param("checkout"));
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("X-Robots-Tag", "noindex");
+    return target === null ? notFound(c) : c.redirect(target);
+  });
   app.get("/account/:brand", async (c) => {
     if (!onApi(c)) return notFound(c);
     const ctx = opContext(c, publicAuth);

@@ -220,6 +220,11 @@ export async function createStripeCheckout(
   }
   if (request.successUrl) fields.success_url = request.successUrl;
   if (request.returnUrl) fields.cancel_url = request.returnUrl;
+  else if (request.kind === "renewal" && request.successUrl) {
+    const account = new URL(request.successUrl);
+    account.searchParams.delete("checkout");
+    fields.cancel_url = account.href;
+  }
   if (plan.interval) {
     fields["subscription_data[metadata][ownkey_checkout_id]"] = request.ownkeyCheckoutId;
     fields["subscription_data[billing_mode][type]"] = "classic";

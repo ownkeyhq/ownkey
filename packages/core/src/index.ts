@@ -7,6 +7,7 @@ export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/
 export { accountOfCode, exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
 export { scheduleAutomation } from "./automation/deadlines";
 export { deliverAutomation, queueAutomation } from "./automation/delivery";
+export { renewalLinkTarget } from "./billing/checkouts";
 export { applyHostedSubscription, hostedBillingReady } from "./billing/hosted";
 export { mailingOptInEvent, sendMailingOptIns } from "./billing/mailing-opt-in";
 export {
