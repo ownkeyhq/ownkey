@@ -10888,6 +10888,8 @@ export interface operations {
                         amount: number;
                         currency: string;
                         url: string | null;
+                        /** @description For a renewal, the link to send to the customer. It opens the checkout while it can be paid, and the license in the customer's account after that. */
+                        share_url: string | null;
                         /** @enum {string} */
                         status: "open" | "paid" | "expired";
                         expires_at: string | null;
@@ -10966,6 +10968,8 @@ export interface operations {
                         amount: number;
                         currency: string;
                         url: string | null;
+                        /** @description For a renewal, the link to send to the customer. It opens the checkout while it can be paid, and the license in the customer's account after that. */
+                        share_url: string | null;
                         /** @enum {string} */
                         status: "open" | "paid" | "expired";
                         expires_at: string | null;

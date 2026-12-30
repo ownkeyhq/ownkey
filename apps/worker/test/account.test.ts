@@ -1545,6 +1545,41 @@ describe("review round 1", () => {
     });
   });
 
+  it("a member who is also a customer gets a dashboard link after using up the account links", async () => {
+    const email = "member-buyer@example.com";
+    const { sellerId } = world.seller;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email) VALUES ('usr_memberbuyer', ?)").bind(email),
+      env.DB.prepare(
+        "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES ('sus_memberbuyer', ?, 'usr_memberbuyer', 'admin')",
+      ).bind(sellerId),
+      env.DB.prepare(
+        "INSERT INTO customers (id, seller_id, email) VALUES ('cus_memberbuyer', ?, ?)",
+      ).bind(sellerId, email),
+    ]);
+    const links = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT count(customer_id) AS account, count(*) - count(customer_id) AS dashboard FROM emails WHERE template = 'login_link' AND \"to\" = ?",
+        )
+          .bind(email)
+          .all<Json>()
+      ).results[0];
+    for (let i = 1; i <= 3; i++) {
+      await post("/v1/account/sign-in-links", { brand: world.brand.slug, email });
+      await vi.waitFor(async () => expect(await links()).toEqual({ account: i, dashboard: 0 }));
+    }
+    for (let i = 1; i <= 4; i++) {
+      await post("/app/sign-in", { email }, { Origin: app }, app);
+      await vi.waitFor(async () =>
+        expect(await links()).toEqual({ account: 3, dashboard: Math.min(i, 3) }),
+      );
+    }
+    await post("/v1/account/sign-in-links", { brand: world.brand.slug, email });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await links()).toEqual({ account: 3, dashboard: 3 });
+  });
+
   it("a link whose delivery failed and is being retried still counts toward the cap", async () => {
     await forgetLinks(buyer);
     for (let i = 0; i < 3; i++) {

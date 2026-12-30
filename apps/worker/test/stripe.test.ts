@@ -1,11 +1,12 @@
-import { applyD1Migrations, env } from "cloudflare:test";
+import { applyD1Migrations, env, SELF } from "cloudflare:test";
 import { newId } from "@ownkey/core";
 import * as schema from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, it, vi } from "vitest";
 import { dashboard, signIn } from "./dashboard-keys";
-import { api, callTool, createFixtureConnection, type Json, seedSeller } from "./helpers";
+import { api, callTool, createFixtureConnection, type Json, origin, seedSeller } from "./helpers";
+import { switchPlanAtLemonSqueezy } from "./lemonsqueezy";
 import { consumeEvents } from "./polar";
 
 const secret = "whsec_OwnkeyFixtureSigningOnly";
@@ -124,6 +125,12 @@ function fakeStripe(account: string, taxSettings: boolean) {
           (session) => fields.subscription && session.subscription === fields.subscription,
         ),
       });
+    }
+    if (path.startsWith("/v1/checkout/sessions/") && path.endsWith("/expire")) {
+      const session = sessions.get(path.split("/").at(-2) ?? "");
+      if (session?.status !== "open") return new Response(null, { status: 400 });
+      session.status = "expired";
+      return Response.json(session);
     }
     if (path.startsWith("/v1/checkout/sessions/"))
       return Response.json(sessions.get(path.split("/").at(-1) ?? ""));
@@ -921,6 +928,96 @@ it("rule-07: Stripe payments add the period they paid for after the license move
   );
   expect(late).toBe("2029-02-15T12:00:00.000Z");
 });
+
+it.each(["open", "complete", "unreachable", "starting"])(
+  "rule-08: a plan change closes an unpaid Stripe renewal link and keeps a paid one (%s)",
+  async (session) => {
+    vi.setSystemTime(new Date("2026-07-02T00:00:00Z"));
+    const world = await setup("billing");
+    await deliver(
+      world.connection,
+      stripeEvent("invoice.paid", invoice("in_first", await open(world))),
+    );
+    const license = await env.DB.prepare("SELECT license_id FROM payments WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<string>("license_id");
+    await env.DB.prepare(
+      "UPDATE subscriptions SET status = 'canceled', cancel_at_period_end = 1 WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .run();
+    const route = `/v1/licenses/${license}/renewal-checkout`;
+    const old = await api(world.seller.admin, "POST", route);
+    expect(old.status, old.text).toBe(200);
+    const share = new URL(old.body.share_url).pathname;
+    const follow = async () =>
+      (await SELF.fetch(`${origin}${share}`, { redirect: "manual" })).headers.get("location");
+    expect(await follow()).toBe(old.body.url);
+    const account = new URL(world.stripe.calls.at(-1)?.fields.cancel_url ?? "");
+    expect(account.pathname).toMatch(/^\/account\//);
+    expect(account.search).toBe(`?license=${license}`);
+
+    const pending = world.stripe.sessions.get("cs_test_fixture1");
+    Object.assign(pending, { status: session, payment_status: "unpaid" });
+    const saveSession = (id: string | null) =>
+      env.DB.prepare("UPDATE checkouts SET external_checkout_id = ? WHERE id = ?")
+        .bind(id, old.body.id)
+        .run();
+    if (session === "starting") {
+      pending.status = "open";
+      await saveSession(null);
+    }
+    if (session === "unreachable") world.stripe.sessions.delete("cs_test_fixture1");
+    const plan = await switchPlanAtLemonSqueezy(world.seller.admin, license ?? "", world);
+    expect(
+      await env.DB.prepare("SELECT plan_id FROM licenses WHERE id = ?")
+        .bind(license)
+        .first("plan_id"),
+    ).toBe(plan);
+    expect(await follow()).toBe(account.href);
+    if (session === "unreachable") {
+      Object.assign(pending, { status: "open" });
+      world.stripe.sessions.set("cs_test_fixture1", pending);
+      expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe(
+        "plan_not_mapped",
+      );
+      expect(pending.status).toBe("expired");
+      return;
+    }
+    const mapped = await api(world.seller.admin, "POST", `/v1/plans/${plan}/provider-prices`, {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 9900,
+      currency: "USD",
+      external_price_id: "price_fixture",
+    });
+    expect(mapped.status, mapped.text).toBe(200);
+
+    if (session === "starting") {
+      expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe(
+        "checkout_pending",
+      );
+      await saveSession("cs_test_fixture1");
+    }
+    if (session === "open") expect(pending.status).toBe("expired");
+    if (session === "open" || session === "starting") {
+      const next = await api(world.seller.admin, "POST", route);
+      expect(next.status, next.text).toBe(200);
+      expect(next.body).toMatchObject({ amount: 9900, plan_id: plan, status: "open" });
+      expect(pending.status).toBe("expired");
+      return;
+    }
+    expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe("checkout_pending");
+    const paid = invoice("in_old_link", old.body.id, { at: epoch("2026-07-01T12:00:00Z") });
+    paid.parent.subscription_details.subscription = "sub_oldLink";
+    await deliver(world.connection, stripeEvent("invoice.paid", paid, paid.created));
+    expect(
+      await env.DB.prepare("SELECT paid_until FROM licenses WHERE id = ?")
+        .bind(license)
+        .first("paid_until"),
+    ).toBe("2028-01-15T12:00:00.000Z");
+  },
+);
 
 it("uses the PaymentIntent for delayed lifetime purchases and applies the same dispute only once", async () => {
   const world = await setup("billing", null);
