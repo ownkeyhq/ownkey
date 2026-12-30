@@ -380,7 +380,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
         const signingIn = op.name === "signup.createSession";
         const account = signingIn ? await accountToConfirm(c, { ...input, confirmed }, true) : null;
         if (account) {
-          const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+          const ip = connectionIp(c) ?? "unknown";
           if (!(await rateLimit(c.env, "ip", `signup:${ip}`))) {
             throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
           }
@@ -394,7 +394,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
             d1: c.env.DB,
             now: () => new Date(),
             waitUntil: (promise) => c.executionCtx.waitUntil(promise),
-            clientIp: c.req.header("cf-connecting-ip") ?? null,
+            clientIp: connectionIp(c),
             rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
             verifySignup: (email) => verifyLinkRequest(c, "seller_signup", email),
             reportLinkFailure: linkFailureReporter(c, "sign-up"),

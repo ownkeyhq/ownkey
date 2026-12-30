@@ -305,7 +305,7 @@ describe("registered proxy seller operations", () => {
     expect(ipLimits.PUBLIC_IP_LIMIT.limit.mock.calls.slice(2)).toEqual(
       Array(3).fill(ipLimits.PUBLIC_IP_LIMIT.limit.mock.calls[2]),
     );
-    expect(ipLimits.PUBLIC_PROXY_LIMIT.limit).toHaveBeenCalledTimes(3);
+    expect(ipLimits.PUBLIC_PROXY_LIMIT.limit).not.toHaveBeenCalled();
   });
 });
 
@@ -758,7 +758,7 @@ describe("public forwarding", () => {
       const registered = limiters();
       const response = await update(route, registered, { key, forwarded: client, trustedKey: key });
       expect(await response.json()).toEqual(directBody);
-      expect(registered.PUBLIC_IP_LIMIT.limit.mock.calls).toEqual(
+      expect(registered.PUBLIC_IP_LIMIT.limit.mock.calls.slice(1)).toEqual(
         direct.PUBLIC_IP_LIMIT.limit.mock.calls,
       );
     }
@@ -801,6 +801,8 @@ describe("public forwarding", () => {
       forwarded: "2001:db8::42",
     });
     await update("rest", limits, { ip: "2001:db8::42" });
+    await update("rest", limits, { ip: "2001:db8:0:0:ffff::1" });
+    await update("rest", limits, { ip: "2001:db8:0:1::42" });
     await update("rest", limits, {
       key: proxy.key,
       trustedKey: proxy.key,
@@ -808,8 +810,10 @@ describe("public forwarding", () => {
     });
     await update("rest", limits, { key: other.key, trustedKey: other.key, forwarded: client });
     const ips = limits.PUBLIC_IP_LIMIT.limit.mock.calls;
-    expect(ips.slice(0, 3)).toEqual(Array(3).fill(ips[0]));
-    expect(ips[3]).toEqual(ips[4]);
+    expect(ips).toHaveLength(7);
+    expect(ips.slice(0, 4)).toEqual(Array(4).fill(ips[0]));
+    expect(ips[4]).not.toEqual(ips[0]);
+    expect(ips[5]).toEqual(ips[6]);
     const proxies = limits.PUBLIC_PROXY_LIMIT.limit.mock.calls;
     expect(proxies.slice(0, 3)).toEqual(Array(3).fill(proxies[0]));
     expect(proxies[3]).not.toEqual(proxies[0]);
@@ -840,13 +844,16 @@ describe("public forwarding", () => {
     expect(limits.PUBLIC_PROXY_LIMIT.limit).not.toHaveBeenCalled();
   });
 
-  it.each(["ip", "key"] as const)("returns 429 when the %s bucket denies", async (bucket) => {
+  it.each([
+    { bucket: "ip", calls: [1, 0, 0] },
+    { bucket: "key", calls: [1, 1, 1] },
+  ] as const)("returns 429 when the $bucket bucket denies", async ({ bucket, calls }) => {
     const { key } = await issueProxy((await seedSeller()).admin);
     const limits = limiters(bucket);
     const response = await update("rest", limits, { key, trustedKey: key, forwarded: client });
     expect(response.status).toBe(429);
     expect(await response.json()).toMatchObject({ error: { code: "rate_limited" } });
-    for (const binding of Object.values(limits)) expect(binding.limit).toHaveBeenCalledOnce();
+    expect(Object.values(limits).map(({ limit }) => limit.mock.calls.length)).toEqual(calls);
   });
 
   it("checks both admission paths before D1", async () => {
@@ -872,7 +879,7 @@ describe("public forwarding", () => {
     const exhausted = await update(route, proxy, { key, trustedKey: key, forwarded: client, db });
     expect(exhausted.status).toBe(429);
     expect(proxy.PUBLIC_PROXY_LIMIT.limit).toHaveBeenCalledOnce();
-    expect(proxy.PUBLIC_IP_LIMIT.limit).not.toHaveBeenCalled();
+    expect(proxy.PUBLIC_IP_LIMIT.limit).toHaveBeenCalledOnce();
     expect(prepare).not.toHaveBeenCalled();
   });
 
@@ -881,7 +888,7 @@ describe("public forwarding", () => {
     const send = (forwarded: string) =>
       update("rest", {}, { key, trustedKey: key, forwarded, withoutLicense: true });
     const distinct = await Promise.all(
-      Array.from({ length: 400 }, (_, i) => send(`2001:db8:1::${(i + 1).toString(16)}`)),
+      Array.from({ length: 400 }, (_, i) => send(`2001:db8:1:${(i + 1).toString(16)}::1`)),
     );
     expect(distinct.map(({ status }) => status)).toEqual(Array(400).fill(200));
     const repeated = await Promise.all(Array.from({ length: 400 }, () => send("2001:db8:2::1")));
@@ -889,6 +896,38 @@ describe("public forwarding", () => {
       ...Array(120).fill(200),
       ...Array(280).fill(429),
     ]);
+  });
+
+  it("leaves the shared proxy limit to other clients when one client sends too much", async () => {
+    const { key } = await issueProxy((await seedSeller()).admin);
+    const counted = (limit: number) => {
+      const seen = new Map<string, number>();
+      return {
+        limit: vi.fn(async ({ key }: { key: string }) => {
+          seen.set(key, (seen.get(key) ?? 0) + 1);
+          return { success: (seen.get(key) ?? 0) <= limit };
+        }),
+      };
+    };
+    const routes = [
+      (limits: Limits, forwarded: string) =>
+        update("rest", limits, { key, trustedKey: key, forwarded, withoutLicense: true }),
+      (limits: Limits, forwarded: string) =>
+        sellerRequest("/v1/products/prd_unknown/releases/latest", key, key, { limits, forwarded }),
+    ];
+    for (const send of routes) {
+      const limits: Limits = {
+        ...limiters(),
+        PUBLIC_IP_LIMIT: counted(5),
+        PUBLIC_PROXY_LIMIT: counted(10),
+      };
+      // Direct requests of the client count too.
+      for (let i = 0; i < 3; i++) await update("rest", limits, { ip: "2001:db8:3::1" });
+      for (let i = 0; i < 20; i++) await send(limits, `2001:db8:3::${i + 1}`);
+      expect((await send(limits, "2001:db8:3::1")).status).toBe(429);
+      expect(limits.PUBLIC_PROXY_LIMIT.limit).toHaveBeenCalledTimes(2);
+      expect((await send(limits, client)).status).not.toBe(429);
+    }
   });
 
   it("allows an admin to issue proxy keys through the dashboard and CLI REST path", async () => {

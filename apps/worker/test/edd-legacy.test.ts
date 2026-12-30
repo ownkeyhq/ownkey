@@ -189,7 +189,7 @@ it("shares the public key limiter for whitespace and case variants", async () =>
   expect(limit.mock.calls[0]).toEqual(limit.mock.calls[1]);
 });
 
-it("limits the dedicated proxy before D1 and uses the forwarded client IP after admission", async () => {
+it("limits the forwarded client IP and then the dedicated proxy before D1", async () => {
   const proxyLimit = vi.fn(async (_: { key: string }) => ({ success: false }));
   const ipLimit = vi.fn(async (_: { key: string }) => ({ success: false }));
   const bindings = { ...workerEnv, PUBLIC_IP_LIMIT: { limit: ipLimit } };
@@ -199,17 +199,15 @@ it("limits the dedicated proxy before D1 and uses the forwarded client IP after 
   const db = new Proxy(env.DB, {
     get: (target, property) => (property === "prepare" ? prepare : Reflect.get(target, property)),
   });
-  const denied = await rest(dedicated, {}, path, {
-    ...bindings,
-    DB: db,
-    PUBLIC_PROXY_LIMIT: { limit: proxyLimit },
-  });
-  expect(denied.status).toBe(429);
+  const limited = { ...bindings, DB: db, PUBLIC_PROXY_LIMIT: { limit: proxyLimit } };
+  expect((await rest(dedicated, {}, path, limited)).status).toBe(429);
+  expect(ipLimit).toHaveBeenCalledOnce();
+  expect(proxyLimit).not.toHaveBeenCalled();
+  const admitted = { ...limited, PUBLIC_IP_LIMIT: env.PUBLIC_IP_LIMIT };
+  expect((await rest(dedicated, {}, path, admitted)).status).toBe(429);
   expect(proxyLimit).toHaveBeenCalledOnce();
   expect(prepare).not.toHaveBeenCalled();
-  expect(ipLimit).not.toHaveBeenCalled();
 
-  expect((await rest(dedicated, {}, path, bindings)).status).toBe(429);
   const publicUpdate = new Request(`${origin}${path.replace("/edd-legacy", "/update")}`, {
     method: "POST",
     headers: { "CF-Connecting-IP": "203.0.113.10" },
