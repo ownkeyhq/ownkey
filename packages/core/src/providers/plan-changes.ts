@@ -72,7 +72,7 @@ export async function planChangeRecords(
   const moved = await statement(s.d1, sql`SELECT id FROM licenses WHERE ${changes}`).first<{
     id: string;
   }>();
-  if (moved) await closeRenewalCheckout(ctx, s.sellerId, moved.id);
+  if (moved) await closeRenewalCheckout(ctx, s.sellerId, moved.id, plan.id);
   return [
     statement(
       s.d1,

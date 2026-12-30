@@ -394,7 +394,8 @@ async function applyCheckoutAlert(
       d1,
       sql`UPDATE licenses SET locked_renewal_amount = ${checkout.amount},
         locked_renewal_currency = ${checkout.currency}, updated_at = ${now}
-      WHERE seller_id = ${sellerId} AND id = ${checkout.licenseId} AND NOT ${recorded}`,
+      WHERE seller_id = ${sellerId} AND id = ${checkout.licenseId}
+        AND plan_id = ${checkout.planId} AND NOT ${recorded}`,
     ),
     insertPayment(
       d1,

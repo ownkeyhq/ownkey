@@ -1,4 +1,4 @@
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, ne, type SQL, sql } from "drizzle-orm";
 import { accountUrlOf, buyerStorefront } from "../account/brand";
 import {
   brands,
@@ -556,27 +556,36 @@ async function renewalSuccessUrl(
   return url.href;
 }
 
-/** The payment page while the checkout is open, and the license in the buyer's account after that. */
+/** The payment page while it sells the license's plan, and the license in the buyer's account after that. */
 export async function renewalLinkTarget(ctx: OpContext, id: string): Promise<string | null> {
   const [row] = await ctx.db
-    .select({ checkout: checkouts, brand: brands })
+    .select({ checkout: checkouts, license: licenses, brand: brands })
     .from(checkouts)
-    .innerJoin(brands, eq(brands.id, checkouts.brandId))
+    .innerJoin(licenses, eq(licenses.id, checkouts.licenseId))
+    .innerJoin(products, eq(products.id, licenses.productId))
+    .innerJoin(brands, eq(brands.id, products.brandId))
     .where(and(eq(checkouts.id, id), eq(checkouts.kind, "renewal")))
     .limit(1);
-  if (!row?.checkout.licenseId) return null;
-  const { status, url, expiresAt, licenseId } = row.checkout;
-  if (status === "open" && url && expiresAt && Date.parse(expiresAt) > ctx.now().getTime()) {
+  if (!row) return null;
+  const { status, url, expiresAt, planId } = row.checkout;
+  if (
+    status === "open" &&
+    url &&
+    planId === row.license.planId &&
+    expiresAt &&
+    Date.parse(expiresAt) > ctx.now().getTime()
+  ) {
     return url;
   }
-  return (await licenseAccountUrl(ctx, row.brand, licenseId)).href;
+  return (await licenseAccountUrl(ctx, row.brand, row.license.id)).href;
 }
 
-/** Closes the license's unpaid renewal checkout, which has the price of the plan it is leaving. */
+/** Closes the license's unpaid renewal checkout unless it sells the given plan. */
 export async function closeRenewalCheckout(
   ctx: OpContext,
   sellerId: string,
   licenseId: string,
+  planId: string | SQL,
 ): Promise<void> {
   const [row] = await ctx.db
     .select({ checkout: checkouts, connection: connectionColumns })
@@ -587,6 +596,7 @@ export async function closeRenewalCheckout(
         eq(checkouts.sellerId, sellerId),
         eq(checkouts.licenseId, licenseId),
         eq(checkouts.status, "open"),
+        ne(checkouts.planId, planId),
       ),
     )
     .limit(1);
@@ -636,6 +646,13 @@ export async function createRenewalCheckout(
   if (row.license.source === "automation") {
     throw new Refusal("not_renewable", "The original store manages this renewal.", 409);
   }
+  // Read the plan again: another request may have opened a checkout for a newer one.
+  await closeRenewalCheckout(
+    ctx,
+    sellerId,
+    licenseId,
+    sql`(SELECT plan_id FROM licenses WHERE id = ${licenseId})`,
+  );
   const assertRenewable = async () => {
     const r = await renewabilityFor(ctx, licenseId, {
       disabledAt: row.license.disabledAt,
@@ -723,7 +740,8 @@ export async function createRenewalCheckout(
     existing.connectionId === connection.id &&
     existing.amount === amount &&
     existing.currency === currency &&
-    (!reserve || (existing.planId === row.license.planId && saved === productId)) &&
+    existing.planId === row.license.planId &&
+    (!reserve || saved === productId) &&
     remainingMs(existing) > (reserve ? 0 : reuseMarginMs);
   if (existing) {
     const state =
@@ -734,7 +752,8 @@ export async function createRenewalCheckout(
     const canceled = state === "canceled";
     if (!canceled && reusable(existing, previousProduct)) return existing;
     if (reserve && !canceled) {
-      if (remainingMs(existing) > 0 && existing.planId === row.license.planId) {
+      const external = existing.externalCheckoutId !== null;
+      if (remainingMs(existing) > 0 && (external || existing.planId === row.license.planId)) {
         throw checkoutPending();
       }
       if (existing.externalCheckoutId !== null) {

@@ -47,13 +47,14 @@ sandbox setup.
 
 When a provider's subscription moves the license to another plan, Ownkey closes the license's unpaid
 renewal checkout: it expires an open Stripe session and cancels a `draft` or `ready` Paddle Billing
-transaction. Polar and Lemon Squeezy have no such request, so their link stays open until it expires.
-A checkout that is already paid or processing stays, and its payment adds its period as usual. When the
-provider does not answer, the plan still changes, and the next renewal request closes the old checkout.
+transaction. Polar, Lemon Squeezy and Paddle Classic have no such request, so the provider's page stays
+open until it expires. A checkout that is already paid or processing stays, and its payment adds its
+period as usual. When the provider does not answer, the plan still changes, and the next renewal request
+closes the old checkout, also when it opens no new one.
 
 The link a seller sends is `share_url`, `/renew/{checkout}` on the API host. It opens the payment page
-while the checkout is open, and the license in the buyer's account after that, where Renew starts a new
-checkout. Stripe's back button on a renewal opens the same account page.
+while the checkout is open and sells the license's current plan, and the license in the buyer's account
+after that, where Renew starts a new checkout. Stripe's back button on a renewal opens the same page.
 
 [Renewal confirmation](customer-account.md#renewal-confirmation) describes the buyer's return from
 checkout.

@@ -966,7 +966,16 @@ it.each(["open", "complete", "unreachable"])(
         .bind(license)
         .first("plan_id"),
     ).toBe(plan);
-    if (session === "unreachable") return;
+    expect(await follow()).toBe(account.href);
+    if (session === "unreachable") {
+      Object.assign(pending, { status: "open" });
+      world.stripe.sessions.set("cs_test_fixture1", pending);
+      expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe(
+        "plan_not_mapped",
+      );
+      expect(pending.status).toBe("expired");
+      return;
+    }
     const mapped = await api(world.seller.admin, "POST", `/v1/plans/${plan}/provider-prices`, {
       connection_id: world.connection,
       kind: "new",
@@ -978,7 +987,6 @@ it.each(["open", "complete", "unreachable"])(
 
     if (session === "open") {
       expect(pending.status).toBe("expired");
-      expect(await follow()).toBe(account.href);
       const next = await api(world.seller.admin, "POST", route);
       expect(next.status, next.text).toBe(200);
       expect(next.body).toMatchObject({ amount: 9900, plan_id: plan, status: "open" });
@@ -993,7 +1001,6 @@ it.each(["open", "complete", "unreachable"])(
         .bind(license)
         .first("paid_until"),
     ).toBe("2028-01-15T12:00:00.000Z");
-    expect(await follow()).toBe(account.href);
   },
 );
 
