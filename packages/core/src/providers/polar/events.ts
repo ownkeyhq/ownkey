@@ -635,19 +635,18 @@ function salesOnlySubscriptionRecords(
 }
 
 /**
- * The external ID and the link name who first paid as this Polar customer. Polar reuses it for
- * everyone who types its email, so the email decides when the order has one.
+ * The external ID names who opened the checkout that created this Polar customer. Polar reuses it
+ * for everyone who types its email, so the email of the order decides when it has one.
  */
 function customerOf(s: Scope, c: z.output<typeof polarCustomer>): SQL {
   const mail = email(c.email);
-  const byExternal =
-    c.external_id && /^cus_[0-9a-z]{1,40}$/.test(c.external_id)
-      ? sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND id = ${c.external_id})`
-      : sql`NULL`;
-  const found =
-    mail === null
-      ? sql`${byExternal}, ${linkedCustomerId(s, c.id)}`
-      : sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND email = ${mail})`;
+  const external = c.external_id && /^cus_[0-9a-z]{1,40}$/.test(c.external_id);
+  const byExternal = external
+    ? sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND id = ${c.external_id})`
+    : sql`NULL`;
+  const byAccount = linkedCustomerId(s, c.id);
+  const byEmail = sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND email = ${mail})`;
+  const found = external && mail !== null ? byEmail : sql`${byExternal}, ${byAccount}, ${byEmail}`;
   return sql`coalesce(${s.buyer ?? sql`NULL`}, ${found})`;
 }
 
