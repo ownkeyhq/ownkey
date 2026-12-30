@@ -3268,7 +3268,7 @@
         }
       ],
       "proof": [
-        "role=dialog[name=\"Renewal link\"s] >> text=\"https://checkout.example.test/renewal/verify\"",
+        "role=dialog[name=\"Renewal link\"s] >> text=/\\/renew\\/chk_verifyrenewal$/",
         "role=dialog[name=\"Renewal link\"s] >> text=/It renews the license at \\$99\\.00 before tax/",
         "role=dialog[name=\"Renewal link\"s] >> role=button[name=\"Done\"s]"
       ],
