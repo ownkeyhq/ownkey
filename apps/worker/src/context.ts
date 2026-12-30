@@ -180,13 +180,17 @@ export async function rateLimit(
 }
 
 /** Counts a seller's own request. Only a seller over the limit costs a read of its plan. */
-export async function overTrialRate(env: Env, sellerId: string): Promise<Refusal | null> {
-  if (await rateLimit(env, "trial", sellerId)) return null;
+export async function overTrialRate(
+  env: Env,
+  sellerId: string,
+  countedAs = sellerId,
+): Promise<Refusal | null> {
+  if (await rateLimit(env, "trial", countedAs)) return null;
   return (await isOnTrial(env.DB, sellerId)) ? trialRequestRefusal() : null;
 }
 
-export async function requireTrialRate(env: Env, sellerId: string) {
-  const refused = await overTrialRate(env, sellerId);
+export async function requireTrialRate(env: Env, sellerId: string, countedAs?: string) {
+  const refused = await overTrialRate(env, sellerId, countedAs);
   if (refused) throw refused;
 }
 

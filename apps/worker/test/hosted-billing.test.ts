@@ -381,6 +381,24 @@ it("sells a plan during the trial, and gives the rest of the trial back when it 
   expect(polar.writes).toHaveLength(2);
 });
 
+it("lets a trial seller over the request limit open Plan and usage and pay", async () => {
+  const owner = await seller("owner", dayAt(10));
+  const polar = fixturePolar(owner.sellerId);
+  const used = new Set<string>();
+  const limiter = vi.spyOn(env.TRIAL_SELLER_LIMIT, "limit").mockImplementation(async ({ key }) => {
+    used.add(key);
+    return { success: true };
+  });
+  expect((await owner.call("brands.list")).status).toBe(200);
+  expect(used.size).toBe(1);
+  limiter.mockImplementation(async ({ key }) => ({ success: !used.has(key) }));
+  expect((await owner.call("brands.list")).status).toBe(429);
+  for (const name of ["releases.storageUsage", "hostedBilling.trialLimits", "hostedBilling.get"]) {
+    expect((await owner.call(name)).status, name).toBe(200);
+  }
+  expect(await (await owner.billing("checkout")).json()).toEqual({ url: polar.checkoutUrl });
+});
+
 it("takes the payment of a checkout that was opened during the trial and finished after it", async () => {
   const owner = await seller("owner", dayAt(1));
   const polar = fixturePolar(owner.sellerId);

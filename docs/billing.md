@@ -81,11 +81,13 @@ the monthly price. Above Scale 100K the API reports `custom`, priced by agreemen
 ## Trial limits
 
 A seller on the free trial shares the service within three limits. An ended trial keeps them until the
-seller pays, and they return with a trial that goes on after a revoked subscription. A paid plan lifts them with the next request, and operator-managed sellers have none.
+seller pays, and they return with a trial that goes on after a revoked subscription. A paid plan lifts
+them with the next request, and operator-managed sellers have none.
 
 * **Requests:** 1,200 a minute to the API, MCP, and dashboard operations, counted per Cloudflare location. Each
   call of an MCP batch counts. A request over the limit gets HTTP 429 `rate_limited`. License and update
-  checks, buyer accounts, downloads, and payment events do not count.
+  checks, buyer accounts, downloads, and payment events do not count. **Plan and usage** has a count of its
+  own, so a seller over the limit can still open it and pay.
 * **Payment events:** an allowance of 100 MB that refills evenly over 24 hours, shared by the seller's
   connections. An event counts as at
   least 4 KB. An event that does not fit is not stored and gets HTTP 429 `trial_event_limit`, so the
