@@ -2481,6 +2481,60 @@ it("adds the paid year and keeps the new price when a Classic link for the old p
   });
 });
 
+it("renews nothing when a Classic checkout for another plan names the checkout", async () => {
+  const world = await classicRenewalWorld();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  fakeVendor("2027-11-20");
+  expect((await world.renew()).status).toBe(200);
+  const [link] = await db
+    .select()
+    .from(checkouts)
+    .where(eq(checkouts.licenseId, world.ids.license));
+  const before = await renewalRecords(world);
+  const { created, paid } = checkoutAlerts(world, link?.id ?? "");
+  const other = { subscription_plan_id: "590002", sale_gross: "1.00", payment_tax: "0.17" };
+  await world.deliver({ ...created, subscription_plan_id: other.subscription_plan_id });
+  await world.deliver({ ...paid, ...other });
+  expect(await renewalRecords(world)).toEqual(before);
+  for (const alert of ["801", "802"]) {
+    const row = await world.event(alert);
+    expect(
+      (await api(world.seller.admin, "GET", `/v1/provider-events/${row?.id}`)).body,
+    ).toMatchObject({
+      status: "failed",
+      error: "Paddle Classic plan 590002 is not the plan of its checkout",
+    });
+  }
+
+  const payment = { ...paid, subscription_plan_id: classicPlan };
+  await db
+    .update(providerPrices)
+    .set({ externalPriceId: "580001" })
+    .where(eq(providerPrices.externalPriceId, classicPlan));
+  await world.deliver({ ...payment, alert_id: "803" });
+  expect(await renewalRecords(world)).toEqual(before);
+  const restored = await api(
+    world.seller.admin,
+    "POST",
+    `/v1/plans/${world.plan.id}/provider-prices`,
+    {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 4900,
+      currency: "USD",
+      interval: "year",
+      interval_count: 1,
+      external_price_id: classicPlan,
+    },
+  );
+  expect(restored.status, restored.text).toBe(200);
+  await world.deliver({ ...payment, alert_id: "804" });
+  expect(await renewalRecords(world)).toMatchObject({
+    payments: [{ kind: "renewal", amount: 1417, checkoutId: link?.id }],
+    checkouts: [{ status: "paid" }],
+  });
+});
+
 it("renews an EDD license once through a Classic pay link at the agreed price, whatever the alert order", async () => {
   for (const order of [
     ["created", "paid"],
