@@ -79,6 +79,7 @@ const alert = z.discriminatedUnion("alert_name", [
   z.object({
     ...subscription,
     alert_name: z.enum(["subscription_created", "subscription_payment_failed"]),
+    subscription_plan_id: classicSubscriptionId.optional().catch(undefined),
     passthrough,
   }),
   z.object({
@@ -96,6 +97,7 @@ const alert = z.discriminatedUnion("alert_name", [
     ...subscription,
     ...subscriptionPayment,
     alert_name: z.literal("subscription_payment_succeeded"),
+    subscription_plan_id: classicSubscriptionId.optional().catch(undefined),
     passthrough,
     sale_gross: decimal,
     payment_tax: decimal,
@@ -354,6 +356,22 @@ async function applyCheckoutAlert(
   if (!checkout) throw new Error("Paddle Classic alert is waiting for its checkout");
   if (checkout.kind !== "renewal" || checkout.licenseId === null) {
     throw new PermanentError("Paddle Classic alert names a checkout that renews no license");
+  }
+  // The buyer's browser can open any Paddle plan with this checkout's passthrough.
+  const planId = event.subscription_plan_id;
+  const [mapped] = await ctx.db
+    .select({ planId: providerPrices.externalPriceId })
+    .from(providerPrices)
+    .where(
+      and(
+        eq(providerPrices.connectionId, connectionId),
+        eq(providerPrices.kind, "new"),
+        eq(providerPrices.planId, checkout.planId),
+      ),
+    )
+    .limit(1);
+  if (planId !== undefined && mapped?.planId && mapped.planId !== planId) {
+    throw new PermanentError(`Paddle Classic plan ${planId} is not the plan of its checkout`);
   }
   const license = sql`(SELECT id FROM licenses WHERE seller_id = ${sellerId} AND id = ${checkout.licenseId})`;
   const paid = event.alert_name === "subscription_payment_succeeded";

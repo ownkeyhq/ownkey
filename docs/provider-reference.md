@@ -212,6 +212,9 @@ checkout connection, which cannot be Classic.
 * Signature: `p_signature`, RSA-SHA1 over the PHP-serialized, sorted alert fields, verified with the vendor public key.
 * Alerts: `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_payment_succeeded` (new period), `subscription_payment_failed`, `subscription_payment_refunded`, `payment_refunded`, `payment_dispute_created`.
 * `external_event_id` = `alert_id`. A payment is keyed by `subscription_payment_id` (renewals) or `order_id` (first payment). A `subscription_payment_succeeded` with `initial_payment = 1` that the import already holds adds nothing.
+* A first alert that names an Ownkey checkout must be for the Classic plan mapped to that checkout's plan.
+  Otherwise the event fails and the license stays as it is. A seller who changed the mapping while the
+  link was open restores it and replays the event.
 * A `subscription_updated` alert with different old and new plan IDs applies the mapped plan to the
   existing license without extending it. Classic's documented payment alerts have no reliable way to
   identify an immediate charge for changing plans. Ownkey treats a `subscription_payment_succeeded`
