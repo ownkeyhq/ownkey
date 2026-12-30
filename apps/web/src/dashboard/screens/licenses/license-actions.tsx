@@ -75,8 +75,8 @@ export function LicenseActions({
   async function createRenewalLink() {
     const result = await quick.run(async () => {
       const checkout = await renewal.mutateAsync(input);
-      if (!checkout.url) throw new Error("The checkout did not return a renewal link.");
-      return { ...checkout, url: checkout.url };
+      if (!checkout.share_url) throw new Error("The checkout did not return a renewal link.");
+      return { ...checkout, share_url: checkout.share_url };
     });
     if (result.ok) replace(<RenewalLink checkout={result.value} />);
   }
@@ -171,9 +171,9 @@ export function LicenseActions({
   );
 }
 
-function RenewalLink({ checkout }: { checkout: Checkout & { url: string } }) {
+function RenewalLink({ checkout }: { checkout: Checkout & { share_url: string } }) {
   const { back } = useDrawerView();
-  const { amount, currency, expires_at, url } = checkout;
+  const { amount, currency, expires_at, share_url } = checkout;
   return (
     <DrawerForm
       title="Renewal link"
@@ -192,9 +192,9 @@ function RenewalLink({ checkout }: { checkout: Checkout & { url: string } }) {
     >
       <div className="flex min-w-0 items-center justify-between gap-3 rounded-input border border-border bg-subtle px-3 py-2">
         <div className="min-w-0 wrap-anywhere">
-          <Mono>{url}</Mono>
+          <Mono>{share_url}</Mono>
         </div>
-        <CopyButton value={url} />
+        <CopyButton value={share_url} />
       </div>
     </DrawerForm>
   );

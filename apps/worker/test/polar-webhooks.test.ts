@@ -1,8 +1,8 @@
-import { createScheduledController, env } from "cloudflare:test";
+import { createScheduledController, env, SELF } from "cloudflare:test";
 import { addInterval, verifyStandardWebhook } from "@ownkey/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../src/index";
-import { api, type Json, seedSeller } from "./helpers";
+import { api, type Json, origin, seedSeller } from "./helpers";
 import {
   drain,
   subscription as lemonSubscription,
@@ -3161,6 +3161,57 @@ describe("renewal checkouts", () => {
       renewal_amount: 4900,
       price_amount: 4900,
     });
+  });
+
+  it("opens a checkout for the new plan after a plan change at the same price", async () => {
+    const { licenseId } = await importedLicense(3900);
+    const route = `/v1/licenses/${licenseId}/renewal-checkout`;
+    const old = (await api(world.seller.admin, "POST", route)).body;
+    const follow = async (checkout: Json) =>
+      (
+        await SELF.fetch(`${origin}${new URL(checkout.share_url).pathname}`, { redirect: "manual" })
+      ).headers.get("location");
+    expect(await follow(old)).toBe(old.url);
+
+    const plan = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name: "Monthly",
+      activation_limit: 1,
+      interval: "month",
+      price_amount: 3900,
+      renewal_amount: 3900,
+      currency: "USD",
+    });
+    await api(world.seller.admin, "POST", `/v1/plans/${plan.body.id}/provider-prices`, {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 3900,
+      currency: "USD",
+      interval: "month",
+      interval_count: 1,
+      external_product_id: "prod-monthly",
+      external_price_id: "price-monthly",
+    });
+    await env.DB.prepare("UPDATE licenses SET plan_id = ? WHERE id = ?")
+      .bind(plan.body.id, licenseId)
+      .run();
+    expect(await follow(old)).toMatch(new RegExp(`/account/[^?]+\\?license=${licenseId}$`));
+
+    // A request that started before the change saves its checkout while this one is at Polar.
+    await rows("UPDATE checkouts SET status = 'expired' WHERE id = ?", old.id);
+    const polar = vi.mocked(globalThis.fetch);
+    const answer = polar.getMockImplementation() as typeof fetch;
+    polar.mockImplementationOnce(async (...request) => {
+      await rows("UPDATE checkouts SET status = 'open' WHERE id = ?", old.id);
+      return answer(...request);
+    });
+    expect((await api(world.seller.admin, "POST", route)).body.error?.code).toBe(
+      "checkout_pending",
+    );
+    const next = (await api(world.seller.admin, "POST", route)).body;
+    expect(next).toMatchObject({ plan_id: plan.body.id, status: "open" });
+    expect(await follow(next)).toBe(next.url);
+    expect(providers.calls.at(-1)?.body.products).toEqual(["prod-monthly"]);
   });
 
   it("keeps one open checkout per license, also for two presses at once", async () => {

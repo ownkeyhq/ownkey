@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { closeRenewalCheckout } from "../billing/checkouts";
 import { isTestPayment, type Statement, statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 
@@ -31,7 +32,7 @@ interface Snapshot {
 }
 
 export async function planChangeRecords(
-  { keyMode }: Pick<OpContext, "keyMode">,
+  ctx: OpContext,
   s: Scope,
   {
     subscriptionId,
@@ -57,7 +58,7 @@ export async function planChangeRecords(
   const plan = await findPlan(current.plan_id);
   // In production, a sandbox subscription cannot move a license that also has live time.
   const testPlanOfLiveLicense =
-    keyMode !== "live"
+    ctx.keyMode !== "live"
       ? sql`0`
       : sql`EXISTS (SELECT 1 FROM connections
       WHERE id = ${s.connectionId} AND mode = 'sandbox')
@@ -65,15 +66,20 @@ export async function planChangeRecords(
       WHERE p.license_id = licenses.id AND NOT ${isTestPayment(sql`p.payment_id`)})`;
   if (plan === undefined) return [];
   if (plan === null) throw new UnmappedPlanError(`${target} has no plan in Ownkey`);
+  const changes = sql`id = (${license}) AND seller_id = ${s.sellerId} AND plan_id <> ${plan.id}
+    AND NOT (${testPlanOfLiveLicense})
+    ${plan.preserveCurrentPlanWhen ? sql`AND NOT (${plan.preserveCurrentPlanWhen})` : sql``}`;
+  const moved = await statement(s.d1, sql`SELECT id FROM licenses WHERE ${changes}`).first<{
+    id: string;
+  }>();
+  if (moved) await closeRenewalCheckout(ctx, s.sellerId, moved.id, plan.id);
   return [
     statement(
       s.d1,
       sql`UPDATE licenses SET product_id = ${plan.productId}, plan_id = ${plan.id},
         activation_limit = ${plan.activationLimit}, locked_renewal_amount = ${plan.renewalAmount},
         locked_renewal_currency = ${plan.currency}, updated_at = ${s.now}
-        WHERE id = (${license}) AND seller_id = ${s.sellerId} AND plan_id <> ${plan.id}
-          AND NOT (${testPlanOfLiveLicense})
-          ${plan.preserveCurrentPlanWhen ? sql`AND NOT (${plan.preserveCurrentPlanWhen})` : sql``}`,
+        WHERE ${changes}`,
     ),
   ];
 }
