@@ -768,6 +768,31 @@ function undatedVariantHistory() {
 }
 
 describe("EDD historical sales writer", () => {
+  it("holds the import of a full trial and goes on from there once the seller pays", async () => {
+    const world = await seed();
+    const { connectionId, ...envelope } = world.request;
+    const ctx = { ...world.ctx, files: env.FILES };
+    const job = await reserveEddJob(ctx, connectionId);
+    const body = new Blob([JSON.stringify(envelope)]);
+    await uploadEddJob(ctx, job.id, { stream: body.stream(), length: body.size });
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE sellers SET trial_ends_at = '2099-01-01T00:00:00.000Z' WHERE id = ?",
+      ).bind(world.sellerId),
+      env.DB.prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+          INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
+          SELECT 'lic_full_' || i, ?1, 'FULL-' || i, 'FULL-' || i, ?2, ?3, ?4, 'manual' FROM n`,
+      ).bind(world.sellerId, world.productId, world.planId, world.customerId),
+    ]);
+    await expect(advanceEddJob(ctx, job.id)).rejects.toMatchObject({
+      code: "trial_license_limit",
+      status: 409,
+    });
+    await env.DB.prepare("UPDATE sellers SET plan = 'pro' WHERE id = ?").bind(world.sellerId).run();
+    expect(await advanceEddJob(ctx, job.id)).toMatchObject({ counts: { entitlements: 1 } });
+  });
+
   it("recovers the original variant purchase and preserves the existing entitlement and renewal", async () => {
     const world = await seed();
     const payload = variantHistory();

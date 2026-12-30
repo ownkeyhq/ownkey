@@ -337,6 +337,13 @@
       "when": 1798551778069,
       "tag": "0047_email_daily_count",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798629527138,
+      "tag": "0048_seller_event_usage",
+      "breakpoints": true
     }
   ]
 }

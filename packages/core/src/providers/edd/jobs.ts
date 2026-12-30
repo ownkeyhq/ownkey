@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { ZodError, z } from "zod";
+import { requireLicenseRoom } from "../../billing/trial-limits";
 import { connections, importRuns } from "../../db/schema";
 import { newId } from "../../ids";
 import { log } from "../../log";
@@ -367,6 +368,13 @@ export async function advanceEddJob(ctx: JobContext, id: string) {
   if (terminal(job.status)) return view(job);
   if (job.status !== "ready" || !job.metadata.content) {
     throw new Refusal("conflict", "Upload the EDD snapshot before continuing", 409);
+  }
+  // The checkpoint stays, so the import goes on from here once there is room.
+  if (
+    job.row.cursor === null ||
+    cursorSchema.parse(JSON.parse(job.row.cursor)).phase === "entitlements"
+  ) {
+    await requireLicenseRoom(ctx);
   }
   const provenance: EddWriteProvenance = {
     sellerId: job.row.sellerId,

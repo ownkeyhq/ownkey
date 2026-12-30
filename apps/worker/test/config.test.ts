@@ -148,6 +148,7 @@ describe("wrangler config", () => {
         { name: "SIGNUP_IP_LIMIT", simple: { limit: 10, period: 60 } },
         { name: "SIGNUP_EMAIL_LIMIT", simple: { limit: 3, period: 60 } },
         { name: "SIGN_IN_REPEAT_LIMIT", simple: { limit: 2, period: 60 } },
+        { name: "TRIAL_SELLER_LIMIT", simple: { limit: 1200, period: 60 } },
         { name: "PUBLIC_PROXY_LIMIT", simple: { limit: 1200, period: 60 } },
       ]);
       return bindings.map((binding) => binding.namespace_id);

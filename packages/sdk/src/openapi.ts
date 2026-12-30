@@ -8002,7 +8002,7 @@ export interface operations {
                                 finished_at: string | null;
                             } | null;
                             last_progress_at: string | null;
-                            failure: ("unauthorized" | "provider" | "internal") | null;
+                            failure: ("unauthorized" | "provider" | "trial_limit" | "internal") | null;
                         }[];
                     };
                 };

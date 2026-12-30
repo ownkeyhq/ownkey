@@ -99,6 +99,8 @@ export function failureReason(phase: ImportPhase) {
       return "Lemon Squeezy rejected the API key. Update it in Connections, then continue.";
     case "provider":
       return "Lemon Squeezy couldn't be reached.";
+    case "trial_limit":
+      return "The free trial has no room for more licenses. See Plan and usage.";
     default:
       return `Something went wrong on our side. If it fails again, contact support with import ID ${phase.run?.id}.`;
   }

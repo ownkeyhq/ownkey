@@ -87,7 +87,7 @@ const phaseOut = z.object({
   status: z.enum(["done", "skipped", "not_selected", "not_started", "paused", "stalled", "failed"]),
   run: runOut.nullable(),
   last_progress_at: z.string().nullable(),
-  failure: z.enum(["unauthorized", "provider", "internal"]).nullable(),
+  failure: z.enum(["unauthorized", "provider", "trial_limit", "internal"]).nullable(),
 });
 
 type Run = typeof importRuns.$inferSelect;
@@ -373,7 +373,9 @@ async function runImport(s: Session, wanted: Part[], rerun: boolean) {
             ? "unauthorized"
             : error instanceof Refusal && error.code === "provider_error"
               ? "provider"
-              : "internal";
+              : error instanceof Refusal && error.code === "trial_license_limit"
+                ? "trial_limit"
+                : "internal";
         const message = error instanceof Error ? error.message : String(error);
         await closeRun(s, run.id, counts, report, false, message);
         throw error;

@@ -74,6 +74,24 @@ the monthly price. Above Scale 100K the API reports `custom`, priced by agreemen
   count is still over the limit. A count at or below the limit resets the clock. Above Scale 100K the
   email directs the seller to support.
 
+## Trial limits
+
+A seller on the free trial shares the service within three limits. An ended trial keeps them until the
+seller pays. A paid plan lifts them with the next request, and operator-managed sellers have none.
+
+* **Requests:** 1,200 a minute to the API, MCP, and the dashboard, counted per Cloudflare location. Each
+  call of an MCP batch counts. A request over the limit gets HTTP 429 `rate_limited`. License and update
+  checks, buyer accounts, downloads, and payment events do not count.
+* **Payment events:** an allowance of 100 MB that refills evenly over 24 hours. An event counts as at
+  least 4 KB. An event that does not fit is not stored and gets HTTP 429 `trial_event_limit`, so the
+  provider [sends it again](providers.md). A repeat of a stored event is always accepted.
+* **Licenses:** 10,000, including expired and disabled ones. The API, Zapier, and imports then refuse a new
+  license with HTTP 409 `trial_license_limit`. An import goes on from the same place after an upgrade. A
+  payment still creates its license. Existing licenses keep working.
+
+**Plan and usage** shows a trial seller these limits. Checkout for a hosted plan opens when the trial
+ends; during the trial a seller asks support for one.
+
 ## Release storage
 
 * Release storage uses decimal GB. Trial allows 1 GB per file and 5 GB in total. Every paid tier allows

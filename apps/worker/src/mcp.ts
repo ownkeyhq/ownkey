@@ -6,6 +6,7 @@ import {
   inputSchema,
   type Op,
   type OpContext,
+  type Refusal,
   type Registry,
   runOp,
   type Upload,
@@ -64,7 +65,15 @@ function text(value: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value) }], isError };
 }
 
-function createMcpServer(registry: Registry, ctx: OpContext): Server {
+function refusedCall({ code, message }: Refusal) {
+  return text({ error: { code, message } }, true);
+}
+
+function createMcpServer(
+  registry: Registry,
+  ctx: OpContext,
+  admitCall: () => Promise<Refusal | null>,
+): Server {
   const byTool = new Map(
     [...registry.values()]
       .filter((op) => op.mcp !== false)
@@ -81,7 +90,11 @@ function createMcpServer(registry: Registry, ctx: OpContext): Server {
     },
   );
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed }));
+  let calls = 0;
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    // One HTTP request can carry a batch of calls, and only the request itself was counted.
+    const refused = calls++ > 0 ? await admitCall() : null;
+    if (refused) return refusedCall(refused);
     const op = byTool.get(request.params.name);
     if (!op) {
       return text(
@@ -107,13 +120,17 @@ function createMcpServer(registry: Registry, ctx: OpContext): Server {
     });
     if (result.ok) return text(result.data);
     reportRefusal(result.error, "mcp");
-    const { code, message } = result.error;
-    return text({ error: { code, message } }, true);
+    return refusedCall(result.error);
   });
   return server;
 }
 
-export async function handleMcp(request: Request, registry: Registry, ctx: OpContext) {
+export async function handleMcp(
+  request: Request,
+  registry: Registry,
+  ctx: OpContext,
+  admitCall: () => Promise<Refusal | null>,
+) {
   if (request.method !== "POST") {
     return Response.json(
       {
@@ -125,7 +142,7 @@ export async function handleMcp(request: Request, registry: Registry, ctx: OpCon
       { status: 405, headers: { Allow: "POST" } },
     );
   }
-  const server = createMcpServer(registry, ctx);
+  const server = createMcpServer(registry, ctx, admitCall);
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
     maxRequestBodySize: maxRequestBytes,

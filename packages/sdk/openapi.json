@@ -16219,6 +16219,7 @@
                                 "enum": [
                                   "unauthorized",
                                   "provider",
+                                  "trial_limit",
                                   "internal"
                                 ]
                               },
