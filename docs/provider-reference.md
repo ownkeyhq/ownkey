@@ -138,6 +138,13 @@ before closing a connection.
   downloads and manages licenses and activations. If Polar omits the buyer's email from the paid event,
   Ownkey uses a linked customer or looks up the Polar customer profile. If neither provides a recipient,
   the event fails and the checkout stays open for recovery.
+* An order belongs to the customer whose license or checkout it pays for. Polar has one customer per email
+  and gives it to everyone who types that email, so the external ID of a Polar customer says only who
+  opened the checkout that created it. An order from such a customer belongs to the customer with its
+  email, and the first such purchase moves the link to the Polar customer there. Until then the buyer who
+  opened the checkout has the link and can manage the subscription. After that only the owner of the
+  email can, because the Polar page shows everything that Polar customer bought. An order without an
+  email follows the link. The link does not move again when the buyer changes the email in Polar.
 * The path plan is selected by default. Optional `alternate_plan_ids` lists other plans of the same
   product in display order. Every offered plan needs one new-price mapping on the brand's active Polar
   connection and a distinct Polar product. Ownkey sends a fixed price for each product with the Polar
