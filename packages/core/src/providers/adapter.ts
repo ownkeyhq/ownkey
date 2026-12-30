@@ -39,7 +39,7 @@ interface ProviderCheckout {
 type WebhookOutcome =
   | { kind: "record"; eventId: string; type: string; body: string }
   | { kind: "acknowledge" }
-  | { kind: "refuse"; status: 400 | 401; code: string; message: string };
+  | { kind: "refuse"; status: 400 | 401 | 429; code: string; message: string };
 
 export interface WebhookRequest {
   raw: string;

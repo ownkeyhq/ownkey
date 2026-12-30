@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hasTable } from "../db/migrated";
+import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -52,7 +53,12 @@ export async function requireLicenseRoom(ctx: Pick<OpContext, "d1" | "auth">) {
   if (full === 1) throw new Refusal("trial_license_limit", trialLicenseMessage, 409);
 }
 
-export const trialEventMessage = `The free trial takes 100 MB of payment events a day. Send this event again later. ${paidPlan}`;
+export const trialEventRefusal = {
+  kind: "refuse",
+  status: 429,
+  code: "trial_event_limit",
+  message: `The free trial takes 100 MB of payment events a day. Send this event again later. ${paidPlan}`,
+} as const;
 
 function usedEventBytes(sellerId: string, now: Date): SQL {
   return sql`max(0, coalesce((SELECT bytes - CAST(max(0, julianday(${now.toISOString()})
@@ -61,8 +67,8 @@ function usedEventBytes(sellerId: string, now: Date): SQL {
 }
 
 /**
- * What an event adds to a trial seller's use, or null when the seller has no limit. `fits` is for
- * the insert of the event, and `count` runs after it in the same batch.
+ * What an event takes of a trial seller's allowance, or null when the seller has no limit. An
+ * insert of the event asks `fits`, and `take` runs after it in the same batch.
  */
 export async function trialEventLimit(d1: D1Database, sellerId: string, body: string, now: Date) {
   if (!(await isOnTrial(d1, sellerId)) || !(await hasTable(d1, "seller_event_usage"))) return null;
@@ -71,12 +77,21 @@ export async function trialEventLimit(d1: D1Database, sellerId: string, body: st
   const at = now.toISOString();
   return {
     fits: sql`${used} + ${size} <= ${trialEventBytes}`,
-    count: (id: string, eventId: string) => sql`INSERT INTO seller_event_usage
-        (id, seller_id, bytes, created_at, updated_at)
-      SELECT ${id}, ${sellerId}, ${used} + ${size}, ${at}, ${at}
-      WHERE EXISTS (SELECT 1 FROM provider_events WHERE id = ${eventId})
-      ON CONFLICT (seller_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at`,
+    take: (when: SQL) =>
+      statement(
+        d1,
+        sql`INSERT INTO seller_event_usage (id, seller_id, bytes, created_at, updated_at)
+          SELECT ${newId("seu")}, ${sellerId}, ${used} + ${size}, ${at}, ${at} WHERE ${when}
+          ON CONFLICT (seller_id) DO UPDATE SET bytes = excluded.bytes,
+            updated_at = max(seller_event_usage.updated_at, excluded.updated_at)`,
+      ),
   };
+}
+
+/** Takes the allowance for an event that is not stored itself. False when it does not fit. */
+export async function takeTrialEvent(d1: D1Database, sellerId: string, body: string, now: Date) {
+  const limit = await trialEventLimit(d1, sellerId, body, now);
+  return limit === null || (await limit.take(limit.fits).run()).meta.changes === 1;
 }
 
 export const trialLimitsSchema = z.object({

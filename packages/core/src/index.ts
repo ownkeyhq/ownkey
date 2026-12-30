@@ -18,7 +18,7 @@ export {
 export {
   isOnTrial,
   trialEventLimit,
-  trialEventMessage,
+  trialEventRefusal,
   trialRequestRefusal,
 } from "./billing/trial-limits";
 export { applyUsageLimits, dailyUsageHour } from "./billing/usage-limits";

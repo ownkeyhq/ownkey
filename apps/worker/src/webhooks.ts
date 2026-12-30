@@ -4,7 +4,7 @@ import {
   type ProviderAdapter,
   statement,
   trialEventLimit,
-  trialEventMessage,
+  trialEventRefusal,
   webhookSecretOf,
 } from "@ownkey/core";
 import {
@@ -27,6 +27,8 @@ function refuse(
   code: string,
   message: string,
 ) {
+  // The longest wait Polar accepts. It holds the connection's other events until then.
+  if (status === 429) c.header("Retry-After", "600");
   return c.json({ error: { code, message } }, status);
 }
 
@@ -61,7 +63,7 @@ async function recordEvent(
           ${event.receivedAt}, ${raw}
         WHERE ${limit.fits} ON CONFLICT DO NOTHING`,
       ),
-      statement(c.env.DB, limit.count(newId("seu"), event.id)),
+      limit.take(sql`EXISTS (SELECT 1 FROM provider_events WHERE id = ${event.id})`),
     ]);
   }
   const [row] = await db
@@ -74,9 +76,7 @@ async function recordEvent(
       ),
     );
   if (!row && limit !== null) {
-    // The longest wait Polar accepts. It holds the seller's other events until then.
-    c.header("Retry-After", "600");
-    return refuse(c, 429, "trial_event_limit", trialEventMessage);
+    return refuse(c, trialEventRefusal.status, trialEventRefusal.code, trialEventRefusal.message);
   }
   if (!row) throw new Error("provider event vanished after insert");
   if (row.status === "processed") return c.json({ received: true, duplicate: true });

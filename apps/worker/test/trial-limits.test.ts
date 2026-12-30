@@ -178,6 +178,17 @@ it("counts the bytes of a large event and refills the allowance through the day"
   expect(await usedBytes(sellerId)).toBe(4_000);
 });
 
+it("does not refill the allowance twice when an older event is stored last", async () => {
+  const world = await lemonWorld(trial);
+  const { sellerId } = world.seller;
+  await useEventBytes(sellerId, 50_000_000);
+  vi.setSystemTime(start - hour);
+  expect((await deliver(world, orderEvent("100"))).status).toBe(200);
+  vi.setSystemTime(start);
+  expect((await deliver(world, orderEvent("101"))).status).toBe(200);
+  expect(await usedBytes(sellerId)).toBe(50_008_000);
+});
+
 it.each(unlimited)("takes every event of %s", async (_, status) => {
   const world = await lemonWorld(status);
   await useEventBytes(world.seller.sellerId, allowance);

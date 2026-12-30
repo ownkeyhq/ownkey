@@ -79,14 +79,17 @@ the monthly price. Above Scale 100K the API reports `custom`, priced by agreemen
 A seller on the free trial shares the service within three limits. An ended trial keeps them until the
 seller pays. A paid plan lifts them with the next request, and operator-managed sellers have none.
 
-* **Requests:** 1,200 a minute to the API, MCP, and the dashboard, counted per Cloudflare location. Each
+* **Requests:** 1,200 a minute to the API, MCP, and dashboard operations, counted per Cloudflare location. Each
   call of an MCP batch counts. A request over the limit gets HTTP 429 `rate_limited`. License and update
   checks, buyer accounts, downloads, and payment events do not count.
-* **Payment events:** an allowance of 100 MB that refills evenly over 24 hours. An event counts as at
+* **Payment events:** an allowance of 100 MB that refills evenly over 24 hours, shared by the seller's
+  connections. An event counts as at
   least 4 KB. An event that does not fit is not stored and gets HTTP 429 `trial_event_limit`, so the
   provider [sends it again](providers.md). A repeat of a stored event is always accepted.
 * **Licenses:** 10,000, including expired and disabled ones. The API, Zapier, and imports then refuse a new
-  license with HTTP 409 `trial_license_limit`. An import goes on from the same place after an upgrade. A
+  license with HTTP 409 `trial_license_limit`. An import can go over by the page it is writing. After an
+  upgrade, Continue finishes it: a Lemon Squeezy import reads its licenses again, and an EDD import goes
+  on from the same place while its snapshot lasts, 24 hours. A
   payment still creates its license. Existing licenses keep working.
 
 **Plan and usage** shows a trial seller these limits. Checkout for a hosted plan opens when the trial

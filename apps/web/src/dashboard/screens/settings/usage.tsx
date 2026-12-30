@@ -206,7 +206,7 @@ function TrialLimits() {
             value: (
               <Limit
                 full={eventsFull}
-                text="New events wait at your payment provider, which sends them again."
+                text="Your payment provider sends new events again later. In Lemon Squeezy, resend them yourself."
               >
                 {storageSize(event_bytes)} of {storageSize(event_byte_limit)} a day
               </Limit>

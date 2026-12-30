@@ -68,7 +68,7 @@ export interface Report {
   pending?: true;
   stalled?: true;
   last_progress_at?: string;
-  failure?: "unauthorized" | "provider" | "trial_limit" | "internal";
+  failure?: "unauthorized" | "provider" | "internal";
   notes?: { resource: string; id: string; reason: string }[];
   rate_limited?: {
     at: string;

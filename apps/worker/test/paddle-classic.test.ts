@@ -647,6 +647,43 @@ it.each(["USD", "EUR"])(
   },
 );
 
+it("counts a standalone receipt toward a trial seller's events, and refuses it over the limit", async () => {
+  const world = await fixture();
+  const { sellerId } = world.seller;
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE sellers SET trial_ends_at = '2099-01-01T00:00:00.000Z' WHERE id = ?",
+    ).bind(sellerId),
+    env.DB.prepare("INSERT INTO seller_event_usage (id, seller_id, bytes) VALUES (?, ?, ?)").bind(
+      `seu_${sellerId}`,
+      sellerId,
+      99_990_000,
+    ),
+  ]);
+  const send = async (order_id: string) =>
+    world.post(
+      await signed({
+        alert_id: "84",
+        alert_name: "payment_succeeded",
+        order_id,
+        event_time: "2026-05-15 00:00:00",
+        currency: "USD",
+        receipt_url: "https://example.test/receipt",
+      }),
+    );
+  const statuses = [];
+  for (const order of ["900001", "900002", "900003", "900004", "900005"]) {
+    statuses.push((await send(order)).status);
+  }
+  expect(statuses.slice(0, 2)).toEqual([200, 200]);
+  expect(statuses.at(-1)).toBe(429);
+  const stored = await db
+    .select()
+    .from(externalRefs)
+    .where(eq(externalRefs.connectionId, world.connection));
+  expect(stored).toHaveLength(statuses.filter((status) => status === 200).length);
+});
+
 it("does not store standalone receipts on sandbox connections", async () => {
   const world = await fixture();
   await db.update(connections).set({ mode: "sandbox" }).where(eq(connections.id, world.connection));

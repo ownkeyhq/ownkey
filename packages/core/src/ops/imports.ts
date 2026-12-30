@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { trialLicenseMessage } from "../billing/trial-limits";
 import { importRuns } from "../db/schema";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
@@ -128,7 +129,7 @@ function phasesOf(latest: Run[]): Phase[] {
     }
     if (run.status === "failed" || (run.status === "done" && (run.counts.files_failed ?? 0) > 0)) {
       const failure =
-        report?.failure ??
+        (run.error === trialLicenseMessage ? "trial_limit" : report?.failure) ??
         (run.error === "Lemon Squeezy refused the API key"
           ? "unauthorized"
           : run.error?.startsWith("Lemon Squeezy answered ")
@@ -373,9 +374,7 @@ async function runImport(s: Session, wanted: Part[], rerun: boolean) {
             ? "unauthorized"
             : error instanceof Refusal && error.code === "provider_error"
               ? "provider"
-              : error instanceof Refusal && error.code === "trial_license_limit"
-                ? "trial_limit"
-                : "internal";
+              : "internal";
         const message = error instanceof Error ? error.message : String(error);
         await closeRun(s, run.id, counts, report, false, message);
         throw error;
