@@ -752,10 +752,7 @@ export async function createRenewalCheckout(
     const canceled = state === "canceled";
     if (!canceled && reusable(existing, previousProduct)) return existing;
     if (reserve && !canceled) {
-      const external = existing.externalCheckoutId !== null;
-      if (remainingMs(existing) > 0 && (external || existing.planId === row.license.planId)) {
-        throw checkoutPending();
-      }
+      if (remainingMs(existing) > 0) throw checkoutPending();
       if (existing.externalCheckoutId !== null) {
         if (
           !previous ||
@@ -859,7 +856,7 @@ export async function createRenewalCheckout(
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     const other = await openCheckout(ctx, licenseId);
-    if (other?.url) return other;
+    if (other && reusable(other, null)) return other;
     if (other) throw checkoutPending();
     throw error;
   }

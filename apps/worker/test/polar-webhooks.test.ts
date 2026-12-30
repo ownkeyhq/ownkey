@@ -3196,6 +3196,18 @@ describe("renewal checkouts", () => {
       .bind(plan.body.id, licenseId)
       .run();
     expect(await follow(old)).toMatch(new RegExp(`/account/[^?]+\\?license=${licenseId}$`));
+
+    // A request that started before the change saves its checkout while this one is at Polar.
+    await rows("UPDATE checkouts SET status = 'expired' WHERE id = ?", old.id);
+    const polar = vi.mocked(globalThis.fetch);
+    const answer = polar.getMockImplementation() as typeof fetch;
+    polar.mockImplementationOnce(async (...request) => {
+      await rows("UPDATE checkouts SET status = 'open' WHERE id = ?", old.id);
+      return answer(...request);
+    });
+    expect((await api(world.seller.admin, "POST", route)).body.error?.code).toBe(
+      "checkout_pending",
+    );
     const next = (await api(world.seller.admin, "POST", route)).body;
     expect(next).toMatchObject({ plan_id: plan.body.id, status: "open" });
     expect(await follow(next)).toBe(next.url);

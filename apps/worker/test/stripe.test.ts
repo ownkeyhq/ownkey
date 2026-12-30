@@ -929,7 +929,7 @@ it("rule-07: Stripe payments add the period they paid for after the license move
   expect(late).toBe("2029-02-15T12:00:00.000Z");
 });
 
-it.each(["open", "complete", "unreachable"])(
+it.each(["open", "complete", "unreachable", "starting"])(
   "rule-08: a plan change closes an unpaid Stripe renewal link and keeps a paid one (%s)",
   async (session) => {
     vi.setSystemTime(new Date("2026-07-02T00:00:00Z"));
@@ -959,6 +959,14 @@ it.each(["open", "complete", "unreachable"])(
 
     const pending = world.stripe.sessions.get("cs_test_fixture1");
     Object.assign(pending, { status: session, payment_status: "unpaid" });
+    const saveSession = (id: string | null) =>
+      env.DB.prepare("UPDATE checkouts SET external_checkout_id = ? WHERE id = ?")
+        .bind(id, old.body.id)
+        .run();
+    if (session === "starting") {
+      pending.status = "open";
+      await saveSession(null);
+    }
     if (session === "unreachable") world.stripe.sessions.delete("cs_test_fixture1");
     const plan = await switchPlanAtLemonSqueezy(world.seller.admin, license ?? "", world);
     expect(
@@ -985,11 +993,18 @@ it.each(["open", "complete", "unreachable"])(
     });
     expect(mapped.status, mapped.text).toBe(200);
 
-    if (session === "open") {
-      expect(pending.status).toBe("expired");
+    if (session === "starting") {
+      expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe(
+        "checkout_pending",
+      );
+      await saveSession("cs_test_fixture1");
+    }
+    if (session === "open") expect(pending.status).toBe("expired");
+    if (session === "open" || session === "starting") {
       const next = await api(world.seller.admin, "POST", route);
       expect(next.status, next.text).toBe(200);
       expect(next.body).toMatchObject({ amount: 9900, plan_id: plan, status: "open" });
+      expect(pending.status).toBe("expired");
       return;
     }
     expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe("checkout_pending");

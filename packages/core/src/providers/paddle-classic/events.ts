@@ -340,9 +340,13 @@ async function applyCheckoutAlert(
 ) {
   const { d1 } = ctx;
   const { sellerId, id: connectionId } = connection;
-  const [checkout] = await ctx.db
-    .select()
+  const [sale] = await ctx.db
+    .select({
+      checkout: checkouts,
+      period: { interval: plans.interval, count: plans.intervalCount },
+    })
     .from(checkouts)
+    .leftJoin(plans, eq(plans.id, checkouts.planId))
     .where(
       and(
         eq(checkouts.id, checkoutId),
@@ -351,7 +355,8 @@ async function applyCheckoutAlert(
       ),
     )
     .limit(1);
-  if (!checkout) throw new Error("Paddle Classic alert is waiting for its checkout");
+  if (!sale) throw new Error("Paddle Classic alert is waiting for its checkout");
+  const { checkout, period } = sale;
   if (checkout.kind !== "renewal" || checkout.licenseId === null) {
     throw new PermanentError("Paddle Classic alert names a checkout that renews no license");
   }
@@ -435,7 +440,19 @@ async function applyCheckoutAlert(
       sql`UPDATE checkouts SET status = 'paid', updated_at = ${now}
         WHERE id = ${checkout.id} AND status <> 'paid'`,
     ),
-    ...settle(d1, license, now),
+    // The license may have moved to a plan with another period since the link was made.
+    ...settle(
+      d1,
+      license,
+      now,
+      period
+        ? {
+            ...period,
+            paymentId: sql`(SELECT id FROM payments WHERE connection_id = ${connectionId}
+              AND external_payment_id = ${event.order_id})`,
+          }
+        : undefined,
+    ),
   ];
   return {
     statements,

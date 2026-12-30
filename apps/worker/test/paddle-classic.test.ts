@@ -2449,7 +2449,7 @@ async function renewalRecords(world: Awaited<ReturnType<typeof classicRenewalWor
   };
 }
 
-it("keeps the price of the new plan when a Classic link for the old plan is paid", async () => {
+it("adds the paid year and keeps the new price when a Classic link for the old plan is paid", async () => {
   const world = await classicRenewalWorld();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   fakeVendor("2027-11-20");
@@ -2462,7 +2462,7 @@ it("keeps the price of the new plan when a Classic link for the old plan is paid
     product: world.product.id,
     name: "Agency",
     activation_limit: 10,
-    interval: "year",
+    interval: "month",
     price_amount: 9900,
     renewal_amount: 8900,
     currency: "USD",
@@ -2474,8 +2474,11 @@ it("keeps the price of the new plan when a Classic link for the old plan is paid
   await world.deliver(checkoutAlerts(world, link?.id ?? "").paid);
   const { license, payments: paid } = await renewalRecords(world);
   expect(paid).toMatchObject([{ kind: "renewal", amount: 1417 }]);
-  expect(Date.parse(license?.paidUntil ?? "")).toBeGreaterThan(Date.parse(expiry));
-  expect(license).toMatchObject({ amount: 8900, currency: "USD" });
+  expect(license).toMatchObject({
+    paidUntil: "2027-11-20T10:00:00.000Z",
+    amount: 8900,
+    currency: "USD",
+  });
 });
 
 it("renews an EDD license once through a Classic pay link at the agreed price, whatever the alert order", async () => {
