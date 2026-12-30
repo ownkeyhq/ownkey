@@ -3293,7 +3293,65 @@ describe("renewal checkouts", () => {
     );
     expect(await payer(cycle.order)).toEqual(renewed);
     expect(await linked()).toEqual([{ customer_id: license.customer_id }]);
+
+    const unnamed = ids();
+    const withoutEmail = order(unnamed.order, { ...customer, subscription: null });
+    withoutEmail.customer.email = null;
+    await deliverPolar(world.connection, event("order.paid", withoutEmail));
+    expect(await payer(unnamed.order)).toMatchObject([{ customer_id: license.customer_id }]);
+    const moved = ids();
+    const changed = { ...customer, email: `changed-${moved.email}`, subscription: null };
+    for (const paid of [
+      order(moved.order, changed),
+      order(bought.order, { ...customer, subscription: null }),
+    ]) {
+      await deliverPolar(world.connection, event("order.paid", paid));
+    }
+    const [buyer] = await payer(moved.order);
+    expect(await rows("SELECT email FROM customers WHERE id = ?", buyer?.customer_id)).toEqual([
+      { email: changed.email },
+    ]);
+    expect(await linked()).toEqual([{ customer_id: license.customer_id }]);
   });
+
+  it.each([true, false])(
+    "gives a renewal with another email to its license when the next charge arrives first (metadata: %s)",
+    async (tagged) => {
+      const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+      const checkout = (
+        await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+      ).body;
+      const first = ids();
+      const next = ids();
+      const metadata = { ownkey_checkout_id: checkout.id };
+      const sub = subscription(first.sub, { amount: 3900, metadata });
+      providers.subs.set(first.sub, sub);
+      const customer = {
+        customerId: `pcus_late_${first.sub}`,
+        email: first.email,
+        externalId: checkout.customer_id,
+      };
+      const cycle = order(next.order, {
+        ...customer,
+        subscription: tagged ? sub : subscription(first.sub, { amount: 3900 }),
+        metadata: tagged ? metadata : {},
+        reason: "subscription_cycle",
+        createdAt: "2028-03-20T00:00:00Z",
+      });
+      await deliverPolar(world.connection, event("order.paid", cycle));
+      await deliverPolar(
+        world.connection,
+        event("order.paid", order(first.order, { ...customer, subscription: sub, metadata })),
+      );
+      expect(
+        await rows(
+          "SELECT DISTINCT customer_id, license_id FROM payments WHERE external_payment_id IN (?, ?)",
+          first.order,
+          next.order,
+        ),
+      ).toEqual([{ customer_id: checkout.customer_id, license_id: licenseId }]);
+    },
+  );
 
   it("links a Polar customer only to the buyer with its email or external ID", async () => {
     const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");

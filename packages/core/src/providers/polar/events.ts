@@ -602,7 +602,7 @@ export function subscriptionLinkRecords(
     statement(
       s.d1,
       sql`UPDATE payments SET license_id = ${attachedLicense},
-          customer_id = coalesce(customer_id, (SELECT customer_id FROM licenses WHERE id = ${attachedLicense})),
+          customer_id = (SELECT customer_id FROM licenses WHERE id = ${attachedLicense}),
           updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND license_id IS NULL
           AND external_subscription_id = ${externalId}
@@ -646,7 +646,7 @@ function customerOf(s: Scope, c: z.output<typeof polarCustomer>): SQL {
     : sql`NULL`;
   const byAccount = linkedCustomerId(s, c.id);
   const byEmail = sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND email = ${mail})`;
-  const found = external && mail !== null ? byEmail : sql`${byExternal}, ${byAccount}, ${byEmail}`;
+  const found = external && mail !== null ? byEmail : sql`${byAccount}, ${byExternal}, ${byEmail}`;
   return sql`coalesce(${s.buyer ?? sql`NULL`}, ${found})`;
 }
 
@@ -708,8 +708,9 @@ function customerRecords(
           AND (${mail} IS NULL OR email = ${mail} OR id = ${c.external_id ?? null})
         ON CONFLICT (connection_id, external_customer_id) DO UPDATE
           SET customer_id = excluded.customer_id, updated_at = excluded.updated_at
-          WHERE customer_accounts.customer_id <> excluded.customer_id AND EXISTS (
-            SELECT 1 FROM customers WHERE id = excluded.customer_id AND email = ${mail})`,
+          WHERE customer_accounts.customer_id = ${c.external_id ?? null}
+            AND customer_accounts.customer_id <> excluded.customer_id
+            AND EXISTS (SELECT 1 FROM customers WHERE id = excluded.customer_id AND email = ${mail})`,
     ),
     ...fillCustomerCountry(
       s,
@@ -927,15 +928,16 @@ async function orderPaid(
   const metered = order.billing_reason === "subscription_meter_cycle";
   const orderKind = paymentKinds.get(order.billing_reason);
   const ofSubscription = (cycle || upgrade || metered) && order.subscription_id !== null;
-  const known =
+  const subscriber =
     ofSubscription && order.subscription_id !== null
       ? sql`(SELECT customer_id FROM licenses
           WHERE id = ${licenseOfSubscription(connection.id, order.subscription_id)})`
-      : sql`${checkout?.customerId ?? null}`;
+      : sql`NULL`;
   const s: Scope = {
     ...scope,
     buyer: sql`coalesce((SELECT customer_id FROM payments
-      WHERE connection_id = ${connection.id} AND external_payment_id = ${order.id}), ${known})`,
+      WHERE connection_id = ${connection.id} AND external_payment_id = ${order.id}),
+      ${subscriber}, ${checkout?.customerId ?? null})`,
   };
   const sold =
     renewalCheckout && !ofSubscription
