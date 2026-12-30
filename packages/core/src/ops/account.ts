@@ -176,6 +176,13 @@ function customerId(ctx: OpContext): string {
   return ctx.auth.customerId;
 }
 
+/** One buyer must not use up the request limit the provider gives the seller. */
+async function limitProviderRequests(ctx: OpContext) {
+  if (!(await ctx.rateLimit("key", `account-provider:${customerId(ctx)}`))) {
+    throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+  }
+}
+
 async function ownLicense(ctx: OpContext, licenseId: string, now = ctx.now()) {
   const [row] = await ctx.db
     .select({
@@ -758,6 +765,7 @@ export const accountOps = [
       if (receipt.kind === "stored") return { url: receipt.url };
       const fetchReceipt = adapter.receipt?.fetch;
       if (!fetchReceipt) throw unavailable();
+      await limitProviderRequests(ctx);
       return fetchReceipt(ctx, row.connection, row);
     },
   }),
@@ -976,6 +984,7 @@ export const accountOps = [
           ? await signInTarget(ctx, brand.brands, input.return_url)
           : null;
       };
+      await limitProviderRequests(ctx);
       const url = await manage.link(ctx, connection, {
         sub: live.sub,
         page,
