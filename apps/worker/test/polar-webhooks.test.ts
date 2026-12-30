@@ -3225,6 +3225,108 @@ describe("renewal checkouts", () => {
     });
   });
 
+  it("sends a purchase to the email it was paid with after another buyer renewed with that email", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const checkout = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const renewal = ids();
+    const metadata = { ownkey_checkout_id: checkout.id };
+    const sub = subscription(renewal.sub, { amount: 3900, metadata });
+    providers.subs.set(renewal.sub, sub);
+    // Polar gives the customer it creates here the typed email and the external ID of the checkout.
+    const customer = {
+      customerId: `pcus_shared_${renewal.sub}`,
+      email: "typed@example.com",
+      externalId: checkout.customer_id,
+    };
+    await deliverPolar(
+      world.connection,
+      event("order.paid", order(renewal.order, { ...customer, subscription: sub, metadata })),
+    );
+    const linked = () =>
+      rows(
+        "SELECT customer_id FROM customer_accounts WHERE connection_id = ? AND external_customer_id = ?",
+        world.connection,
+        customer.customerId,
+      );
+    const payer = (orderId: string) =>
+      rows(
+        "SELECT customer_id, license_id FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+        world.connection,
+        orderId,
+      );
+    const renewed = [{ customer_id: checkout.customer_id, license_id: licenseId }];
+    expect(await payer(renewal.order)).toEqual(renewed);
+    expect(await linked()).toEqual([{ customer_id: checkout.customer_id }]);
+
+    const bought = ids();
+    await deliverPolar(
+      world.connection,
+      event("order.paid", order(bought.order, { ...customer, subscription: null })),
+    );
+    const license = await licenseOfOrder(world.seller.sellerId, bought.order);
+    expect(await rows("SELECT id, email FROM customers WHERE id = ?", license.customer_id)).toEqual(
+      [{ id: expect.any(String), email: customer.email }],
+    );
+    expect(await rows('SELECT "to" FROM emails WHERE license_id = ?', license.id)).toEqual([
+      { to: customer.email },
+    ]);
+    expect(await payer(bought.order)).toEqual([
+      { customer_id: license.customer_id, license_id: license.id },
+    ]);
+    expect(await linked()).toEqual([{ customer_id: license.customer_id }]);
+
+    const cycle = ids();
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(cycle.order, {
+          ...customer,
+          subscription: sub,
+          metadata,
+          reason: "subscription_cycle",
+          createdAt: "2028-03-20T00:00:00Z",
+        }),
+      ),
+    );
+    expect(await payer(cycle.order)).toEqual(renewed);
+    expect(await linked()).toEqual([{ customer_id: license.customer_id }]);
+  });
+
+  it("links a Polar customer only to the buyer with its email or external ID", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const checkout = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const id = ids();
+    const metadata = { ownkey_checkout_id: checkout.id };
+    const sub = subscription(id.sub, { amount: 3900, metadata });
+    providers.subs.set(id.sub, sub);
+    const customerId = `pcus_before_${id.sub}`;
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(id.order, { subscription: sub, metadata, email: id.email, customerId }),
+      ),
+    );
+    expect(
+      await rows(
+        "SELECT customer_id, license_id FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+        world.connection,
+        id.order,
+      ),
+    ).toEqual([{ customer_id: checkout.customer_id, license_id: licenseId }]);
+    expect(
+      await rows(
+        "SELECT customer_id FROM customer_accounts WHERE external_customer_id = ?",
+        customerId,
+      ),
+    ).toEqual([]);
+  });
+
   it("renews the same key from paid_until, moves the next charge there, and cancels the other subscription (rule-10)", async () => {
     const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
     const lsSub = await lsSubscription(licenseId, "active", false, "2027-05-01T00:00:00.000Z");

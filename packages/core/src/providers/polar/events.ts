@@ -149,6 +149,8 @@ interface Scope {
   notices?: boolean;
   graceColumns?: GraceSnapshotColumns;
   salesOnly?: boolean;
+  /** The customer whose checkout or license the order pays for. */
+  buyer?: SQL;
 }
 
 interface PlanRef {
@@ -632,18 +634,21 @@ function salesOnlySubscriptionRecords(
   ];
 }
 
+/**
+ * The external ID and the link name who first paid as this Polar customer. Polar reuses it for
+ * everyone who types its email, so the email decides when the order has one.
+ */
 function customerOf(s: Scope, c: z.output<typeof polarCustomer>): SQL {
   const mail = email(c.email);
   const byExternal =
     c.external_id && /^cus_[0-9a-z]{1,40}$/.test(c.external_id)
       ? sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND id = ${c.external_id})`
       : sql`NULL`;
-  const byAccount = linkedCustomerId(s, c.id);
-  const byEmail =
+  const found =
     mail === null
-      ? sql`NULL`
+      ? sql`${byExternal}, ${linkedCustomerId(s, c.id)}`
       : sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND email = ${mail})`;
-  return sql`coalesce(${byExternal}, ${byAccount}, ${byEmail})`;
+  return sql`coalesce(${s.buyer ?? sql`NULL`}, ${found})`;
 }
 
 async function resolveHostedRecipient(
@@ -699,9 +704,13 @@ function customerRecords(
     statement(
       s.d1,
       sql`INSERT INTO customer_accounts (id, seller_id, customer_id, connection_id, external_customer_id, created_at, updated_at)
-        SELECT ${newId("cac")}, ${s.sellerId}, ${customerId}, ${s.connectionId}, ${c.id}, ${s.now}, ${s.now}
-        WHERE ${customerId} IS NOT NULL
-        ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
+        SELECT ${newId("cac")}, ${s.sellerId}, id, ${s.connectionId}, ${c.id}, ${s.now}, ${s.now}
+        FROM customers WHERE seller_id = ${s.sellerId} AND id = ${customerId}
+          AND (${mail} IS NULL OR email = ${mail} OR id = ${c.external_id ?? null})
+        ON CONFLICT (connection_id, external_customer_id) DO UPDATE
+          SET customer_id = excluded.customer_id, updated_at = excluded.updated_at
+          WHERE customer_accounts.customer_id <> excluded.customer_id AND EXISTS (
+            SELECT 1 FROM customers WHERE id = excluded.customer_id AND email = ${mail})`,
     ),
     ...fillCustomerCountry(
       s,
@@ -898,7 +907,7 @@ async function checkoutTaxBehavior(
 async function orderPaid(
   ctx: OpContext,
   connection: ConnectionRow,
-  s: Scope,
+  scope: Scope,
   reported: PolarOrder,
 ) {
   if (!reported.paid) return { statements: [], followUp: null };
@@ -909,7 +918,7 @@ async function orderPaid(
     email(reported.customer.email) === null
       ? {
           ...reported,
-          customer: await resolveHostedRecipient(ctx, connection, s, reported.customer),
+          customer: await resolveHostedRecipient(ctx, connection, scope, reported.customer),
         }
       : reported;
   const paidAt = isoOf(order.created_at);
@@ -919,6 +928,16 @@ async function orderPaid(
   const metered = order.billing_reason === "subscription_meter_cycle";
   const orderKind = paymentKinds.get(order.billing_reason);
   const ofSubscription = (cycle || upgrade || metered) && order.subscription_id !== null;
+  const known =
+    ofSubscription && order.subscription_id !== null
+      ? sql`(SELECT customer_id FROM licenses
+          WHERE id = ${licenseOfSubscription(connection.id, order.subscription_id)})`
+      : sql`${checkout?.customerId ?? null}`;
+  const s: Scope = {
+    ...scope,
+    buyer: sql`coalesce((SELECT customer_id FROM payments
+      WHERE connection_id = ${connection.id} AND external_payment_id = ${order.id}), ${known})`,
+  };
   const sold =
     renewalCheckout && !ofSubscription
       ? null
