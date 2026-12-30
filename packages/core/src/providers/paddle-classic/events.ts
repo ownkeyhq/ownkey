@@ -359,19 +359,22 @@ async function applyCheckoutAlert(
   }
   // The buyer's browser can open any Paddle plan with this checkout's passthrough.
   const planId = event.subscription_plan_id;
-  const [mapped] = await ctx.db
-    .select({ planId: providerPrices.externalPriceId })
-    .from(providerPrices)
-    .where(
-      and(
-        eq(providerPrices.connectionId, connectionId),
-        eq(providerPrices.kind, "new"),
-        eq(providerPrices.planId, checkout.planId),
-      ),
-    )
-    .limit(1);
-  if (planId !== undefined && mapped?.planId && mapped.planId !== planId) {
-    throw new PermanentError(`Paddle Classic plan ${planId} is not the plan of its checkout`);
+  if (planId !== undefined) {
+    const [mapped] = await ctx.db
+      .select({ id: providerPrices.id })
+      .from(providerPrices)
+      .where(
+        and(
+          eq(providerPrices.connectionId, connectionId),
+          eq(providerPrices.kind, "new"),
+          eq(providerPrices.planId, checkout.planId),
+          eq(providerPrices.externalPriceId, planId),
+        ),
+      )
+      .limit(1);
+    if (!mapped) {
+      throw new PermanentError(`Paddle Classic plan ${planId} is not the plan of its checkout`);
+    }
   }
   const license = sql`(SELECT id FROM licenses WHERE seller_id = ${sellerId} AND id = ${checkout.licenseId})`;
   const paid = event.alert_name === "subscription_payment_succeeded";

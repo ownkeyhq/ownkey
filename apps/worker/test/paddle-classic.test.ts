@@ -2473,7 +2473,30 @@ it("renews nothing when a Classic checkout for another plan names the checkout",
       error: "Paddle Classic plan 590002 is not the plan of its checkout",
     });
   }
-  await world.deliver({ ...paid, alert_id: "803", subscription_plan_id: classicPlan });
+
+  const payment = { ...paid, subscription_plan_id: classicPlan };
+  await db
+    .update(providerPrices)
+    .set({ externalPriceId: "580001" })
+    .where(eq(providerPrices.externalPriceId, classicPlan));
+  await world.deliver({ ...payment, alert_id: "803" });
+  expect(await renewalRecords(world)).toEqual(before);
+  const restored = await api(
+    world.seller.admin,
+    "POST",
+    `/v1/plans/${world.plan.id}/provider-prices`,
+    {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 4900,
+      currency: "USD",
+      interval: "year",
+      interval_count: 1,
+      external_price_id: classicPlan,
+    },
+  );
+  expect(restored.status, restored.text).toBe(200);
+  await world.deliver({ ...payment, alert_id: "804" });
   expect(await renewalRecords(world)).toMatchObject({
     payments: [{ kind: "renewal", amount: 1417, checkoutId: link?.id }],
     checkouts: [{ status: "paid" }],
