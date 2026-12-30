@@ -53,7 +53,9 @@ export function Usage() {
       ) : usage.data ? (
         <>
           <Subscription tier={usage.data.tier} />
-          {usage.data.tier === "trial" || usage.data.tier === "inactive" ? <TrialLimits /> : null}
+          {usage.data.tier === "trial" || usage.data.tier === "inactive" ? (
+            <TrialLimits ended={usage.data.tier === "inactive"} />
+          ) : null}
           <StorageBar usage={usage.data} />
           <ProductStorage usage={usage.data.products} />
         </>
@@ -178,14 +180,14 @@ function Subscription({ tier }: { tier: StorageUsage["tier"] }) {
   );
 }
 
-function TrialLimits() {
+function TrialLimits({ ended }: { ended: boolean }) {
   const limits = useOp("hostedBilling.trialLimits", {}).data?.limits;
   if (!limits) return null;
   const { licenses, license_limit, event_bytes, event_byte_limit, requests_per_minute } = limits;
   const count = (value: number) => value.toLocaleString("en");
   const licensesFull = licenses >= license_limit;
-  // An event can be up to 1 MB, so the last megabyte already refuses some.
-  const eventsFull = event_bytes > event_byte_limit - 1_000_000;
+  // Most events are smaller than 10 KB.
+  const eventsFull = event_bytes > event_byte_limit - 10_000;
   return (
     <Section title="Trial limits">
       <Rows
@@ -206,7 +208,7 @@ function TrialLimits() {
             value: (
               <Limit
                 full={eventsFull}
-                text="Your payment provider sends new events again later. In Lemon Squeezy, resend them yourself."
+                text="Space frees up through the day, and your payment provider sends refused events again. In Lemon Squeezy, resend them from its webhook settings."
               >
                 {storageSize(event_bytes)} of {storageSize(event_byte_limit)} a day
               </Limit>
@@ -218,9 +220,15 @@ function TrialLimits() {
           },
         ]}
       />
-      <p className="mt-3 text-[13px] text-muted">
-        A paid plan lifts these limits. To start one during the trial, write to{" "}
-        <a href="mailto:support@ownkey.dev">support@ownkey.dev</a>.
+      <p className="ok-text-links mt-3 text-[13px] text-muted">
+        A paid plan lifts these limits.
+        {ended ? null : (
+          <>
+            {" "}
+            To start one during the trial, write to{" "}
+            <a href="mailto:support@ownkey.dev">support@ownkey.dev</a>.
+          </>
+        )}
       </p>
     </Section>
   );
@@ -230,9 +238,11 @@ function Limit(props: { full: boolean; text: string; children: React.ReactNode }
   if (!props.full) return <span className="tabular-nums">{props.children}</span>;
   return (
     <>
-      <span className="tabular-nums">{props.children}</span>{" "}
-      <Status tone="warn">Limit reached</Status>
-      <span className="block text-[13px] text-muted">{props.text}</span>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="tabular-nums">{props.children}</span>
+        <Status tone="warn">Limit reached</Status>
+      </span>
+      <span className="mt-1 block text-[13px] text-muted">{props.text}</span>
     </>
   );
 }

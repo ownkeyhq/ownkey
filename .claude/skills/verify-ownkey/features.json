@@ -294,7 +294,7 @@
       "proof": [
         "text=/10,240 of 10,000/",
         "text=/Payments still create licenses/",
-        "text=/sends new events again later/"
+        "text=/sends refused events again/"
       ],
       "seller": "empty",
       "code": [
