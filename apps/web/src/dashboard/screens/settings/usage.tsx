@@ -197,7 +197,11 @@ function TrialLimits({ ended }: { ended: boolean }) {
             value: (
               <Limit
                 full={licensesFull}
-                text="Payments still create licenses. The API and imports cannot add more."
+                text={
+                  licensesFull
+                    ? "Payments still create licenses. The API and imports cannot add more."
+                    : undefined
+                }
               >
                 {count(licenses)} of {count(license_limit)}
               </Limit>
@@ -208,7 +212,7 @@ function TrialLimits({ ended }: { ended: boolean }) {
             value: (
               <Limit
                 full={eventsFull}
-                text="Space frees up through the day, and your payment provider sends refused events again. In Lemon Squeezy, resend them from its webhook settings."
+                text="Space frees up through the day. Your payment provider sends refused events again, but in Lemon Squeezy you resend them from its webhook settings."
               >
                 {storageSize(event_bytes)} of {storageSize(event_byte_limit)} a day
               </Limit>
@@ -234,15 +238,14 @@ function TrialLimits({ ended }: { ended: boolean }) {
   );
 }
 
-function Limit(props: { full: boolean; text: string; children: React.ReactNode }) {
-  if (!props.full) return <span className="tabular-nums">{props.children}</span>;
+function Limit(props: { full: boolean; text: string | undefined; children: React.ReactNode }) {
   return (
     <>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="tabular-nums">{props.children}</span>
-        <Status tone="warn">Limit reached</Status>
+        {props.full && <Status tone="warn">Limit reached</Status>}
       </span>
-      <span className="mt-1 block text-[13px] text-muted">{props.text}</span>
+      {props.text && <span className="mt-1 block text-[13px] text-muted">{props.text}</span>}
     </>
   );
 }

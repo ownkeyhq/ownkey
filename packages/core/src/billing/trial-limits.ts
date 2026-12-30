@@ -88,12 +88,6 @@ export async function trialEventLimit(d1: D1Database, sellerId: string, body: st
   };
 }
 
-/** Takes the allowance for an event that is not stored itself. False when it does not fit. */
-export async function takeTrialEvent(d1: D1Database, sellerId: string, body: string, now: Date) {
-  const limit = await trialEventLimit(d1, sellerId, body, now);
-  return limit === null || (await limit.take(limit.fits).run()).meta.changes === 1;
-}
-
 export const trialLimitsSchema = z.object({
   limits: z
     .object({

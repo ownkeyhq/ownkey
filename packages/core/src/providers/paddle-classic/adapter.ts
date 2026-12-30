@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { afterOrder } from "../../billing/follow-up";
-import { takeTrialEvent, trialEventRefusal } from "../../billing/trial-limits";
+import { trialEventRefusal } from "../../billing/trial-limits";
 import { type ConnectionRow, subscriptions } from "../../db/schema";
 import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
 import { enqueueEmails } from "../../emails/service";
@@ -260,7 +260,7 @@ export const paddleClassicAdapter: ProviderAdapter = {
       type: "application/x-www-form-urlencoded",
       refusal: "Expected a Paddle Classic form body",
     },
-    accept: async ({ raw, secret, connection, d1, now }) => {
+    accept: async ({ raw, secret, connection, d1 }) => {
       const fields = secret === null ? null : await authenticatePaddleClassic(raw, secret);
       if (!fields) {
         return {
@@ -273,9 +273,8 @@ export const paddleClassicAdapter: ProviderAdapter = {
       const event = parsePaddleClassicAlert(fields);
       if (!event) {
         if (isUnrelatedPaddleClassicAlert(fields)) {
-          if (!(await takeTrialEvent(d1, connection.sellerId, raw, now))) return trialEventRefusal;
-          await savePaddleClassicOneOffReceipt(d1, connection, fields);
-          return { kind: "acknowledge" };
+          const saved = await savePaddleClassicOneOffReceipt(d1, connection, fields, raw);
+          return saved ? { kind: "acknowledge" } : trialEventRefusal;
         }
         return {
           kind: "refuse",
