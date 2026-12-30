@@ -773,11 +773,11 @@ describe("public forwarding", () => {
       forwarded: client,
     });
     expect(accepted.status).toBe(200);
-    expect(forwarded.PUBLIC_IP_LIMIT.limit.mock.calls.slice(1)).toEqual(
+    expect(forwarded.PUBLIC_IP_LIMIT.limit.mock.calls).toEqual(
       clientDirect.PUBLIC_IP_LIMIT.limit.mock.calls,
     );
-    expect(forwarded.PUBLIC_IP_LIMIT.limit.mock.calls).not.toContainEqual(
-      direct.PUBLIC_IP_LIMIT.limit.mock.calls[0],
+    expect(forwarded.PUBLIC_IP_LIMIT.limit.mock.calls).not.toEqual(
+      direct.PUBLIC_IP_LIMIT.limit.mock.calls,
     );
     expect(forwarded.PUBLIC_KEY_LIMIT.limit.mock.calls).toEqual(
       direct.PUBLIC_KEY_LIMIT.limit.mock.calls,
@@ -810,14 +810,10 @@ describe("public forwarding", () => {
     });
     await update("rest", limits, { key: other.key, trustedKey: other.key, forwarded: client });
     const ips = limits.PUBLIC_IP_LIMIT.limit.mock.calls;
-    // A proxied request also counts the client before it counts the proxy.
-    const [viaProxy, own, viaProxyAgain, ...rest] = ips;
-    const [ownAgain, direct, sameNetwork, otherNetwork, ...mapped] = rest;
-    expect(viaProxyAgain).toEqual(viaProxy);
-    expect(viaProxy).not.toEqual(own);
-    expect([ownAgain, direct, sameNetwork]).toEqual(Array(3).fill(own));
-    expect(otherNetwork).not.toEqual(own);
-    expect(mapped.slice(0, 2)).toEqual(mapped.slice(2));
+    expect(ips).toHaveLength(7);
+    expect(ips.slice(0, 4)).toEqual(Array(4).fill(ips[0]));
+    expect(ips[4]).not.toEqual(ips[0]);
+    expect(ips[5]).toEqual(ips[6]);
     const proxies = limits.PUBLIC_PROXY_LIMIT.limit.mock.calls;
     expect(proxies.slice(0, 3)).toEqual(Array(3).fill(proxies[0]));
     expect(proxies[3]).not.toEqual(proxies[0]);
@@ -850,7 +846,7 @@ describe("public forwarding", () => {
 
   it.each([
     { bucket: "ip", calls: [1, 0, 0] },
-    { bucket: "key", calls: [2, 1, 1] },
+    { bucket: "key", calls: [1, 1, 1] },
   ] as const)("returns 429 when the $bucket bucket denies", async ({ bucket, calls }) => {
     const { key } = await issueProxy((await seedSeller()).admin);
     const limits = limiters(bucket);
@@ -925,8 +921,11 @@ describe("public forwarding", () => {
         PUBLIC_IP_LIMIT: counted(5),
         PUBLIC_PROXY_LIMIT: counted(10),
       };
+      // Direct requests of the client count too.
+      for (let i = 0; i < 3; i++) await update("rest", limits, { ip: "2001:db8:3::1" });
       for (let i = 0; i < 20; i++) await send(limits, `2001:db8:3::${i + 1}`);
       expect((await send(limits, "2001:db8:3::1")).status).toBe(429);
+      expect(limits.PUBLIC_PROXY_LIMIT.limit).toHaveBeenCalledTimes(2);
       expect((await send(limits, client)).status).not.toBe(429);
     }
   });

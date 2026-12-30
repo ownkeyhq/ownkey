@@ -308,6 +308,7 @@ async function registeredProxyHash(
 
 export function publicOpContext(c: Context<AppEnv>, allowProxyIdentity = false): OpContext {
   const ctx = opContext(c, { sellerId: "", scope: "public", apiKeyId: "" });
+  let counted: string | null = null;
   const resolveAdmission = async () => {
     const direct = { ip: connectionIp(c), proxySellerId: null };
     const ip = forwardedIp(c);
@@ -317,7 +318,9 @@ export function publicOpContext(c: Context<AppEnv>, allowProxyIdentity = false):
     const hash = await registeredProxyHash(c, key);
     if (hash === null) return direct;
     // One client must not use up the limit that everyone behind the proxy shares.
-    await requireRateLimit(c, "ip", `proxy:${ip ?? direct.ip ?? "unknown"}`);
+    const client = ip ?? direct.ip ?? "unknown";
+    await requireRateLimit(c, "ip", client);
+    counted = client;
     await requireRateLimit(c, "proxy", hash);
     try {
       const { auth, touch } = await authenticate(ctx.db, key, ctx.keyMode, ctx.now());
@@ -336,6 +339,8 @@ export function publicOpContext(c: Context<AppEnv>, allowProxyIdentity = false):
   const admit = () => (admission ??= resolveAdmission());
   return {
     ...ctx,
+    rateLimit: async (bucket, key) =>
+      (bucket === "ip" && key === counted) || (await ctx.rateLimit(bucket, key)),
     publicClientIp: async () => (await admit()).ip,
     ...(allowProxyIdentity ? { proxySellerId: async () => (await admit()).proxySellerId } : {}),
   };
