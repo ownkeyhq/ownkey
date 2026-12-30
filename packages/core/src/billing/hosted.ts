@@ -120,7 +120,8 @@ export async function hostedBillingCheckout(ctx: OpContext, checkPayment: boolea
   if (!ctx.hostedPolar || !account) throw billingUnavailable();
   const state = await status(ctx, account);
   const returnUrl = ctx.appOrigin + hostedBillingPath;
-  if (checkPayment && state.state === "subscribed") return { url: returnUrl };
+  // Another tab may still show the offer after the payment.
+  if (state.state === "subscribed") return { url: returnUrl };
   if (!["subscribe", "checkout_open", "custom"].includes(state.state)) throw billingUnavailable();
   await billingRateLimit(ctx);
   const sellerId = ctx.auth.sellerId;

@@ -292,7 +292,9 @@ it("reuses one payable checkout under concurrent requests and grants storage onl
     tier: "start",
     storage_limit_bytes: 25_000_000_000,
   });
-  expect((await owner.billing("checkout")).status).toBe(404);
+  expect(await (await owner.billing("checkout")).json()).toEqual({
+    url: `${env.APP_ORIGIN}/settings/usage`,
+  });
   expect(
     await (await owner.billing("portal", { ...enabled, SELLER_SIGNUP_ENABLED: "false" })).json(),
   ).toEqual({
@@ -365,7 +367,9 @@ it("sells a plan during the trial, and gives the rest of the trial back when it 
   expect(await read("hostedBilling.get")).toEqual({ state: "subscribed", payment_due: false });
   expect(await read("releases.storageUsage")).toMatchObject({ tier: "start" });
   expect(await limited()).toBe(false);
-  expect((await owner.billing("checkout")).status).toBe(404);
+  expect(await (await owner.billing("checkout")).json()).toEqual({
+    url: `${env.APP_ORIGIN}/settings/usage`,
+  });
   await notify({ ...polar.subscription, modified_at: dayAt(2), cancel_at_period_end: true });
   expect(await owner.plan()).toBe("start");
   expect(polar.writes).toHaveLength(1);
