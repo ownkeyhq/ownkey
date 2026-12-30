@@ -2763,6 +2763,47 @@
       "writes": true
     },
     {
+      "id": "imports-edd-run-limited",
+      "title": "Continue an EDD import after a request limit",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [{ "fixture": "edd-envelope" }]
+        },
+        { "click": "role=dialog >> role=button[name=\"Upload\"s]" },
+        { "wait": "role=dialog >> role=button[name=\"Run import\"s]" },
+        {
+          "respond": "**/app/ops/imports.edd.{run,status}",
+          "with": [
+            {
+              "status": 429,
+              "body": {
+                "error": {
+                  "code": "rate_limited",
+                  "message": "The free trial allows 1,200 requests a minute; try again in a minute."
+                }
+              }
+            }
+          ]
+        },
+        { "click": "role=dialog >> role=button[name=\"Run import\"s]" }
+      ],
+      "proof": [
+        "role=dialog >> role=button[name=\"Continue import\"s]",
+        "role=dialog >> role=alert >> text=/1,200 requests a minute/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
       "id": "imports-edd-plan-retry",
       "title": "Try a failed EDD preflight again on the same job",
       "path": "/settings/imports?source=con_verifyedd",
