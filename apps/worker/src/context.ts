@@ -137,7 +137,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     cache: typeof caches === "undefined" ? null : caches.default,
     waitUntil: (promise) => c.executionCtx.waitUntil(promise),
     events: c.env.EVENTS,
-    clientIp: c.req.header("cf-connecting-ip") ?? null,
+    clientIp: connectionIp(c),
     rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
     verifyBuyerSignIn: (email) => verifyLinkRequest(c, "buyer_signin", email),
     reportLinkFailure: linkFailureReporter(c, "sign-in"),
@@ -196,7 +196,7 @@ export async function verifyLinkRequest(
   if (!secret) throw new Refusal("misconfigured", "Verification is unavailable", 503);
   const origin = action === "buyer_signin" ? c.env.API_ORIGIN : c.env.APP_ORIGIN;
   if (token.length <= 2048) {
-    const ip = connectionIp(c);
+    const ip = c.req.header("cf-connecting-ip");
     try {
       const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
         method: "POST",
@@ -266,14 +266,23 @@ function canonicalIp(address: string): string | null {
   return [high >> 8, high & 255, low >> 8, low & 255].join(".");
 }
 
+/** One client usually has a whole IPv6 /64, so its addresses share a rate limit. */
+function limitedAs(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const [head = [], tail = []] = ip.split("::").map((part) => part.split(":").filter(Boolean));
+  const zeros = Array(Math.max(0, 8 - head.length - tail.length)).fill("0");
+  return `${[...head, ...zeros, ...tail].slice(0, 4).join(":")}::/64`;
+}
+
+/** The connecting client for rate limits. */
 export function connectionIp(c: Context<AppEnv>): string | null {
   const ip = c.req.header("cf-connecting-ip");
-  return ip === undefined ? null : (canonicalIp(ip) ?? ip);
+  return ip === undefined ? null : limitedAs(canonicalIp(ip) ?? ip);
 }
 
 function forwardedIp(c: Context<AppEnv>): string | null {
-  const ip = c.req.header("x-ownkey-client-ip");
-  return ip === undefined ? null : canonicalIp(ip);
+  const ip = canonicalIp(c.req.header("x-ownkey-client-ip") ?? "");
+  return ip === null ? null : limitedAs(ip);
 }
 
 async function requireRateLimit(c: Context<AppEnv>, bucket: "ip" | "proxy", key: string) {
@@ -307,6 +316,8 @@ export function publicOpContext(c: Context<AppEnv>, allowProxyIdentity = false):
     if (key === null || (ip === null && !identifyProxy)) return direct;
     const hash = await registeredProxyHash(c, key);
     if (hash === null) return direct;
+    // One client must not use up the limit that everyone behind the proxy shares.
+    await requireRateLimit(c, "ip", `proxy:${ip ?? direct.ip ?? "unknown"}`);
     await requireRateLimit(c, "proxy", hash);
     try {
       const { auth, touch } = await authenticate(ctx.db, key, ctx.keyMode, ctx.now());
@@ -344,7 +355,10 @@ export const secretKeyAuth =
       secretsOf(c.env);
       const key = bearerKey(c.req.header("authorization"));
       const hash = proxy && key !== null ? await registeredProxyHash(c, key, proxy) : null;
-      if (hash !== null) await requireRateLimit(c, "proxy", hash);
+      if (hash !== null) {
+        await requireRateLimit(c, "ip", forwardedIp(c) ?? connectionIp(c) ?? "unknown");
+        await requireRateLimit(c, "proxy", hash);
+      }
       const { auth, touch } = await authenticate(
         drizzle(c.env.DB),
         key,
@@ -354,7 +368,6 @@ export const secretKeyAuth =
       if (auth.scope === "proxy") {
         if (hash === null) throw new Refusal("forbidden", "This endpoint needs a seller key", 403);
         c.header("Cache-Control", "no-store");
-        await requireRateLimit(c, "ip", forwardedIp(c) ?? connectionIp(c) ?? "unknown");
       } else if (proxy === "eddLegacy") {
         throw new Refusal("forbidden", "This endpoint needs the registered proxy", 403);
       }
