@@ -1075,6 +1075,31 @@ describe("the customer account", () => {
     const renew = await api(token, "POST", `/v1/account/licenses/${license.id}/renew`);
     expect(renew.status).toBe(409);
   });
+
+  it("limits how often one buyer makes Ownkey call the payment provider", async () => {
+    const token = await embedToken(license.customer_id);
+    const payment = await env.DB.prepare("SELECT id FROM payments WHERE license_id = ?")
+      .bind(license.id)
+      .first<string>("id");
+    const used = new Map<string, number>();
+    const limiter = vi.spyOn(env.PUBLIC_KEY_LIMIT, "limit").mockImplementation(async ({ key }) => {
+      used.set(key, (used.get(key) ?? 0) + 1);
+      return { success: (used.get(key) ?? 0) <= 2 };
+    });
+    const requests = () => vi.mocked(fetch).mock.calls.length;
+    try {
+      const manage = () => api(token, "POST", `/v1/account/licenses/${license.id}/manage`);
+      expect([(await manage()).status, (await manage()).status]).toEqual([200, 200]);
+      const before = requests();
+      expect((await manage()).body.error?.code).toBe("rate_limited");
+      expect(
+        (await api(token, "POST", `/v1/account/payments/${payment}/receipt-link`)).body.error?.code,
+      ).toBe("rate_limited");
+      expect(requests()).toBe(before);
+    } finally {
+      limiter.mockRestore();
+    }
+  });
 });
 
 describe("renewal eligibility in the customer account", () => {

@@ -170,6 +170,9 @@ each operation's input. It supplies the brand from the route. Allowed operations
 | `account.renew` | `{license}` |
 | `account.manageSubscription` | `{license, return_url?, page?}`, a same-origin return URL if supplied, and one of the subscription's `manage_pages` |
 
+One customer can open `account.manageSubscription` and receipts that come from the provider 60 times
+a minute in total. After that they reply HTTP 429 `rate_limited`.
+
 Copied Lemon Squeezy receipts open from private storage through a temporary Ownkey URL, including
 after the connection closes. Until a receipt is copied, an open connection can still return its
 stored Lemon Squeezy link. Before closing a connection, complete the [receipt archive check](runbooks/receipt-backfill.md).
