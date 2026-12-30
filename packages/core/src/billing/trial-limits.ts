@@ -5,6 +5,7 @@ import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
+import { storageClock } from "../releases/quota";
 
 /** The Worker's TRIAL_SELLER_LIMIT binding enforces this one. */
 export const trialRequestsPerMinute = 1_200;
@@ -15,14 +16,14 @@ export const trialEventBytes = 100_000_000;
 const minEventBytes = 4_000;
 
 const paidPlan =
-  "A paid plan lifts this limit: open Plan and usage in the dashboard or write to support@ownkey.dev.";
+  "A paid plan lifts this limit: the account owner can start one in Plan and usage in the dashboard.";
 
-/** The free trial, and a trial that ended without a payment. */
+/** A running trial without a plan, and a trial that ended without a payment. */
 function onTrial(sellerId: string): SQL {
   return sql`EXISTS (SELECT 1 FROM sellers s WHERE s.id = ${sellerId} AND s.plan IS NULL
-    AND s.trial_ends_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM seller_hosted_billing b
-      WHERE b.seller_id = s.id
-        AND b.subscription_status NOT IN ('incomplete', 'incomplete_expired', 'trialing')))`;
+    AND s.trial_ends_at IS NOT NULL AND (s.trial_ends_at > ${storageClock}
+      OR NOT EXISTS (SELECT 1 FROM seller_hosted_billing b WHERE b.seller_id = s.id
+        AND b.subscription_status NOT IN ('incomplete', 'incomplete_expired', 'trialing'))))`;
 }
 
 export async function isOnTrial(d1: D1Database, sellerId: string): Promise<boolean> {
@@ -37,7 +38,9 @@ export function trialRequestRefusal() {
   );
 }
 
-export const trialLicenseMessage = `The free trial holds up to ${trialLicenses.toLocaleString("en")} licenses. ${paidPlan}`;
+/** Failed imports are recognized by this text, so stored runs keep their reason. */
+export const trialLicenseLimit = `The free trial holds up to ${trialLicenses.toLocaleString("en")} licenses.`;
+export const trialLicenseMessage = `${trialLicenseLimit} ${paidPlan}`;
 
 /** Whether a trial seller has no room for another license. Payment events do not ask. */
 export function trialLicensesFull(sellerId: string): SQL {

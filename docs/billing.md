@@ -62,6 +62,10 @@ the record in the provider's seller dashboard, opened in a new tab, wherever a v
 ## Hosted plans
 
 Ownkey's hosted service uses Polar and starts with a 14-day trial that requires no card.
+The owner can subscribe in **Plan and usage** at any time, during the trial or after it. The first charge
+is made at once and the paid period starts that day, so the rest of the trial is not added to it. An
+unfinished checkout changes nothing: the trial goes on to its date, and the owner can resume the checkout.
+When Polar revokes a subscription before the trial's date, the seller is back in the trial until then.
 The [hosted tier definitions](../packages/core/src/billing/tiers.ts) specify the USD price,
 license threshold, and storage allowance for each paid tier. The yearly price is ten times
 the monthly price. Above Scale 100K the API reports `custom`, priced by agreement. See the
@@ -77,7 +81,7 @@ the monthly price. Above Scale 100K the API reports `custom`, priced by agreemen
 ## Trial limits
 
 A seller on the free trial shares the service within three limits. An ended trial keeps them until the
-seller pays. A paid plan lifts them with the next request, and operator-managed sellers have none.
+seller pays, and they return with a trial that goes on after a revoked subscription. A paid plan lifts them with the next request, and operator-managed sellers have none.
 
 * **Requests:** 1,200 a minute to the API, MCP, and dashboard operations, counted per Cloudflare location. Each
   call of an MCP batch counts. A request over the limit gets HTTP 429 `rate_limited`. License and update
@@ -92,8 +96,8 @@ seller pays. A paid plan lifts them with the next request, and operator-managed 
   on from the same place while its snapshot lasts, 24 hours. A
   payment still creates its license. Existing licenses keep working.
 
-**Plan and usage** shows a trial seller these limits. Checkout for a hosted plan opens when the trial
-ends; during the trial a seller asks support for one.
+**Plan and usage** shows a trial seller these limits, and the owner can subscribe there to lift them. A
+seller with more licenses than the largest tier asks support for a Custom plan.
 
 ## Release storage
 

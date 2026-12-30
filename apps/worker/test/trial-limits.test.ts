@@ -42,6 +42,7 @@ const limited: [string, Status][] = [
   ["a trial", trial],
   ["an ended trial", endedTrial],
   ["an unfinished subscription", { ...trial, subscription: "incomplete" }],
+  ["a trial with a revoked subscription", { ...trial, subscription: "canceled" }],
 ];
 
 beforeEach(() => {

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { trialLicenseMessage } from "../billing/trial-limits";
+import { trialLicenseLimit } from "../billing/trial-limits";
 import { importRuns } from "../db/schema";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
@@ -129,7 +129,7 @@ function phasesOf(latest: Run[]): Phase[] {
     }
     if (run.status === "failed" || (run.status === "done" && (run.counts.files_failed ?? 0) > 0)) {
       const failure =
-        (run.error === trialLicenseMessage ? "trial_limit" : report?.failure) ??
+        (run.error?.startsWith(trialLicenseLimit) ? "trial_limit" : report?.failure) ??
         (run.error === "Lemon Squeezy refused the API key"
           ? "unauthorized"
           : run.error?.startsWith("Lemon Squeezy answered ")

@@ -105,7 +105,7 @@ export function Shell({
   }
 
   return (
-    <RoleContext.Provider value={{ canWrite, confirmed }}>
+    <RoleContext.Provider value={{ canWrite, owner: user.role === "owner", confirmed }}>
       <div className="sb-shell">
         <aside className={`sb-desktop border-r border-border bg-plate ${sidebarLayout}`}>
           <Sidebar user={user} onSearch={openPalette} />

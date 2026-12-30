@@ -1,11 +1,12 @@
 import { hostedTierPrice, hostedTiers } from "@ownkey/core/billing/tiers";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import { type Output, op } from "../../api.ts";
 import {
   Empty,
   Page,
+  RoleContext,
   Rows,
   Section,
   Status,
@@ -21,18 +22,24 @@ import { formatBytes } from "../products/format-bytes.ts";
 
 type StorageUsage = Output<"releases.storageUsage">;
 
-function planValue(tier: StorageUsage["tier"]) {
+function Detailed({ children, detail }: { children: ReactNode; detail: string | null }) {
+  return (
+    <>
+      {children}
+      {detail ? <span className="block text-[13px] text-muted">{detail}</span> : null}
+    </>
+  );
+}
+
+function planValue(tier: StorageUsage["tier"], trialEndsAt: string | null) {
   if (tier === "operator_managed") return "Operator managed";
-  if (tier === "trial") return "Trial";
+  if (tier === "trial") {
+    return <Detailed detail={trialEndsAt && `Ends ${formatDate(trialEndsAt)}`}>Trial</Detailed>;
+  }
   if (tier === "inactive") return "Inactive";
   const { name, licenses } = hostedTiers[tier];
   return (
-    <>
-      {name}
-      <span className="block text-[13px] text-muted">
-        Up to {licenses.toLocaleString("en")} valid licenses
-      </span>
-    </>
+    <Detailed detail={`Up to ${licenses.toLocaleString("en")} valid licenses`}>{name}</Detailed>
   );
 }
 
@@ -53,9 +60,7 @@ export function Usage() {
       ) : usage.data ? (
         <>
           <Subscription tier={usage.data.tier} />
-          {usage.data.tier === "trial" || usage.data.tier === "inactive" ? (
-            <TrialLimits ended={usage.data.tier === "inactive"} />
-          ) : null}
+          {usage.data.tier === "trial" || usage.data.tier === "inactive" ? <TrialLimits /> : null}
           <StorageBar usage={usage.data} />
           <ProductStorage usage={usage.data.products} />
         </>
@@ -100,7 +105,8 @@ function Subscription({ tier }: { tier: StorageUsage["tier"] }) {
       void queryClient.invalidateQueries({ queryKey: ["releases.storageUsage"] });
     }
   }, [returnedFromPolar, state]);
-  const plan = { label: "Plan", value: planValue(tier) };
+  const trialEndsAt = account && "trial_ends_at" in account ? account.trial_ends_at : null;
+  const plan = { label: "Plan", value: planValue(tier, trialEndsAt) };
   if (!account || account.state === "unavailable")
     return (
       <Section title="Subscription">
@@ -119,14 +125,11 @@ function Subscription({ tier }: { tier: StorageUsage["tier"] }) {
     });
   }
 
-  let value: React.ReactNode;
+  let value: ReactNode;
   const paymentStatus = checkingPayment
     ? "Waiting for Polar to confirm your payment."
     : "Payment confirmation is pending.";
   switch (account.state) {
-    case "trial":
-      value = `Trial ends ${formatDate(account.ends_at)}`;
-      break;
     case "custom":
       value = <a href="mailto:support@ownkey.dev">Contact us about a Custom plan</a>;
       break;
@@ -151,7 +154,17 @@ function Subscription({ tier }: { tier: StorageUsage["tier"] }) {
           plan,
           {
             label: "Billing",
-            value,
+            value: (
+              <Detailed
+                detail={
+                  subscribe && !checkPayment && trialEndsAt
+                    ? "You pay today and the paid plan starts today. The rest of the trial is not added."
+                    : null
+                }
+              >
+                {value}
+              </Detailed>
+            ),
             action:
               subscribe || account.state === "subscribed" ? (
                 <WriteButton
@@ -180,8 +193,10 @@ function Subscription({ tier }: { tier: StorageUsage["tier"] }) {
   );
 }
 
-function TrialLimits({ ended }: { ended: boolean }) {
+function TrialLimits() {
+  const { owner } = useContext(RoleContext);
   const limits = useOp("hostedBilling.trialLimits", {}).data?.limits;
+  const noCheckout = useOp("hostedBilling.get", {}).data?.state === "unavailable";
   if (!limits) return null;
   const { licenses, license_limit, event_bytes, event_byte_limit, requests_per_minute } = limits;
   const count = (value: number) => value.toLocaleString("en");
@@ -226,19 +241,19 @@ function TrialLimits({ ended }: { ended: boolean }) {
       />
       <p className="ok-text-links mt-3 text-[13px] text-muted">
         A paid plan lifts these limits.
-        {ended ? null : (
+        {noCheckout && !owner ? " The account owner can start one." : null}
+        {noCheckout && owner ? (
           <>
             {" "}
-            To start one during the trial, write to{" "}
-            <a href="mailto:support@ownkey.dev">support@ownkey.dev</a>.
+            To start one, write to <a href="mailto:support@ownkey.dev">support@ownkey.dev</a>.
           </>
-        )}
+        ) : null}
       </p>
     </Section>
   );
 }
 
-function Limit(props: { full: boolean; text: string | undefined; children: React.ReactNode }) {
+function Limit(props: { full: boolean; text: string | undefined; children: ReactNode }) {
   return (
     <>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

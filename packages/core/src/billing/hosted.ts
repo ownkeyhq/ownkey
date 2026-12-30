@@ -23,12 +23,17 @@ export async function hostedBillingReady(db: D1Database) {
   );
 }
 
+const trialEnd = z.iso.datetime().nullable().describe("null when the trial is over");
+
 export const hostedBillingStatusSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("unavailable") }),
-  z.object({ state: z.literal("trial"), ends_at: z.iso.datetime() }),
-  z.object({ state: z.literal("custom") }),
-  z.object({ state: z.literal("checkout_open") }),
-  z.object({ state: z.literal("subscribe"), tier: z.enum(hostedTierIds) }),
+  z.object({ state: z.literal("custom"), trial_ends_at: trialEnd }),
+  z.object({ state: z.literal("checkout_open"), trial_ends_at: trialEnd }),
+  z.object({
+    state: z.literal("subscribe"),
+    tier: z.enum(hostedTierIds),
+    trial_ends_at: trialEnd,
+  }),
   z.object({ state: z.literal("subscribed"), payment_due: z.boolean() }),
 ]);
 
@@ -70,12 +75,11 @@ async function status(
     return { state: "subscribed", payment_due: account.subscription_status === "past_due" };
   }
   if (account.plan !== null) return { state: "unavailable" };
-  if (account.checkout_id) return { state: "checkout_open" };
+  const trialEnds = new Date(account.trial_ends_at);
+  const trial_ends_at = trialEnds > ctx.now() ? trialEnds.toISOString() : null;
+  if (account.checkout_id) return { state: "checkout_open", trial_ends_at };
   if (!ctx.hostedCheckoutEnabled) return { state: "unavailable" };
-  if (Date.parse(account.trial_ends_at) > +ctx.now()) {
-    return { state: "trial", ends_at: new Date(account.trial_ends_at).toISOString() };
-  }
-  return checkoutOffer(ctx);
+  return { ...(await checkoutOffer(ctx)), trial_ends_at };
 }
 
 async function checkoutOffer(ctx: OpContext) {

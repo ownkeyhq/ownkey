@@ -303,6 +303,200 @@
       ]
     },
     {
+      "id": "settings-trial-subscribe",
+      "title": "Offer a plan during the trial",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "steps": [
+        {
+          "respond": "**/app/ops/releases.storageUsage",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "tier": "trial",
+                "storage_limit_bytes": 5000000000,
+                "file_limit_bytes": 1000000000,
+                "committed_bytes": 0,
+                "reserved_bytes": 0,
+                "available_bytes": 5000000000,
+                "products": []
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.trialLimits",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "limits": {
+                  "licenses": 12,
+                  "license_limit": 10000,
+                  "event_bytes": 3400000,
+                  "event_byte_limit": 100000000,
+                  "requests_per_minute": 1200
+                }
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.get",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "state": "subscribe",
+                "tier": "start",
+                "trial_ends_at": "2030-01-15T03:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ],
+      "proof": [
+        "text=\"Ends Jan 15, 2030\"",
+        "text=\"Start · $9/month or $90/year\"",
+        "text=/You pay today/",
+        "role=button[name=\"Subscribe\"s]"
+      ],
+      "seller": "empty",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "packages/core/src/billing/hosted.ts"
+      ]
+    },
+    {
+      "id": "settings-trial-checkout-started",
+      "title": "Resume an unpaid checkout during the trial",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "steps": [
+        {
+          "respond": "**/app/ops/releases.storageUsage",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "tier": "trial",
+                "storage_limit_bytes": 5000000000,
+                "file_limit_bytes": 1000000000,
+                "committed_bytes": 0,
+                "reserved_bytes": 0,
+                "available_bytes": 5000000000,
+                "products": []
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.trialLimits",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "limits": {
+                  "licenses": 12,
+                  "license_limit": 10000,
+                  "event_bytes": 3400000,
+                  "event_byte_limit": 100000000,
+                  "requests_per_minute": 1200
+                }
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.get",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "state": "checkout_open",
+                "trial_ends_at": "2030-01-15T03:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ],
+      "proof": [
+        "text=\"Ends Jan 15, 2030\"",
+        "text=\"Checkout started\"",
+        "text=/You pay today/",
+        "role=button[name=\"Resume checkout\"s]"
+      ],
+      "seller": "empty",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "packages/core/src/billing/hosted.ts"
+      ]
+    },
+    {
+      "id": "settings-trial-support-role",
+      "title": "Send a member who cannot subscribe to the account owner",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "steps": [
+        {
+          "respond": "**/app/ops/releases.storageUsage",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "tier": "trial",
+                "storage_limit_bytes": 5000000000,
+                "file_limit_bytes": 1000000000,
+                "committed_bytes": 0,
+                "reserved_bytes": 0,
+                "available_bytes": 5000000000,
+                "products": []
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.trialLimits",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "limits": {
+                  "licenses": 12,
+                  "license_limit": 10000,
+                  "event_bytes": 3400000,
+                  "event_byte_limit": 100000000,
+                  "requests_per_minute": 1200
+                }
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.get",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "state": "unavailable"
+              }
+            }
+          ]
+        }
+      ],
+      "proof": ["text=/The account owner can start one/"],
+      "seller": "empty",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "packages/core/src/billing/hosted.ts"
+      ],
+      "role": "support"
+    },
+    {
       "id": "settings-hosted-billing",
       "title": "Show the seller's hosted subscription offer and report a checkout failure",
       "path": "/settings/usage?billing=return",
@@ -311,7 +505,12 @@
       "steps": [
         {
           "respond": "**/app/ops/hostedBilling.get",
-          "with": [{ "status": 200, "body": { "state": "subscribe", "tier": "scale_100k" } }]
+          "with": [
+            {
+              "status": 200,
+              "body": { "state": "subscribe", "tier": "scale_100k", "trial_ends_at": null }
+            }
+          ]
         },
         {
           "respond": "**/app/ops/hostedBilling.checkout",
@@ -385,7 +584,7 @@
         {
           "respond": "**/app/ops/hostedBilling.get",
           "with": [
-            { "status": 200, "body": { "state": "checkout_open" } },
+            { "status": 200, "body": { "state": "checkout_open", "trial_ends_at": null } },
             {
               "status": 200,
               "after": "text=\"Waiting for Polar to confirm your payment.\"",
