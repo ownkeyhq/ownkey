@@ -57,7 +57,7 @@ function render({ canWrite = true, confirmed = true, revoked = false } = {}) {
       { client },
       createElement(
         RoleContext.Provider,
-        { value: { canWrite, confirmed } },
+        { value: { canWrite, owner: false, confirmed } },
         createElement(TooltipProvider, null, createElement(ApiKeys)),
       ),
     ),

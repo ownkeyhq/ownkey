@@ -177,12 +177,16 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
       refused = await run();
     expect(refused.status, refused.text).toBe(409);
     expect(refused.body.error.code).toBe("trial_license_limit");
-    const status = await api(
-      world.seller.admin,
-      "GET",
-      `/v1/imports?connection=${world.connection}`,
-    );
-    expect(status.text).toContain('"failure":"trial_limit"');
+    const status = () =>
+      api(world.seller.admin, "GET", `/v1/imports?connection=${world.connection}`);
+    expect((await status()).text).toContain('"failure":"trial_limit"');
+    // A run that stopped before the message named the account owner.
+    await env.DB.prepare("UPDATE import_runs SET error = ? WHERE error LIKE 'The free trial%'")
+      .bind(
+        "The free trial holds up to 10,000 licenses. A paid plan lifts this limit: open Plan and usage in the dashboard or write to support@ownkey.dev.",
+      )
+      .run();
+    expect((await status()).text).toContain('"failure":"trial_limit"');
     const total = () =>
       env.DB.prepare("SELECT count(*) AS n FROM licenses WHERE seller_id = ?")
         .bind(sellerId)

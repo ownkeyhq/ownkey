@@ -33,6 +33,9 @@ const enabled: WorkerBindings = {
   HOSTED_POLAR_WEBHOOK_SECRET: secret,
 };
 
+const subscribeToStart = { state: "subscribe", tier: "start", trial_ends_at: null };
+const checkoutOpen = { state: "checkout_open", trial_ends_at: null };
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -198,8 +201,7 @@ async function notify(
   });
 }
 
-it("keeps signup and checkout closed without the flag, and requires the owner of an expired trial", async () => {
-  const active = await seller("owner", dayAt(1));
+it("keeps signup and checkout closed without the flag, and requires the owner of a trial", async () => {
   const owner = await seller();
   const admin = await seller("admin");
   const support = await seller("support");
@@ -211,8 +213,6 @@ it("keeps signup and checkout closed without the flag, and requires the owner of
   expect((await owner.billing("checkout", env)).status).toBe(404);
   expect((await owner.billing("get", closed)).status).toBe(200);
   expect(await (await owner.billing("get", closed)).json()).toEqual({ state: "unavailable" });
-  expect(await (await active.billing("get")).json()).toEqual({ state: "trial", ends_at: dayAt(1) });
-  expect((await active.billing("checkout")).status).toBe(404);
   expect((await managed.billing("checkout")).status).toBe(404);
   expect((await admin.billing("checkout")).status).toBe(404);
   expect((await support.billing("checkout")).status).toBe(403);
@@ -226,7 +226,11 @@ it("reuses one payable checkout under concurrent requests and grants storage onl
   const owner = await seller();
   const other = await seller();
   const polar = fixturePolar(owner.sellerId);
-  expect(await (await owner.billing("get")).json()).toEqual({ state: "subscribe", tier: "start" });
+  expect(await (await owner.billing("get")).json()).toEqual({
+    state: "subscribe",
+    tier: "start",
+    trial_ends_at: null,
+  });
   const responses = await Promise.all([owner.billing("checkout"), owner.billing("checkout")]);
   expect(responses.map(({ status }) => status)).toContain(200);
   expect(responses.every(({ status }) => status === 200 || status === 409)).toBe(true);
@@ -288,7 +292,9 @@ it("reuses one payable checkout under concurrent requests and grants storage onl
     tier: "start",
     storage_limit_bytes: 25_000_000_000,
   });
-  expect((await owner.billing("checkout")).status).toBe(404);
+  expect(await (await owner.billing("checkout")).json()).toEqual({
+    url: `${env.APP_ORIGIN}/settings/usage`,
+  });
   expect(
     await (await owner.billing("portal", { ...enabled, SELLER_SIGNUP_ENABLED: "false" })).json(),
   ).toEqual({
@@ -333,6 +339,82 @@ it("reuses one payable checkout under concurrent requests and grants storage onl
   });
 });
 
+it("sells a plan during the trial, and gives the rest of the trial back when it is revoked", async () => {
+  const owner = await seller("owner", dayAt(10));
+  const polar = fixturePolar(owner.sellerId);
+  const read = async (name: string) => (await owner.call(name)).json<Record<string, unknown>>();
+  const limited = async () => (await read("hostedBilling.trialLimits")).limits !== null;
+  const offer = { ...subscribeToStart, trial_ends_at: dayAt(10) };
+  expect(await read("hostedBilling.get")).toEqual(offer);
+
+  const tabs = await Promise.all([owner.billing("checkout"), owner.billing("checkout")]);
+  expect(tabs.map(({ status }) => status)).toContain(200);
+  expect(await (await owner.billing("checkout")).json()).toEqual({ url: polar.checkoutUrl });
+  expect(polar.writes).toEqual([
+    { path: "/v1/checkouts/", body: expect.objectContaining({ allow_trial: false }) },
+  ]);
+  const unpaid = async () => {
+    expect(await read("hostedBilling.get")).toEqual({ ...checkoutOpen, trial_ends_at: dayAt(10) });
+    expect(await read("releases.storageUsage")).toMatchObject({ tier: "trial" });
+    expect(await limited()).toBe(true);
+  };
+  await unpaid();
+  await notify({ ...polar.subscription, status: "incomplete" }, "subscription.created");
+  await unpaid();
+
+  polar.subscription.modified_at = dayAt(1);
+  await notify(polar.subscription, "subscription.active");
+  expect(await read("hostedBilling.get")).toEqual({ state: "subscribed", payment_due: false });
+  expect(await read("releases.storageUsage")).toMatchObject({ tier: "start" });
+  expect(await limited()).toBe(false);
+  expect(await (await owner.billing("checkout")).json()).toEqual({
+    url: `${env.APP_ORIGIN}/settings/usage`,
+  });
+  await notify({ ...polar.subscription, modified_at: dayAt(2), cancel_at_period_end: true });
+  expect(await owner.plan()).toBe("start");
+  expect(polar.writes).toHaveLength(1);
+
+  await notify(
+    { ...polar.subscription, modified_at: dayAt(3), status: "canceled" },
+    "subscription.revoked",
+  );
+  expect(await read("hostedBilling.get")).toEqual(offer);
+  expect(await read("releases.storageUsage")).toMatchObject({ tier: "trial" });
+  expect(await limited()).toBe(true);
+  expect((await owner.billing("checkout")).status).toBe(200);
+  expect(polar.writes).toHaveLength(2);
+});
+
+it("lets a trial seller over the request limit open Plan and usage and pay", async () => {
+  const owner = await seller("owner", dayAt(10));
+  const polar = fixturePolar(owner.sellerId);
+  const used = new Set<string>();
+  const limiter = vi.spyOn(env.TRIAL_SELLER_LIMIT, "limit").mockImplementation(async ({ key }) => {
+    used.add(key);
+    return { success: true };
+  });
+  expect((await owner.call("brands.list")).status).toBe(200);
+  expect(used.size).toBe(1);
+  limiter.mockImplementation(async ({ key }) => ({ success: !used.has(key) }));
+  expect((await owner.call("brands.list")).status).toBe(429);
+  for (const name of ["releases.storageUsage", "hostedBilling.trialLimits", "hostedBilling.get"]) {
+    expect((await owner.call(name)).status, name).toBe(200);
+  }
+  expect(await (await owner.billing("checkout")).json()).toEqual({ url: polar.checkoutUrl });
+});
+
+it("takes the payment of a checkout that was opened during the trial and finished after it", async () => {
+  const owner = await seller("owner", dayAt(1));
+  const polar = fixturePolar(owner.sellerId);
+  expect((await owner.billing("checkout")).status).toBe(200);
+  vi.setSystemTime(now + 2 * day);
+  expect(await (await owner.billing("get")).json()).toEqual(checkoutOpen);
+  expect(await (await owner.billing("checkout")).json()).toEqual({ url: polar.checkoutUrl });
+  expect((await notify(polar.subscription, "subscription.active")).status).toBe(200);
+  expect(await owner.plan()).toBe("start");
+  expect(polar.writes).toHaveLength(1);
+});
+
 async function createKeys(owner: Awaited<ReturnType<typeof seller>>) {
   const { sellerId } = owner;
   const response = await owner.call("apiKeys.create", { scope: "admin", name: "Synthetic key" });
@@ -364,7 +446,7 @@ it("keeps an open checkout offer and recovers a successful payment even without 
   expect(polar.writes).toEqual([]);
   expect((await owner.billing("checkout")).status).toBe(200);
   await createKeys(owner);
-  expect(await (await owner.billing("get")).json()).toEqual({ state: "checkout_open" });
+  expect(await (await owner.billing("get")).json()).toEqual(checkoutOpen);
   expect(await (await owner.billing("checkout")).json()).toEqual({ url: polar.checkoutUrl });
   expect(await (await owner.billing("checkout", enabled, { check_payment: true })).json()).toEqual({
     url: `${env.APP_ORIGIN}/settings/usage`,
@@ -381,7 +463,7 @@ it("keeps an open checkout offer and recovers a successful payment even without 
   expect(await owner.plan()).toBeNull();
   polar.subscription.checkout_id = matchingCheckout;
   const closed = { ...enabled, SELLER_SIGNUP_ENABLED: "false" };
-  expect(await (await owner.billing("get", closed)).json()).toEqual({ state: "checkout_open" });
+  expect(await (await owner.billing("get", closed)).json()).toEqual(checkoutOpen);
   expect(await (await owner.billing("checkout", closed, { check_payment: true })).json()).toEqual({
     url: `${env.APP_ORIGIN}/settings/usage`,
   });
@@ -474,7 +556,7 @@ it.each([
   });
   expect(await owner.plan()).toBeNull();
   expect(await other.plan()).toBeNull();
-  expect(await (await owner.billing("get")).json()).toEqual({ state: "checkout_open" });
+  expect(await (await owner.billing("get")).json()).toEqual(checkoutOpen);
 
   polar.listSubscriptions(async () => ({ items: [sub], pagination: { max_page: 1 } }));
   expect((await checkPayment()).status).toBe(200);
@@ -510,9 +592,7 @@ it.each([
     expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(200);
     expect(await owner.plan()).toBe(status === "active" ? "start" : null);
     expect(await (await owner.billing("get")).json()).toEqual(
-      status === "active"
-        ? { state: "subscribed", payment_due: false }
-        : { state: "subscribe", tier: "start" },
+      status === "active" ? { state: "subscribed", payment_due: false } : subscribeToStart,
     );
     expect(polar.writes).toHaveLength(1);
   },
@@ -556,7 +636,7 @@ it.each(["confirmed", "open", "retired"] as const)(
       expect(result.status).toBe(502);
       expect(await result.json()).toMatchObject({ error: { code: "provider_error" } });
       expect(await (await owner.billing("get")).json()).toEqual(
-        state === "retired" ? { state: "subscribe", tier: "start" } : { state: "checkout_open" },
+        state === "retired" ? subscribeToStart : checkoutOpen,
       );
       expect(await owner.plan()).toBeNull();
     }
@@ -582,10 +662,7 @@ it.each([null, new Date(now - 60_001).toISOString()])(
         url: `${env.APP_ORIGIN}/settings/usage`,
       },
     );
-    expect(await (await owner.billing("get")).json()).toEqual({
-      state: "subscribe",
-      tier: "start",
-    });
+    expect(await (await owner.billing("get")).json()).toEqual(subscribeToStart);
     expect(polar.writes).toHaveLength(1);
   },
 );

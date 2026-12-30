@@ -49,8 +49,8 @@ and `operators` object names across deploys and rollbacks to preserve both windo
 ## Daily limit
 
 * Besides the shared budget, license and renewal emails count toward a limit per seller and UTC day: 50 in a trial, and on a hosted
-  plan the plan's license count, at least 1,000. A seller whose latest hosted subscription was paid for and
-  ended keeps 1,000, an ended trial without one keeps 50. Operator-managed sellers have no limit.
+  plan the plan's license count, at least 1,000. Once the trial is over, a seller whose latest hosted subscription was paid
+  for and ended keeps 1,000, one that never paid keeps 50. Operator-managed sellers have no limit.
 * An email over the limit waits in the queue for the next UTC day with the error `daily email limit
   reached`. One that is still over the limit when it is more than three days old becomes `failed`. The
   seller can resend a license email, and the buyer still finds the key in the account and on the

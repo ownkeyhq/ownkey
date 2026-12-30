@@ -531,7 +531,10 @@ export function mountWeb(app: Hono<AppEnv>): void {
       const keyInput = creatingKey ? await body(c) : null;
       const user = await userAuth({ d1: c.env.DB, now: () => new Date() }, sessionCookie(c));
       if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
-      await requireTrialRate(c.env, user.auth.sellerId);
+      // Plan and usage counts apart, so a seller over the limit can still pay to lift it.
+      const paying = name.startsWith("hostedBilling.") || name === "releases.storageUsage";
+      const { sellerId } = user.auth;
+      await requireTrialRate(c.env, sellerId, paying ? `plan:${sellerId}` : sellerId);
       const op = dashboardRegistry.get(name);
       if (!op || op.scope === "customer" || op.scope === "public" || op.upload) {
         throw new Refusal("unknown_op", `No operation "${name}" for the dashboard`, 404);

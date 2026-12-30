@@ -113,9 +113,9 @@ interface DashboardOps {
   "hostedBilling.get": {
     input: Record<string, never>;
     output:
-      | { state: "unavailable" | "custom" | "checkout_open" }
-      | { state: "trial"; ends_at: string }
-      | { state: "subscribe"; tier: HostedTierId }
+      | { state: "unavailable" }
+      | { state: "custom" | "checkout_open"; trial_ends_at: string | null }
+      | { state: "subscribe"; tier: HostedTierId; trial_ends_at: string | null }
       | { state: "subscribed"; payment_due: boolean };
   };
   "hostedBilling.trialLimits": {
